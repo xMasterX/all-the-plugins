@@ -1,0 +1,16 @@
+App(
+	appid="ham_text",
+	name="HAM Text",
+	apptype=FlipperAppType.EXTERNAL,
+	entry_point="ham_app",
+	stack_size=6144,
+	requires=["gui", "storage", "dialogs"],
+	fap_category="USB",
+	fap_version="0.7",
+	fap_icon="icons/ham.png",
+	fap_icon_assets="icons",
+	fap_icon_assets_symbol="ham",
+	fap_author="lumen-rot & AzureSky",
+	fap_weburl="https://github.com/AzzureSkyy/flipper-ham",
+	fap_description="Human Activity Mimic: types any text file, with Unicode, plus mouse activity",
+)
