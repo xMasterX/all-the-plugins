@@ -24,8 +24,12 @@ asn_TYPE_operation_t asn_OP_NativeEnumerated = {
 	NativeInteger_compare,
 	NativeInteger_decode_ber,
 	NativeInteger_encode_der,
+#ifndef ASN_DISABLE_XER_SUPPORT
 	NativeInteger_decode_xer,
 	NativeEnumerated_encode_xer,
+#else
+	0, 0,
+#endif  /* ASN_DISABLE_XER_SUPPORT */
 #ifdef	ASN_DISABLE_OER_SUPPORT
 	0,
 	0,
@@ -40,7 +44,11 @@ asn_TYPE_operation_t asn_OP_NativeEnumerated = {
 	NativeEnumerated_decode_uper,
 	NativeEnumerated_encode_uper,
 #endif	/* ASN_DISABLE_PER_SUPPORT */
+#ifndef ASN_DISABLE_RANDOM_FILL
 	NativeEnumerated_random_fill,
+#else
+	0,
+#endif  /* ASN_DISABLE_RANDOM_FILL */
 	0	/* Use generic outmost tag fetcher */
 };
 asn_TYPE_descriptor_t asn_DEF_NativeEnumerated = {
@@ -56,6 +64,7 @@ asn_TYPE_descriptor_t asn_DEF_NativeEnumerated = {
 	0	/* No specifics */
 };
 
+#ifndef ASN_DISABLE_XER_SUPPORT
 asn_enc_rval_t
 NativeEnumerated_encode_xer(const asn_TYPE_descriptor_t *td, const void *sptr,
                             int ilevel, enum xer_encoder_flags_e flags,
@@ -84,6 +93,9 @@ NativeEnumerated_encode_xer(const asn_TYPE_descriptor_t *td, const void *sptr,
         ASN__ENCODE_FAILED;
     }
 }
+#endif
+
+#ifndef ASN_DISABLE_PER_SUPPORT
 
 asn_dec_rval_t
 NativeEnumerated_decode_uper(const asn_codec_ctx_t *opt_codec_ctx,
@@ -224,3 +236,13 @@ NativeEnumerated_encode_uper(const asn_TYPE_descriptor_t *td,
 	ASN__ENCODED_OK(er);
 }
 
+#endif /* ASN_DISABLE_PER_SUPPORT */
+
+#ifndef ASN_DISABLE_RANDOM_FILL
+asn_random_fill_result_t
+NativeEnumerated_random_fill(const asn_TYPE_descriptor_t *td, void **sptr,
+                             const asn_encoding_constraints_t *constraints,
+                             size_t max_length) {
+    return NativeInteger_random_fill(td, sptr, constraints, max_length);
+}
+#endif /* ASN_DISABLE_RANDOM_FILL */

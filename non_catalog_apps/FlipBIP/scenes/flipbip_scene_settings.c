@@ -1,28 +1,11 @@
 #include "../flipbip.h"
+#include "../helpers/flipbip_file.h"
 #include <lib/toolbox/value_index.h>
 // From: lib/crypto
 #include <memzero.h>
 
-#define TEXT_LABEL_ON "ON"
+#define TEXT_LABEL_ON  "ON"
 #define TEXT_LABEL_OFF "OFF"
-
-const char* const haptic_text[2] = {
-    TEXT_LABEL_OFF,
-    TEXT_LABEL_ON,
-};
-const uint32_t haptic_value[2] = {
-    FlipBipHapticOff,
-    FlipBipHapticOn,
-};
-
-const char* const led_text[2] = {
-    TEXT_LABEL_OFF,
-    TEXT_LABEL_ON,
-};
-const uint32_t led_value[2] = {
-    FlipBipLedOff,
-    FlipBipLedOn,
-};
 
 const char* const bip39_strength_text[3] = {
     "12",
@@ -44,19 +27,14 @@ const uint32_t passphrase_value[2] = {
     FlipBipPassphraseOn,
 };
 
-static void flipbip_scene_settings_set_haptic(VariableItem* item) {
-    FlipBip* app = variable_item_get_context(item);
-    uint8_t index = variable_item_get_current_value_index(item);
-    variable_item_set_current_value_text(item, haptic_text[index]);
-    app->haptic = haptic_value[index];
-}
-
-static void flipbip_scene_settings_set_led(VariableItem* item) {
-    FlipBip* app = variable_item_get_context(item);
-    uint8_t index = variable_item_get_current_value_index(item);
-    variable_item_set_current_value_text(item, led_text[index]);
-    app->led = led_value[index];
-}
+const char* const encryption_text[2] = {
+    "Legacy",
+    "Enclave",
+};
+const uint32_t encryption_value[2] = {
+    FlipBipEncryptionLegacy,
+    FlipBipEncryptionEnclave,
+};
 
 static void flipbip_scene_settings_set_bip39_strength(VariableItem* item) {
     FlipBip* app = variable_item_get_context(item);
@@ -77,6 +55,22 @@ static void flipbip_scene_settings_set_passphrase(VariableItem* item) {
         view_dispatcher_switch_to_view(app->view_dispatcher, FlipBipViewIdTextInput);
     } else {
         memzero(app->passphrase_text, TEXT_BUFFER_SIZE);
+    }
+}
+
+static void flipbip_scene_settings_set_encryption(VariableItem* item) {
+    FlipBip* app = variable_item_get_context(item);
+    uint8_t index = variable_item_get_current_value_index(item);
+    if(flipbip_wallet_format() == FlipBipWalletNone) {
+        // Nothing saved yet: only changes how the next wallet is saved
+        variable_item_set_current_value_text(item, encryption_text[index]);
+        app->encryption = encryption_value[index];
+    } else {
+        // Re-encrypting the saved wallet needs confirming first; the list is
+        // rebuilt from app->encryption when coming back to this scene
+        app->encryption_target = encryption_value[index];
+        view_dispatcher_send_custom_event(
+            app->view_dispatcher, FlipBipCustomEventSettingsEncryption);
     }
 }
 
@@ -108,28 +102,32 @@ void flipbip_scene_settings_on_enter(void* context) {
     variable_item_set_current_value_index(item, value_index);
     variable_item_set_current_value_text(item, passphrase_text[value_index]);
 
-    // Vibro on/off
+    // Encryption, only legacy without a secure enclave (Flipper clones)
     item = variable_item_list_add(
-        app->variable_item_list, "Vibro/Haptic:", 2, flipbip_scene_settings_set_haptic, app);
-    value_index = value_index_uint32(app->haptic, haptic_value, 2);
-    variable_item_set_current_value_index(item, value_index);
-    variable_item_set_current_value_text(item, haptic_text[value_index]);
+        app->variable_item_list,
+        "Encryption:",
+        app->enclave_available ? 2 : 1,
+        flipbip_scene_settings_set_encryption,
+        app);
+    value_index = value_index_uint32(app->encryption, encryption_value, 2);
+    variable_item_set_current_value_index(item, app->enclave_available ? value_index : 0);
+    variable_item_set_current_value_text(item, encryption_text[value_index]);
 
-    // LED Effects on/off
-    item = variable_item_list_add(
-        app->variable_item_list, "LED FX:", 2, flipbip_scene_settings_set_led, app);
-    value_index = value_index_uint32(app->led, led_value, 2);
-    variable_item_set_current_value_index(item, value_index);
-    variable_item_set_current_value_text(item, led_text[value_index]);
+    variable_item_list_set_selected_item(
+        app->variable_item_list,
+        scene_manager_get_scene_state(app->scene_manager, FlipBipSceneSettings));
 
     view_dispatcher_switch_to_view(app->view_dispatcher, FlipBipViewIdSettings);
 }
 
 bool flipbip_scene_settings_on_event(void* context, SceneManagerEvent event) {
     FlipBip* app = context;
-    UNUSED(app);
     bool consumed = false;
-    if(event.type == SceneManagerEventTypeCustom) {
+    if(event.type == SceneManagerEventTypeCustom &&
+       event.event == FlipBipCustomEventSettingsEncryption) {
+        scene_manager_set_scene_state(app->scene_manager, FlipBipSceneSettings, 2);
+        scene_manager_next_scene(app->scene_manager, FlipBipSceneEncryption);
+        consumed = true;
     }
     return consumed;
 }

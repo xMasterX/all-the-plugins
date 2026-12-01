@@ -23,8 +23,12 @@ asn_TYPE_operation_t asn_OP_BIT_STRING = {
 	BIT_STRING_compare,
 	OCTET_STRING_decode_ber,   /* Implemented in terms of OCTET STRING */
 	OCTET_STRING_encode_der,   /* Implemented in terms of OCTET STRING */
+#ifndef ASN_DISABLE_XER_SUPPORT
 	OCTET_STRING_decode_xer_binary,
 	BIT_STRING_encode_xer,
+#else
+	0, 0,
+#endif  /* ASN_DISABLE_XER_SUPPORT */
 #ifdef	ASN_DISABLE_OER_SUPPORT
 	0,
 	0,
@@ -39,7 +43,11 @@ asn_TYPE_operation_t asn_OP_BIT_STRING = {
 	BIT_STRING_decode_uper,	/* Unaligned PER decoder */
 	BIT_STRING_encode_uper,	/* Unaligned PER encoder */
 #endif  /* ASN_DISABLE_PER_SUPPORT */
+#ifndef ASN_DISABLE_RANDOM_FILL
 	BIT_STRING_random_fill,
+#else
+	0,
+#endif
 	0	/* Use generic outmost tag fetcher */
 };
 asn_TYPE_descriptor_t asn_DEF_BIT_STRING = {
@@ -541,6 +549,7 @@ BIT_STRING_encode_uper(const asn_TYPE_descriptor_t *td,
 
 #endif  /* ASN_DISABLE_PER_SUPPORT */
 
+#ifndef ASN_DISABLE_RANDOM_FILL
 asn_random_fill_result_t
 BIT_STRING_random_fill(const asn_TYPE_descriptor_t *td, void **sptr,
                        const asn_encoding_constraints_t *constraints,
@@ -650,3 +659,4 @@ BIT_STRING_random_fill(const asn_TYPE_descriptor_t *td, void **sptr,
     result_ok.length = st->size;
     return result_ok;
 }
+#endif

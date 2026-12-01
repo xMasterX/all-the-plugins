@@ -1,79 +1,244 @@
 #include "seader_worker_i.h"
+#include "seader_hf_read_plan.h"
+#include "hf_read_lifecycle.h"
+#include "hf_bridge_policy.h"
+#include "worker_loop_policy.h"
+#include "trace_log.h"
 
 #include <flipper_format/flipper_format.h>
+#include <lib/bit_lib/bit_lib.h>
 
 #define TAG "SeaderWorker"
 
-#define APDU_HEADER_LEN 5
-#define ASN1_PREFIX 6
-#define ASN1_DEBUG true
+#define APDU_HEADER_LEN                   5
+#define ASN1_PREFIX                       6
+#define SEADER_HF_CONVERSATION_TIMEOUT_MS 3000U
+#define SEADER_WORKER_STACK_SIZE          4096U
+// #define ASN1_DEBUG      true
 
 #define RFAL_PICOPASS_TXRX_FLAGS                                                    \
     (FURI_HAL_NFC_LL_TXRX_FLAGS_CRC_TX_MANUAL | FURI_HAL_NFC_LL_TXRX_FLAGS_AGC_ON | \
      FURI_HAL_NFC_LL_TXRX_FLAGS_PAR_RX_REMV | FURI_HAL_NFC_LL_TXRX_FLAGS_CRC_RX_KEEP)
 
-// TODO: const
-uint8_t GET_RESPONSE[] = {0x00, 0xc0, 0x00, 0x00, 0xff};
-
-char payloadDebug[384] = {0};
-char display[SEADER_UART_RX_BUF_SIZE * 2 + 1] = {0};
-char asn1_log[SEADER_UART_RX_BUF_SIZE] = {0};
-bool requestPacs = true;
-
 // Forward declaration
 void seader_send_card_detected(SeaderUartBridge* seader_uart, CardDetails_t* cardDetails);
+void seader_worker_reading(Seader* seader);
 
-static void seader_worker_enable_field() {
-    furi_hal_nfc_ll_txrx_on();
-    furi_hal_nfc_exit_sleep();
-    furi_hal_nfc_ll_poll();
-}
-
-static ReturnCode seader_worker_disable_field(ReturnCode rc) {
-    furi_hal_nfc_ll_txrx_off();
-    furi_hal_nfc_start_sleep();
-    return rc;
-}
-
-static uint16_t seader_worker_picopass_update_ccitt(uint16_t crcSeed, uint8_t dataByte) {
-    uint16_t crc = crcSeed;
-    uint8_t dat = dataByte;
-
-    dat ^= (uint8_t)(crc & 0xFFU);
-    dat ^= (dat << 4);
-
-    crc = (crc >> 8) ^ (((uint16_t)dat) << 8) ^ (((uint16_t)dat) << 3) ^ (((uint16_t)dat) >> 4);
-
-    return crc;
-}
-
-static uint16_t seader_worker_picopass_calculate_ccitt(
-    uint16_t preloadValue,
-    const uint8_t* buf,
-    uint16_t length) {
-    uint16_t crc = preloadValue;
-    uint16_t index;
-
-    for(index = 0; index < length; index++) {
-        crc = seader_worker_picopass_update_ccitt(crc, buf[index]);
+static void seader_worker_release_hf_session(Seader* seader) {
+    if(!seader) {
+        return;
     }
 
-    return crc;
+    seader_hf_plugin_release(seader);
+}
+
+static void seader_worker_fail_hf_startup(Seader* seader, const char* detail) {
+    if(!seader || !seader->worker) {
+        return;
+    }
+
+    SeaderWorker* seader_worker = seader->worker;
+    seader_hf_plugin_release(seader);
+    seader->hf_read_state = SeaderHfReadStateTerminalFail;
+    seader->hf_read_failure_reason = SeaderHfReadFailureReasonUnavailable;
+    seader->hf_read_last_progress_tick = 0U;
+    seader->hf_session_state = SeaderHfSessionStateUnloaded;
+    if(seader->mode_runtime == SeaderModeRuntimeHF) {
+        seader->mode_runtime = SeaderModeRuntimeNone;
+    }
+    strlcpy(
+        seader->read_error,
+        detail ? detail : seader_hf_read_failure_reason_text(seader->hf_read_failure_reason),
+        sizeof(seader->read_error));
+    seader_sam_force_idle_for_recovery(seader);
+    seader_worker->stage = SeaderPollerEventTypeFail;
+    if(seader_worker->callback) {
+        seader_worker->callback(SeaderWorkerEventFail, seader_worker->context);
+    }
+}
+
+typedef struct {
+    volatile bool done;
+    volatile bool detected;
+} SeaderPicopassDetectContext;
+
+static void seader_worker_reset_apdu_slots(SeaderWorker* seader_worker) {
+    furi_assert(seader_worker);
+    memset(seader_worker->apdu_slot_in_use, 0, sizeof(seader_worker->apdu_slot_in_use));
+    memset(seader_worker->apdu_slots, 0, sizeof(seader_worker->apdu_slots));
+}
+
+static bool seader_worker_claim_apdu_slot(SeaderWorker* seader_worker, uint8_t* slot_index) {
+    furi_assert(seader_worker);
+    furi_assert(slot_index);
+
+    for(uint8_t i = 0; i < SEADER_WORKER_APDU_SLOT_COUNT; i++) {
+        if(!seader_worker->apdu_slot_in_use[i]) {
+            seader_worker->apdu_slot_in_use[i] = true;
+            *slot_index = i;
+            return true;
+        }
+    }
+
+    return false;
+}
+
+static void seader_worker_release_apdu_slot(SeaderWorker* seader_worker, uint8_t slot_index) {
+    furi_assert(seader_worker);
+    furi_assert(slot_index < SEADER_WORKER_APDU_SLOT_COUNT);
+
+    seader_worker->apdu_slot_in_use[slot_index] = false;
+    seader_worker->apdu_slots[slot_index].len = 0U;
+}
+
+static bool
+    seader_worker_dequeue_apdu(SeaderWorker* seader_worker, uint8_t* slot_index, FuriWait timeout) {
+    furi_assert(seader_worker);
+    furi_assert(slot_index);
+    return furi_message_queue_get(seader_worker->messages, slot_index, timeout) == FuriStatusOk;
+}
+
+static void seader_worker_fail_protocol(Seader* seader, const char* detail) {
+    if(!seader || !seader->worker) {
+        return;
+    }
+
+    FURI_LOG_W(TAG, "%s", detail ? detail : "HF protocol failure");
+    seader->hf_read_state = SeaderHfReadStateTerminalFail;
+    seader->hf_read_failure_reason = SeaderHfReadFailureReasonProtocolError;
+    strlcpy(
+        seader->read_error,
+        seader_hf_read_failure_reason_text(SeaderHfReadFailureReasonProtocolError),
+        sizeof(seader->read_error));
+    seader_sam_force_idle_for_recovery(seader);
+    seader->worker->stage = SeaderPollerEventTypeFail;
+    view_dispatcher_send_custom_event(seader->view_dispatcher, SeaderCustomEventWorkerExit);
+}
+
+static void seader_worker_clear_active_card(Seader* seader, const char* reason) {
+    if(!seader) {
+        return;
+    }
+
+    if(seader_sam_has_active_card(seader)) {
+        FURI_LOG_I(TAG, "Clear active SAM card (%s)", reason ? reason : "worker");
+        seader_send_no_card_detected(seader);
+    }
+}
+
+static NfcCommand
+    seader_worker_picopass_detect_callback(PicopassPollerEvent event, void* context) {
+    SeaderPicopassDetectContext* detect_context = context;
+
+    if(event.type == PicopassPollerEventTypeCardDetected ||
+       event.type == PicopassPollerEventTypeSuccess) {
+        detect_context->detected = true;
+        detect_context->done = true;
+        return NfcCommandStop;
+    } else if(event.type == PicopassPollerEventTypeFail) {
+        detect_context->done = true;
+        return NfcCommandStop;
+    }
+
+    return NfcCommandContinue;
+}
+
+static bool seader_worker_detect_picopass(Nfc* nfc) {
+    bool detected = false;
+    PicopassPoller* poller = picopass_poller_alloc(nfc);
+    SeaderPicopassDetectContext detect_context = {0};
+
+    if(!poller) {
+        FURI_LOG_W(TAG, "Failed to allocate Picopass detect poller");
+        return false;
+    }
+
+    picopass_poller_start(poller, seader_worker_picopass_detect_callback, &detect_context);
+
+    for(uint8_t i = 0; i < 10 && !detect_context.done; i++) {
+        furi_delay_ms(10);
+    }
+
+    picopass_poller_stop(poller);
+    detected = detect_context.detected;
+    picopass_poller_free(poller);
+
+    return detected;
+}
+
+static void seader_worker_add_detected_type(
+    SeaderCredentialType* detected_types,
+    size_t* detected_type_count,
+    SeaderCredentialType type) {
+    for(size_t i = 0; i < *detected_type_count; i++) {
+        if(detected_types[i] == type) {
+            return;
+        }
+    }
+
+    if(*detected_type_count < SEADER_MAX_DETECTED_CARD_TYPES) {
+        detected_types[*detected_type_count] = type;
+        (*detected_type_count)++;
+    }
+}
+
+static size_t __attribute__((unused)) seader_worker_detect_supported_types(
+    Seader* seader,
+    SeaderCredentialType* detected_types,
+    size_t detected_capacity) {
+    UNUSED(detected_capacity);
+    size_t detected_type_count = 0;
+    NfcPoller* poller_detect = nfc_poller_alloc(seader->nfc, NfcProtocolIso14443_4a);
+    if(nfc_poller_detect(poller_detect)) {
+        seader_worker_add_detected_type(
+            detected_types, &detected_type_count, SeaderCredentialType14A);
+    }
+    nfc_poller_free(poller_detect);
+
+    poller_detect = nfc_poller_alloc(seader->nfc, NfcProtocolMfClassic);
+    if(nfc_poller_detect(poller_detect)) {
+        seader_worker_add_detected_type(
+            detected_types, &detected_type_count, SeaderCredentialTypeMifareClassic);
+    }
+    nfc_poller_free(poller_detect);
+
+    if(seader_worker_detect_picopass(seader->nfc)) {
+        seader_worker_add_detected_type(
+            detected_types, &detected_type_count, SeaderCredentialTypePicopass);
+    }
+
+    return detected_type_count;
 }
 
 /***************************** Seader Worker API *******************************/
 
 SeaderWorker* seader_worker_alloc() {
-    SeaderWorker* seader_worker = malloc(sizeof(SeaderWorker));
+    SeaderWorker* seader_worker = calloc(1, sizeof(SeaderWorker));
+    if(!seader_worker) {
+        return NULL;
+    }
 
     // Worker thread attributes
-    seader_worker->thread =
-        furi_thread_alloc_ex("SeaderWorker", 8192, seader_worker_task, seader_worker);
+    seader_worker->thread = furi_thread_alloc_ex(
+        "SeaderWorker", SEADER_WORKER_STACK_SIZE, seader_worker_task, seader_worker);
+    seader_worker->messages =
+        furi_message_queue_alloc(SEADER_WORKER_APDU_SLOT_COUNT, sizeof(uint8_t));
+
+    if(!seader_worker->thread || !seader_worker->messages) {
+        if(seader_worker->thread) {
+            furi_thread_free(seader_worker->thread);
+        }
+        if(seader_worker->messages) {
+            furi_message_queue_free(seader_worker->messages);
+        }
+        free(seader_worker);
+        return NULL;
+    }
 
     seader_worker->callback = NULL;
     seader_worker->context = NULL;
     seader_worker->storage = furi_record_open(RECORD_STORAGE);
-    memset(seader_worker->sam_version, 0, sizeof(seader_worker->sam_version));
+    seader_worker_reset_apdu_slots(seader_worker);
 
     seader_worker_change_state(seader_worker, SeaderWorkerStateReady);
 
@@ -84,6 +249,7 @@ void seader_worker_free(SeaderWorker* seader_worker) {
     furi_assert(seader_worker);
 
     furi_thread_free(seader_worker->thread);
+    furi_message_queue_free(seader_worker->messages);
 
     furi_record_close(RECORD_STORAGE);
 
@@ -98,30 +264,41 @@ void seader_worker_start(
     SeaderWorker* seader_worker,
     SeaderWorkerState state,
     SeaderUartBridge* uart,
-    SeaderCredential* credential,
     SeaderWorkerCallback callback,
     void* context) {
     furi_assert(seader_worker);
     furi_assert(uart);
-    furi_assert(credential);
 
+    if(furi_thread_get_state(seader_worker->thread) != FuriThreadStateStopped) {
+        seader_worker_stop(seader_worker);
+    }
+
+    /* Worker startup owns queue/stage reset. Scene code must not pre-reset the live
+       poller session because the worker is the runtime owner for those objects. */
+    seader_worker_reset_poller_session(seader_worker);
     seader_worker->callback = callback;
     seader_worker->context = context;
     seader_worker->uart = uart;
-    seader_worker->credential = credential;
-    seader_worker_change_state(seader_worker, state);
+    seader_worker->state = state;
     furi_thread_start(seader_worker->thread);
 }
 
 void seader_worker_stop(SeaderWorker* seader_worker) {
     furi_assert(seader_worker);
-    if(seader_worker->state == SeaderWorkerStateBroken ||
-       seader_worker->state == SeaderWorkerStateReady) {
+    if(furi_thread_get_state(seader_worker->thread) == FuriThreadStateStopped) {
         return;
     }
-    seader_worker_disable_field(ERR_NONE);
 
-    seader_worker_change_state(seader_worker, SeaderWorkerStateStop);
+    seader_worker->state = SeaderWorkerStateStop;
+    furi_thread_join(seader_worker->thread);
+}
+
+void seader_worker_join(SeaderWorker* seader_worker) {
+    furi_assert(seader_worker);
+    if(furi_thread_get_state(seader_worker->thread) == FuriThreadStateStopped) {
+        return;
+    }
+
     furi_thread_join(seader_worker->thread);
 }
 
@@ -129,681 +306,142 @@ void seader_worker_change_state(SeaderWorker* seader_worker, SeaderWorkerState s
     seader_worker->state = state;
 }
 
+void seader_worker_cancel_poller_session(SeaderWorker* seader_worker) {
+    furi_assert(seader_worker);
+    FURI_LOG_D(
+        TAG,
+        "Cancel poller session stage=%d queued=%ld",
+        seader_worker->stage,
+        furi_message_queue_get_count(seader_worker->messages));
+    seader_trace(
+        TAG,
+        "cancel stage=%d queued=%ld",
+        seader_worker->stage,
+        furi_message_queue_get_count(seader_worker->messages));
+    seader_worker->stage = SeaderPollerEventTypeComplete;
+}
+
+void seader_worker_reset_poller_session(SeaderWorker* seader_worker) {
+    furi_assert(seader_worker);
+    FURI_LOG_D(
+        TAG,
+        "Reset poller session stage=%d queued=%ld",
+        seader_worker->stage,
+        furi_message_queue_get_count(seader_worker->messages));
+    seader_trace(
+        TAG,
+        "reset stage=%d queued=%ld",
+        seader_worker->stage,
+        furi_message_queue_get_count(seader_worker->messages));
+
+    furi_message_queue_reset(seader_worker->messages);
+    seader_worker_reset_apdu_slots(seader_worker);
+    seader_worker->stage = SeaderPollerEventTypeCardDetect;
+}
+
 /***************************** Seader Worker Thread *******************************/
 
-void* calloc(size_t count, size_t size) {
-    return malloc(count * size);
-}
+bool seader_process_success_response(Seader* seader, uint8_t* apdu, size_t len) {
+    SeaderWorker* seader_worker = seader->worker;
 
-void seader_nfc_scene_field_on_enter() {
-    furi_hal_nfc_field_on();
-    furi_hal_nfc_exit_sleep();
-}
-
-void seader_nfc_scene_field_on_exit() {
-    furi_hal_nfc_sleep();
-    furi_hal_nfc_field_off();
-}
-
-bool seader_send_apdu(
-    SeaderUartBridge* seader_uart,
-    uint8_t CLA,
-    uint8_t INS,
-    uint8_t P1,
-    uint8_t P2,
-    uint8_t* payload,
-    uint8_t length) {
-    if(APDU_HEADER_LEN + length > SEADER_UART_RX_BUF_SIZE) {
-        FURI_LOG_E(TAG, "Cannot send message, too long: %d", APDU_HEADER_LEN + length);
-        return false;
-    }
-
-    uint8_t* apdu = malloc(APDU_HEADER_LEN + length);
-    apdu[0] = CLA;
-    apdu[1] = INS;
-    apdu[2] = P1;
-    apdu[3] = P2;
-    apdu[4] = length;
-    memcpy(apdu + APDU_HEADER_LEN, payload, length);
-
-    seader_ccid_XfrBlock(seader_uart, apdu, APDU_HEADER_LEN + length);
-    free(apdu);
-    return true;
-}
-
-static int seader_asn_to_string(const void* buffer, size_t size, void* app_key) {
-    if(app_key) {
-        char* str = (char*)app_key;
-        size_t next = strlen(str);
-        strncpy(str + next, buffer, size);
+    if(seader_process_success_response_i(seader, apdu, len, false, NULL)) {
+        // no-op, message was processed
     } else {
-        uint8_t next = strlen(asn1_log);
-        strncpy(asn1_log + next, buffer, size);
-    }
-    return 0;
-}
+        const uint32_t space = furi_message_queue_get_space(seader_worker->messages);
+        const SeaderHfBridgeApduDecision apdu_decision = seader_hf_bridge_apdu_decision(
+            seader_worker->state == SeaderWorkerStateVirtualCredential,
+            seader_worker->stage == SeaderPollerEventTypeConversation,
+            len,
+            SEADER_POLLER_MAX_BUFFER_SIZE,
+            space > 0U);
 
-bool seader_mf_df_check_card_type(uint8_t ATQA0, uint8_t ATQA1, uint8_t SAK) {
-    return ATQA0 == 0x44 && ATQA1 == 0x03 && SAK == 0x20;
-}
-
-bool seader_mf_classic_check_card_type(uint8_t ATQA0, uint8_t ATQA1, uint8_t SAK) {
-    if((ATQA0 == 0x44 || ATQA0 == 0x04) && (SAK == 0x08 || SAK == 0x88 || SAK == 0x09)) {
-        return true;
-    } else if((ATQA0 == 0x01) && (ATQA1 == 0x0F) && (SAK == 0x01)) {
-        //skylanders support
-        return true;
-    } else if((ATQA0 == 0x42 || ATQA0 == 0x02) && (SAK == 0x18)) {
-        return true;
-    } else {
-        return false;
-    }
-}
-
-bool seader_read_nfc(SeaderUartBridge* seader_uart) {
-    FuriHalNfcDevData nfc_data = {};
-    bool rtn = false;
-    if(furi_hal_nfc_detect(&nfc_data, 300)) {
-        // Process first found device
-        if(nfc_data.type == FuriHalNfcTypeA) {
-            FURI_LOG_D(TAG, "NFC-A detected");
-            CardDetails_t* cardDetails = 0;
-            cardDetails = calloc(1, sizeof *cardDetails);
-            assert(cardDetails);
-
-            OCTET_STRING_fromBuf(&cardDetails->csn, (const char*)nfc_data.uid, nfc_data.uid_len);
-            uint8_t protocolBytes[] = {0x00, FrameProtocol_nfc};
-            OCTET_STRING_fromBuf(
-                &cardDetails->protocol, (const char*)protocolBytes, sizeof(protocolBytes));
-
-            OCTET_STRING_t sak = {.buf = &(nfc_data.sak), .size = 1};
-            cardDetails->sak = &sak;
-
-            uint8_t fake_seos_ats[] = {0x78, 0x77, 0x80, 0x02};
-            uint8_t fake_desfire_ats[] = {0x75, 0x77, 0x81, 0x02, 0x80};
-            if(seader_mf_df_check_card_type(nfc_data.atqa[0], nfc_data.atqa[1], nfc_data.sak)) {
-                FURI_LOG_D(TAG, "Desfire");
-                OCTET_STRING_t atqa = {.buf = fake_desfire_ats, .size = sizeof(fake_desfire_ats)};
-                cardDetails->atqa = &atqa;
-                seader_send_card_detected(seader_uart, cardDetails);
-                rtn = true;
-            } else if(seader_mf_classic_check_card_type(
-                          nfc_data.atqa[0], nfc_data.atqa[1], nfc_data.sak)) {
-                FURI_LOG_D(TAG, "MFC");
-                OCTET_STRING_t atqa = {.buf = nfc_data.atqa, .size = sizeof(nfc_data.atqa)};
-                cardDetails->atqa = &atqa;
-                seader_send_card_detected(seader_uart, cardDetails);
-                rtn = true;
-            } else if(nfc_data.interface == FuriHalNfcInterfaceIsoDep) {
-                FURI_LOG_D(TAG, "ISO-DEP");
-                OCTET_STRING_t atqa = {.buf = fake_seos_ats, .size = sizeof(fake_seos_ats)};
-                cardDetails->atqa = &atqa;
-                seader_send_card_detected(seader_uart, cardDetails);
-                rtn = true;
-            }
-            ASN_STRUCT_FREE(asn_DEF_CardDetails, cardDetails);
-        }
-    }
-    return rtn;
-}
-
-bool seader_detect_nfc(SeaderWorker* seader_worker) {
-    SeaderUartBridge* seader_uart = seader_worker->uart;
-
-    while(seader_worker->state == SeaderWorkerStateRead14a) {
-        // Card found
-        if(seader_read_nfc(seader_uart)) {
+        if(apdu_decision == SeaderHfBridgeApduDecisionDiscardStale) {
+            SEADER_VERBOSE_I(
+                TAG,
+                "Discard stale SAM message outside active conversation, %d bytes, stage=%d, sam=%d",
+                len,
+                seader_worker->stage,
+                seader->samCommand);
+            seader_trace(
+                TAG,
+                "discard len=%d stage=%d sam=%d state=%d intent=%d",
+                len,
+                seader_worker->stage,
+                seader->samCommand,
+                seader->sam_state,
+                seader->sam_intent);
             return true;
         }
 
-        furi_delay_ms(100);
-    }
-    return false;
-}
-
-void seader_send_payload(
-    SeaderUartBridge* seader_uart,
-    Payload_t* payload,
-    uint8_t to,
-    uint8_t from,
-    uint8_t replyTo) {
-    uint8_t rBuffer[SEADER_UART_RX_BUF_SIZE] = {0};
-
-    asn_enc_rval_t er = der_encode_to_buffer(
-        &asn_DEF_Payload, payload, rBuffer + ASN1_PREFIX, sizeof(rBuffer) - ASN1_PREFIX);
-
-#ifdef ASN1_DEBUG
-    if(er.encoded > -1) {
-        memset(payloadDebug, 0, sizeof(payloadDebug));
-        (&asn_DEF_Payload)
-            ->op->print_struct(&asn_DEF_Payload, payload, 1, seader_asn_to_string, payloadDebug);
-        if(strlen(payloadDebug) > 0) {
-            FURI_LOG_D(TAG, "Sending payload[%d %d %d]: %s", to, from, replyTo, payloadDebug);
-        }
-    }
-#endif
-    //0xa0, 0xda, 0x02, 0x63, 0x00, 0x00, 0x0a,
-    //0x44, 0x0a, 0x44, 0x00, 0x00, 0x00, 0xa0, 0x02, 0x96, 0x00
-    rBuffer[0] = to;
-    rBuffer[1] = from;
-    rBuffer[2] = replyTo;
-
-    seader_send_apdu(seader_uart, 0xA0, 0xDA, 0x02, 0x63, rBuffer, 6 + er.encoded);
-}
-
-void seader_send_response(
-    SeaderUartBridge* seader_uart,
-    Response_t* response,
-    uint8_t to,
-    uint8_t from,
-    uint8_t replyTo) {
-    Payload_t* payload = 0;
-    payload = calloc(1, sizeof *payload);
-    assert(payload);
-
-    payload->present = Payload_PR_response;
-    payload->choice.response = *response;
-
-    seader_send_payload(seader_uart, payload, to, from, replyTo);
-
-    ASN_STRUCT_FREE(asn_DEF_Payload, payload);
-}
-
-void sendRequestPacs(SeaderUartBridge* seader_uart) {
-    RequestPacs_t* requestPacs = 0;
-    requestPacs = calloc(1, sizeof *requestPacs);
-    assert(requestPacs);
-
-    requestPacs->contentElementTag = ContentElementTag_implicitFormatPhysicalAccessBits;
-
-    SamCommand_t* samCommand = 0;
-    samCommand = calloc(1, sizeof *samCommand);
-    assert(samCommand);
-
-    samCommand->present = SamCommand_PR_requestPacs;
-    samCommand->choice.requestPacs = *requestPacs;
-
-    Payload_t* payload = 0;
-    payload = calloc(1, sizeof *payload);
-    assert(payload);
-
-    payload->present = Payload_PR_samCommand;
-    payload->choice.samCommand = *samCommand;
-
-    seader_send_payload(seader_uart, payload, 0x44, 0x0a, 0x44);
-
-    ASN_STRUCT_FREE(asn_DEF_RequestPacs, requestPacs);
-    ASN_STRUCT_FREE(asn_DEF_SamCommand, samCommand);
-    ASN_STRUCT_FREE(asn_DEF_Payload, payload);
-}
-
-void seader_worker_send_version(SeaderWorker* seader_worker) {
-    SeaderUartBridge* seader_uart = seader_worker->uart;
-    SamCommand_t* samCommand = 0;
-    samCommand = calloc(1, sizeof *samCommand);
-    assert(samCommand);
-
-    samCommand->present = SamCommand_PR_version;
-
-    Payload_t* payload = 0;
-    payload = calloc(1, sizeof *payload);
-    assert(payload);
-
-    payload->present = Payload_PR_samCommand;
-    payload->choice.samCommand = *samCommand;
-
-    seader_send_payload(seader_uart, payload, 0x44, 0x0a, 0x44);
-
-    ASN_STRUCT_FREE(asn_DEF_SamCommand, samCommand);
-    ASN_STRUCT_FREE(asn_DEF_Payload, payload);
-}
-
-void seader_send_card_detected(SeaderUartBridge* seader_uart, CardDetails_t* cardDetails) {
-    CardDetected_t* cardDetected = 0;
-    cardDetected = calloc(1, sizeof *cardDetected);
-    assert(cardDetected);
-
-    cardDetected->detectedCardDetails = *cardDetails;
-
-    SamCommand_t* samCommand = 0;
-    samCommand = calloc(1, sizeof *samCommand);
-    assert(samCommand);
-
-    samCommand->present = SamCommand_PR_cardDetected;
-    samCommand->choice.cardDetected = *cardDetected;
-
-    Payload_t* payload = 0;
-    payload = calloc(1, sizeof *payload);
-    assert(payload);
-
-    payload->present = Payload_PR_samCommand;
-    payload->choice.samCommand = *samCommand;
-
-    seader_send_payload(seader_uart, payload, 0x44, 0x0a, 0x44);
-
-    ASN_STRUCT_FREE(asn_DEF_CardDetected, cardDetected);
-    ASN_STRUCT_FREE(asn_DEF_SamCommand, samCommand);
-    ASN_STRUCT_FREE(asn_DEF_Payload, payload);
-}
-
-bool seader_unpack_pacs(
-    SeaderWorker* seader_worker,
-    SeaderCredential* seader_credential,
-    uint8_t* buf,
-    size_t size) {
-    PAC_t* pac = 0;
-    pac = calloc(1, sizeof *pac);
-    assert(pac);
-    bool rtn = false;
-
-    asn_dec_rval_t rval = asn_decode(0, ATS_DER, &asn_DEF_PAC, (void**)&pac, buf, size);
-
-    if(rval.code == RC_OK) {
-        char pacDebug[384] = {0};
-        (&asn_DEF_PAC)->op->print_struct(&asn_DEF_PAC, pac, 1, seader_asn_to_string, pacDebug);
-        if(strlen(pacDebug) > 0) {
-            FURI_LOG_D(TAG, "Received pac: %s", pacDebug);
-
-            memset(display, 0, sizeof(display));
-            if(seader_credential->sio[0] == 0x30) {
-                for(uint8_t i = 0; i < sizeof(seader_credential->sio); i++) {
-                    snprintf(
-                        display + (i * 2), sizeof(display), "%02x", seader_credential->sio[i]);
-                }
-                FURI_LOG_D(TAG, "SIO %s", display);
+        SEADER_VERBOSE_I(
+            TAG,
+            "Enqueue SAM message, %d bytes, stage=%d, sam=%d",
+            len,
+            seader_worker->stage,
+            seader->samCommand);
+        seader_trace(
+            TAG, "enqueue len=%d stage=%d sam=%d", len, seader_worker->stage, seader->samCommand);
+        if(apdu_decision == SeaderHfBridgeApduDecisionQueue) {
+            uint8_t slot_index = 0U;
+            if(!seader_worker_claim_apdu_slot(seader_worker, &slot_index)) {
+                FURI_LOG_W(TAG, "No free APDU slot for len=%u", (unsigned)len);
+                seader_worker_fail_protocol(seader, "No free APDU slot");
+                return true;
             }
-        }
 
-        if(pac->size <= sizeof(seader_credential->credential)) {
-            // TODO: make credential into a 12 byte array
-            seader_credential->bit_length = pac->size * 8 - pac->bits_unused;
-            memcpy(&seader_credential->credential, pac->buf, pac->size);
-            seader_credential->credential = __builtin_bswap64(seader_credential->credential);
-            seader_credential->credential = seader_credential->credential >>
-                                            (64 - seader_credential->bit_length);
-            rtn = true;
+            seader_worker->apdu_slots[slot_index].len = len;
+            memcpy(seader_worker->apdu_slots[slot_index].buf, apdu, len);
+
+            if(furi_message_queue_put(seader_worker->messages, &slot_index, FuriWaitForever) !=
+               FuriStatusOk) {
+                FURI_LOG_W(TAG, "Failed to queue APDU slot=%u", slot_index);
+                seader_worker_release_apdu_slot(seader_worker, slot_index);
+                seader_worker_fail_protocol(seader, "Failed to queue SAM APDU");
+            }
+        } else if(len > SEADER_POLLER_MAX_BUFFER_SIZE) {
+            FURI_LOG_W(TAG, "Oversized SAM message len=%u", (unsigned)len);
+            seader_worker_fail_protocol(seader, "Oversized SAM APDU");
         } else {
-            // PACS too big (probably bad data)
-            if(seader_worker->callback) {
-                seader_worker->callback(SeaderWorkerEventFail, seader_worker->context);
-            }
+            FURI_LOG_W(TAG, "No SAM APDU queue space for len=%u", (unsigned)len);
+            seader_worker_fail_protocol(seader, "No SAM APDU queue space");
         }
     }
-
-    ASN_STRUCT_FREE(asn_DEF_PAC, pac);
-    return rtn;
+    return true;
 }
 
-//    800201298106683d052026b6820101
-//300F800201298106683D052026B6820101
-bool seader_parse_version(SeaderWorker* seader_worker, uint8_t* buf, size_t size) {
-    SamVersion_t* version = 0;
-    version = calloc(1, sizeof *version);
-    assert(version);
-
-    bool rtn = false;
-    if(size > 30) {
-        // Too large to handle now
-        FURI_LOG_W(TAG, "Version of %d is to long to parse", size);
-        return false;
-    }
-    // Add sequence prefix
-    uint8_t seq[32] = {0x30};
-    seq[1] = (uint8_t)size;
-    memcpy(seq + 2, buf, size);
-
-    asn_dec_rval_t rval =
-        asn_decode(0, ATS_DER, &asn_DEF_SamVersion, (void**)&version, seq, size + 2);
-
-    if(rval.code == RC_OK) {
-        char versionDebug[128] = {0};
-        (&asn_DEF_SamVersion)
-            ->op->print_struct(
-                &asn_DEF_SamVersion, version, 1, seader_asn_to_string, versionDebug);
-        if(strlen(versionDebug) > 0) {
-            FURI_LOG_D(TAG, "Received version: %s", versionDebug);
-        }
-        if(version->version.size == 2) {
-            memcpy(seader_worker->sam_version, version->version.buf, version->version.size);
-        }
-
-        rtn = true;
-    }
-
-    ASN_STRUCT_FREE(asn_DEF_SamVersion, version);
-    return rtn;
-}
-
-bool seader_parse_sam_response(SeaderWorker* seader_worker, SamResponse_t* samResponse) {
+bool seader_worker_process_sam_message(Seader* seader, uint8_t* apdu, uint32_t len) {
+    furi_check(seader);
+    SeaderWorker* seader_worker = seader->worker;
+    furi_check(seader_worker);
     SeaderUartBridge* seader_uart = seader_worker->uart;
-    SeaderCredential* credential = seader_worker->credential;
-
-    if(samResponse->size == 0) {
-        if(requestPacs) {
-            // FURI_LOG_D(TAG, "samResponse %d => requesting PACS", samResponse->size);
-            sendRequestPacs(seader_uart);
-            requestPacs = false;
-        } else {
-            // FURI_LOG_D(TAG, "samResponse %d, no action", samResponse->size);
-            if(seader_worker->callback) {
-                seader_worker->callback(SeaderWorkerEventFail, seader_worker->context);
-            }
-        }
-    } else if(seader_parse_version(seader_worker, samResponse->buf, samResponse->size)) {
-        // no-op
-    } else if(seader_unpack_pacs(seader_worker, credential, samResponse->buf, samResponse->size)) {
-        if(seader_worker->callback) {
-            seader_worker->callback(SeaderWorkerEventSuccess, seader_worker->context);
-        }
-    } else {
-        memset(display, 0, sizeof(display));
-        for(uint8_t i = 0; i < samResponse->size; i++) {
-            snprintf(display + (i * 2), sizeof(display), "%02x", samResponse->buf[i]);
-        }
-        FURI_LOG_D(TAG, "unknown samResponse %d: %s", samResponse->size, display);
-    }
-
-    return false;
-}
-
-bool seader_parse_response(SeaderWorker* seader_worker, Response_t* response) {
-    switch(response->present) {
-    case Response_PR_samResponse:
-        seader_parse_sam_response(seader_worker, &response->choice.samResponse);
-        break;
-    default:
-        break;
-    };
-    return false;
-}
-
-void seader_send_nfc_rx(SeaderUartBridge* seader_uart, uint8_t* buffer, size_t len) {
-    OCTET_STRING_t rxData = {.buf = buffer, .size = len};
-    uint8_t status[] = {0x00, 0x00};
-    RfStatus_t rfStatus = {.buf = status, .size = 2};
-
-    NFCRx_t* nfcRx = 0;
-    nfcRx = calloc(1, sizeof *nfcRx);
-    assert(nfcRx);
-
-    nfcRx->rfStatus = rfStatus;
-    nfcRx->data = &rxData;
-
-    NFCResponse_t* nfcResponse = 0;
-    nfcResponse = calloc(1, sizeof *nfcResponse);
-    assert(nfcResponse);
-
-    nfcResponse->present = NFCResponse_PR_nfcRx;
-    nfcResponse->choice.nfcRx = *nfcRx;
-
-    Response_t* response = 0;
-    response = calloc(1, sizeof *response);
-    assert(response);
-
-    response->present = Response_PR_nfcResponse;
-    response->choice.nfcResponse = *nfcResponse;
-
-    seader_send_response(seader_uart, response, 0x14, 0x0a, 0x0);
-
-    ASN_STRUCT_FREE(asn_DEF_NFCRx, nfcRx);
-    ASN_STRUCT_FREE(asn_DEF_NFCResponse, nfcResponse);
-    ASN_STRUCT_FREE(asn_DEF_Response, response);
-}
-
-bool seader_iso14443a_transmit(SeaderWorker* seader_worker, uint8_t* buffer, size_t len) {
-    SeaderUartBridge* seader_uart = seader_worker->uart;
-    FuriHalNfcTxRxContext tx_rx = {.tx_rx_type = FuriHalNfcTxRxTypeDefault};
-    memcpy(&tx_rx.tx_data, buffer, len);
-    tx_rx.tx_bits = len * 8;
-
-    if(furi_hal_nfc_tx_rx_full(&tx_rx)) {
-        furi_delay_ms(1);
-        size_t length = tx_rx.rx_bits / 8;
-        memset(display, 0, sizeof(display));
-        for(uint8_t i = 0; i < length; i++) {
-            snprintf(display + (i * 2), sizeof(display), "%02x", tx_rx.rx_data[i]);
-        }
-        // FURI_LOG_D(TAG, "NFC Response %d: %s", length, display);
-        seader_send_nfc_rx(seader_uart, tx_rx.rx_data, length);
-    } else {
-        FURI_LOG_W(TAG, "Bad exchange");
-        if(seader_worker->callback) {
-            seader_worker->callback(SeaderWorkerEventFail, seader_worker->context);
-        }
-    }
-
-    return false;
-}
-
-uint8_t read4Block6[] = {0x06, 0x06, 0x45, 0x56};
-uint8_t read4Block9[] = {0x06, 0x09, 0xB2, 0xAE};
-uint8_t read4Block10[] = {0x06, 0x0A, 0x29, 0x9C};
-uint8_t read4Block13[] = {0x06, 0x0D, 0x96, 0xE8};
-uint8_t updateBlock2[] = {0x87, 0x02};
-
-void seader_capture_sio(
-    uint8_t* buffer,
-    size_t len,
-    uint8_t* rxBuffer,
-    SeaderCredential* credential) {
-    if(memcmp(buffer, read4Block6, len) == 0 && rxBuffer[0] == 0x30) {
-        memcpy(credential->sio, rxBuffer, 32);
-    } else if(memcmp(buffer, read4Block10, len) == 0 && rxBuffer[0] == 0x30) {
-        memcpy(credential->sio, rxBuffer, 32);
-    } else if(memcmp(buffer, read4Block9, len) == 0) {
-        memcpy(credential->sio + 32, rxBuffer + 8, 24);
-    } else if(memcmp(buffer, read4Block13, len) == 0) {
-        memcpy(credential->sio + 32, rxBuffer + 8, 24);
-    }
-}
-
-FuriHalNfcReturn
-    seader_worker_fake_epurse_update(uint8_t* buffer, uint8_t* rxBuffer, uint16_t* recvLen) {
-    uint8_t fake_response[10];
-    memset(fake_response, 0, sizeof(fake_response));
-    memcpy(fake_response + 0, buffer + 6, 4);
-    memcpy(fake_response + 4, buffer + 2, 4);
-
-    uint16_t crc = seader_worker_picopass_calculate_ccitt(0xE012, fake_response, 8);
-    memcpy(fake_response + 8, &crc, sizeof(uint16_t));
-
-    memcpy(rxBuffer, fake_response, sizeof(fake_response));
-    *recvLen = sizeof(fake_response);
-
-    memset(display, 0, sizeof(display));
-    for(uint8_t i = 0; i < sizeof(fake_response); i++) {
-        snprintf(display + (i * 2), sizeof(display), "%02x", fake_response[i]);
-    }
-    FURI_LOG_I(TAG, "Fake update E-Purse response: %s", display);
-    return FuriHalNfcReturnOk;
-}
-
-bool seader_iso15693_transmit(SeaderWorker* seader_worker, uint8_t* buffer, size_t len) {
-    SeaderUartBridge* seader_uart = seader_worker->uart;
-    SeaderCredential* credential = seader_worker->credential;
-    char display[SEADER_UART_RX_BUF_SIZE * 2 + 1] = {0};
-    FuriHalNfcReturn ret;
-    uint16_t recvLen = 0;
-    uint32_t flags = RFAL_PICOPASS_TXRX_FLAGS;
-    uint32_t fwt = furi_hal_nfc_ll_ms2fc(20);
-
-    uint8_t rxBuffer[64] = {0};
-
-    if(memcmp(buffer, updateBlock2, sizeof(updateBlock2)) == 0) {
-        ret = seader_worker_fake_epurse_update(buffer, rxBuffer, &recvLen);
-    } else {
-        ret = furi_hal_nfc_ll_txrx(buffer, len, rxBuffer, sizeof(rxBuffer), &recvLen, flags, fwt);
-    }
-
-    if(ret == FuriHalNfcReturnOk) {
-        memset(display, 0, sizeof(display));
-        for(uint8_t i = 0; i < recvLen; i++) {
-            snprintf(display + (i * 2), sizeof(display), "%02x", rxBuffer[i]);
-        }
-        // FURI_LOG_D(TAG, "Result %d %s", recvLen, display);
-        seader_capture_sio(buffer, len, rxBuffer, credential);
-        seader_send_nfc_rx(seader_uart, rxBuffer, recvLen);
-    } else if(ret == FuriHalNfcReturnCrc) {
-        memset(display, 0, sizeof(display));
-        for(uint8_t i = 0; i < recvLen; i++) {
-            snprintf(display + (i * 2), sizeof(display), "%02x", rxBuffer[i]);
-        }
-        // FURI_LOG_D(TAG, "[CRC error] Result %d %s", recvLen, display);
-        seader_capture_sio(buffer, len, rxBuffer, credential);
-        seader_send_nfc_rx(seader_uart, rxBuffer, recvLen);
-
-        // Act as if it was OK
-        return true;
-    } else {
-        FURI_LOG_E(TAG, "furi_hal_nfc_ll_txrx Error %d", ret);
-
-        if(seader_worker->callback) {
-            seader_worker->callback(SeaderWorkerEventFail, seader_worker->context);
-        }
-    }
-
-    return ret == FuriHalNfcReturnOk;
-}
-
-bool seader_parse_nfc_command_transmit(SeaderWorker* seader_worker, NFCSend_t* nfcSend) {
-    long timeOut = nfcSend->timeOut;
-    Protocol_t protocol = nfcSend->protocol;
-    FrameProtocol_t frameProtocol = protocol.buf[1];
-
-#ifdef ASN1_DEBUG
-    memset(display, 0, sizeof(display));
-    for(uint8_t i = 0; i < nfcSend->data.size; i++) {
-        snprintf(display + (i * 2), sizeof(display), "%02x", nfcSend->data.buf[i]);
-    }
-
-    char protocolName[8] = {0};
-    memset(protocolName, 0, sizeof(protocolName));
-    (&asn_DEF_FrameProtocol)
-        ->op->print_struct(
-            &asn_DEF_FrameProtocol, &frameProtocol, 1, seader_asn_to_string, protocolName);
-
-    FURI_LOG_D(
-        TAG,
-        "Transmit (%ld timeout) %d bytes [%s] via %s",
-        timeOut,
-        nfcSend->data.size,
-        display,
-        protocolName);
-#else
-    UNUSED(timeOut);
-#endif
-
-    if(frameProtocol == FrameProtocol_iclass) {
-        return seader_iso15693_transmit(seader_worker, nfcSend->data.buf, nfcSend->data.size);
-    } else if(frameProtocol == FrameProtocol_nfc) {
-        return seader_iso14443a_transmit(seader_worker, nfcSend->data.buf, nfcSend->data.size);
-    }
-    return false;
-}
-
-bool seader_parse_nfc_off(SeaderUartBridge* seader_uart) {
-    FURI_LOG_D(TAG, "Set Field Off");
-    seader_worker_disable_field(ERR_NONE);
-    seader_nfc_scene_field_on_exit();
-
-    NFCResponse_t* nfcResponse = 0;
-    nfcResponse = calloc(1, sizeof *nfcResponse);
-    assert(nfcResponse);
-
-    nfcResponse->present = NFCResponse_PR_nfcAck;
-
-    Response_t* response = 0;
-    response = calloc(1, sizeof *response);
-    assert(response);
-
-    response->present = Response_PR_nfcResponse;
-    response->choice.nfcResponse = *nfcResponse;
-
-    seader_send_response(seader_uart, response, 0x44, 0x0a, 0);
-
-    ASN_STRUCT_FREE(asn_DEF_Response, response);
-    ASN_STRUCT_FREE(asn_DEF_NFCResponse, nfcResponse);
-
-    return false;
-}
-
-bool seader_parse_nfc_command(SeaderWorker* seader_worker, NFCCommand_t* nfcCommand) {
-    SeaderUartBridge* seader_uart = seader_worker->uart;
-    switch(nfcCommand->present) {
-    case NFCCommand_PR_nfcSend:
-        seader_parse_nfc_command_transmit(seader_worker, &nfcCommand->choice.nfcSend);
-        break;
-    case NFCCommand_PR_nfcOff:
-        seader_parse_nfc_off(seader_uart);
-        break;
-    default:
-        FURI_LOG_W(TAG, "unparsed NFCCommand");
-        break;
-    };
-
-    return false;
-}
-
-bool seader_worker_state_machine(SeaderWorker* seader_worker, Payload_t* payload) {
-    switch(payload->present) {
-    case Payload_PR_response:
-        seader_parse_response(seader_worker, &payload->choice.response);
-        break;
-    case Payload_PR_nfcCommand:
-        seader_parse_nfc_command(seader_worker, &payload->choice.nfcCommand);
-        break;
-    case Payload_PR_errorResponse:
-        // TODO: screen saying this was a failure, or maybe start over?
-        if(seader_worker->callback) {
-            seader_worker->callback(SeaderWorkerEventFail, seader_worker->context);
-        }
-        break;
-    default:
-        FURI_LOG_W(TAG, "unhandled payload");
-        break;
-    };
-
-    return false;
-}
-
-bool seader_process_success_response(SeaderWorker* seader_worker, uint8_t* apdu, size_t len) {
-    Payload_t* payload = 0;
-    payload = calloc(1, sizeof *payload);
-    assert(payload);
-
-    asn_dec_rval_t rval =
-        asn_decode(0, ATS_DER, &asn_DEF_Payload, (void**)&payload, apdu + 6, len - 6);
-    if(rval.code == RC_OK) {
-#ifdef ASN1_DEBUG
-        memset(payloadDebug, 0, sizeof(payloadDebug));
-        (&asn_DEF_Payload)
-            ->op->print_struct(&asn_DEF_Payload, payload, 1, seader_asn_to_string, payloadDebug);
-        if(strlen(payloadDebug) > 0) {
-            FURI_LOG_D(TAG, "Received payload: %s", payloadDebug);
-        }
-#endif
-        seader_worker_state_machine(seader_worker, payload);
-    }
-
-    ASN_STRUCT_FREE(asn_DEF_Payload, payload);
-    return (rval.code == RC_OK);
-}
-
-bool seader_process_apdu(SeaderWorker* seader_worker, uint8_t* apdu, size_t len) {
-    SeaderUartBridge* seader_uart = seader_worker->uart;
+    furi_check(seader_uart);
     if(len < 2) {
         return false;
     }
-    /*
-    memset(display, 0, sizeof(display));
-    for(uint8_t i = 0; i < len; i++) {
-        snprintf(display + (i * 2), sizeof(display), "%02x", apdu[i]);
+
+    if(seader_worker->state == SeaderWorkerStateAPDURunner) {
+        return seader_apdu_runner_response(seader, apdu, len);
     }
-    FURI_LOG_I(TAG, "APDU: %s", display);
-    */
+
+    if(seader_worker->state == SeaderWorkerStateReaderEmulation) {
+        return seader_reader_sam_response(seader, apdu, len);
+    }
+
+    SEADER_VERBOSE_HEX(FuriLogLevelInfo, TAG, "APDU", apdu, len);
+    seader_trace(
+        TAG,
+        "sam apdu len=%lu stage=%d sam=%d state=%d intent=%d sw=%02x%02x",
+        len,
+        seader_worker->stage,
+        seader->samCommand,
+        seader->sam_state,
+        seader->sam_intent,
+        apdu[len - 2],
+        apdu[len - 1]);
 
     uint8_t SW1 = apdu[len - 2];
     uint8_t SW2 = apdu[len - 1];
+    uint8_t GET_RESPONSE[] = {0x00, 0xc0, 0x00, 0x00, 0xff};
 
     switch(SW1) {
     case 0x61:
@@ -812,154 +450,277 @@ bool seader_process_apdu(SeaderWorker* seader_worker, uint8_t* apdu, size_t len)
         seader_ccid_XfrBlock(seader_uart, GET_RESPONSE, sizeof(GET_RESPONSE));
         return true;
         break;
-
     case 0x90:
         if(SW2 == 0x00) {
             if(len > 2) {
-                return seader_process_success_response(seader_worker, apdu, len - 2);
+                return seader_process_success_response(seader, apdu, len - 2);
             }
         }
+        break;
+    default:
+        FURI_LOG_W(TAG, "Unknown SW %02x%02x", SW1, SW2);
         break;
     }
 
     return false;
 }
 
-ReturnCode seader_picopass_card_init(SeaderWorker* seader_worker) {
-    SeaderUartBridge* seader_uart = seader_worker->uart;
-    SeaderCredential* credential = seader_worker->credential;
-    rfalPicoPassIdentifyRes idRes;
-    rfalPicoPassSelectRes selRes;
+void seader_worker_virtual_credential(Seader* seader) {
+    SeaderWorker* seader_worker = seader->worker;
 
-    ReturnCode err;
+    // Detect card
+    seader_worker_card_detect(
+        seader, 0, NULL, seader->credential->diversifier, sizeof(PicopassSerialNum), NULL, 0);
 
-    err = rfalPicoPassPollerIdentify(&idRes);
-    if(err != ERR_NONE) {
-        FURI_LOG_E(TAG, "rfalPicoPassPollerIdentify error %d", err);
-        return err;
-    }
+    bool running = true;
+    bool processing_ok = true;
+    // Max times the loop will run with no message to process
+    uint8_t dead_loops = 20;
 
-    err = rfalPicoPassPollerSelect(idRes.CSN, &selRes);
-    if(err != ERR_NONE) {
-        FURI_LOG_E(TAG, "rfalPicoPassPollerSelect error %d", err);
-        return err;
-    }
+    while(running) {
+        uint32_t count = furi_message_queue_get_count(seader_worker->messages);
+        if(count > 0) {
+            SEADER_VERBOSE_I(TAG, "Dequeue SAM message [%ld messages]", count);
 
-    memset(display, 0, sizeof(display));
-    for(uint8_t i = 0; i < RFAL_PICOPASS_MAX_BLOCK_LEN; i++) {
-        snprintf(display + (i * 2), sizeof(display), "%02x", selRes.CSN[i]);
-    }
-
-    FURI_LOG_D(TAG, "Sending card detected info: %s", display);
-
-    CardDetails_t* cardDetails = 0;
-    cardDetails = calloc(1, sizeof *cardDetails);
-    assert(cardDetails);
-
-    uint8_t protocolBytes[] = {0x00, FrameProtocol_iclass};
-    OCTET_STRING_fromBuf(
-        &cardDetails->protocol, (const char*)protocolBytes, sizeof(protocolBytes));
-    OCTET_STRING_fromBuf(&cardDetails->csn, (const char*)selRes.CSN, RFAL_PICOPASS_MAX_BLOCK_LEN);
-
-    memcpy(credential->diversifier, selRes.CSN, RFAL_PICOPASS_MAX_BLOCK_LEN);
-
-    seader_send_card_detected(seader_uart, cardDetails);
-
-    ASN_STRUCT_FREE(asn_DEF_CardDetails, cardDetails);
-    return ERR_NONE;
-}
-
-ReturnCode seader_picopass_card_detect() {
-    ReturnCode err;
-
-    err = rfalPicoPassPollerInitialize();
-    if(err != ERR_NONE) {
-        FURI_LOG_E(TAG, "rfalPicoPassPollerInitialize error %d", err);
-        return err;
-    }
-
-    err = rfalFieldOnAndStartGT();
-    if(err != ERR_NONE) {
-        FURI_LOG_E(TAG, "rfalFieldOnAndStartGT error %d", err);
-        return err;
-    }
-
-    err = rfalPicoPassPollerCheckPresence();
-    if(err != ERR_RF_COLLISION) {
-        if(err != ERR_TIMEOUT) {
-            FURI_LOG_E(TAG, "rfalPicoPassPollerCheckPresence error %d", err);
-        }
-        return err;
-    }
-
-    return ERR_NONE;
-}
-
-ReturnCode seader_picopass_card_read(SeaderWorker* seader_worker) {
-    ReturnCode err = ERR_TIMEOUT;
-
-    while(seader_worker->state == SeaderWorkerStateReadPicopass) {
-        // Card found
-        if(seader_picopass_card_detect() == ERR_NONE) {
-            err = seader_picopass_card_init(seader_worker);
-            if(err != ERR_NONE) {
-                FURI_LOG_E(TAG, "picopass_card_init error %d", err);
+            uint8_t slot_index = 0U;
+            if(!seader_worker_dequeue_apdu(seader_worker, &slot_index, FuriWaitForever)) {
+                FURI_LOG_W(TAG, "furi_message_queue_get fail");
+                view_dispatcher_send_custom_event(
+                    seader->view_dispatcher, SeaderCustomEventWorkerExit);
+                continue;
             }
-            break;
+            furi_assert(slot_index < SEADER_WORKER_APDU_SLOT_COUNT);
+            SeaderAPDU* seaderApdu = &seader_worker->apdu_slots[slot_index];
+            if(seader_process_success_response_i(
+                   seader, seaderApdu->buf, seaderApdu->len, true, NULL)) {
+                // no-op
+            } else {
+                SEADER_VERBOSE_I(TAG, "Response false");
+                processing_ok = false;
+            }
+            seader_worker_release_apdu_slot(seader_worker, slot_index);
+        } else {
+            if(dead_loops > 0U) {
+                dead_loops--;
+            }
+            running = seader_worker_virtual_credential_should_continue(
+                processing_ok,
+                seader_worker->state == SeaderWorkerStateVirtualCredential,
+                seader_worker->stage == SeaderPollerEventTypeComplete,
+                seader_worker->stage == SeaderPollerEventTypeFail,
+                dead_loops);
+            SEADER_VERBOSE_D(
+                TAG, "Dead loops: %d -> Running: %s", dead_loops, running ? "true" : "false");
+            if(running) furi_delay_ms(10); // Don't tight loop if empty
         }
-
-        furi_delay_ms(100);
+        running = seader_worker_virtual_credential_should_continue(
+            processing_ok,
+            seader_worker->state == SeaderWorkerStateVirtualCredential,
+            seader_worker->stage == SeaderPollerEventTypeComplete,
+            seader_worker->stage == SeaderPollerEventTypeFail,
+            dead_loops);
     }
 
-    return err;
-}
-
-void seader_worker_process_sam_message(SeaderWorker* seader_worker, CCID_Message* message) {
-    if(seader_process_apdu(seader_worker, message->payload, message->dwLength)) {
-        // no-op
-    } else {
-        memset(display, 0, sizeof(display));
-        for(uint8_t i = 0; i < message->dwLength; i++) {
-            snprintf(display + (i * 2), sizeof(display), "%02x", message->payload[i]);
-        }
-
-        FURI_LOG_W(TAG, "Unknown block: [%ld] %s", message->dwLength, display);
+    if(dead_loops > 0 && seader_worker->stage == SeaderPollerEventTypeComplete) {
         if(seader_worker->callback) {
-            seader_worker->callback(SeaderWorkerEventFail, seader_worker->context);
+            seader_worker->callback(SeaderWorkerEventSuccess, seader_worker->context);
         }
+    } else if(dead_loops > 0) {
+        SEADER_VERBOSE_D(TAG, "Final dead loops: %d", dead_loops);
+    } else {
+        view_dispatcher_send_custom_event(seader->view_dispatcher, SeaderCustomEventWorkerExit);
     }
 }
 
 int32_t seader_worker_task(void* context) {
     SeaderWorker* seader_worker = context;
+    Seader* seader = seader_worker->context;
     SeaderUartBridge* seader_uart = seader_worker->uart;
 
     if(seader_worker->state == SeaderWorkerStateCheckSam) {
-        furi_delay_ms(1000);
+        SEADER_VERBOSE_D(TAG, "Check for SAM");
         seader_ccid_check_for_sam(seader_uart);
-    } else if(seader_worker->state == SeaderWorkerStateReadPicopass) {
-        FURI_LOG_D(TAG, "Read Picopass");
-        requestPacs = true;
-        seader_credential_clear(seader_worker->credential);
-        seader_worker->credential->type = SeaderCredentialTypePicopass;
-        seader_worker_enable_field();
-        if(seader_picopass_card_read(seader_worker) != ERR_NONE) {
-            // Turn off if cancelled / no card found
-            seader_worker_disable_field(ERR_NONE);
+    } else if(seader_worker->state == SeaderWorkerStateVirtualCredential) {
+        SEADER_VERBOSE_D(TAG, "Virtual Credential");
+        seader_worker_virtual_credential(seader);
+    } else if(seader_worker->state == SeaderWorkerStateAPDURunner) {
+        SEADER_VERBOSE_D(TAG, "APDU Runner");
+        seader_apdu_runner_init(seader);
+        return 0;
+    } else if(seader_worker->state == SeaderWorkerStateHfTeardown) {
+        SEADER_VERBOSE_I(TAG, "HF teardown started");
+        seader_worker_release_hf_session(seader);
+        if(seader_worker->callback) {
+            seader_worker->callback(SeaderWorkerEventHfTeardownComplete, seader_worker->context);
         }
-    } else if(seader_worker->state == SeaderWorkerStateRead14a) {
-        FURI_LOG_D(TAG, "Read 14a");
-        requestPacs = true;
-        seader_credential_clear(seader_worker->credential);
-        seader_worker->credential->type = SeaderCredentialType14A;
-        seader_nfc_scene_field_on_enter();
-        if(!seader_detect_nfc(seader_worker)) {
-            // Turn off if cancelled / no card found
-            seader_nfc_scene_field_on_exit();
-        }
+    } else if(seader_worker->state == SeaderWorkerStateReading) {
+        SEADER_VERBOSE_D(TAG, "Reading mode started");
+        seader_worker_reading(seader);
+    } else if(seader_worker->state == SeaderWorkerStateReaderEmulation) {
+        SEADER_VERBOSE_I(TAG, "USB reader emulation started");
+        seader_reader_run(seader);
     }
-    FURI_LOG_D(TAG, "Worker Task Complete");
     seader_worker_change_state(seader_worker, SeaderWorkerStateReady);
 
     return 0;
+}
+
+void seader_worker_reading(Seader* seader) {
+    SeaderWorker* seader_worker = seader->worker;
+    SEADER_VERBOSE_I(TAG, "Reading loop started");
+
+    if(!seader_hf_plugin_acquire(seader) || !seader->plugin_hf || !seader->hf_plugin_ctx) {
+        FURI_LOG_E(
+            TAG,
+            "HF plugin unavailable acquire=%d plugin=%p ctx=%p",
+            seader->plugin_hf != NULL && seader->hf_plugin_ctx != NULL,
+            (void*)seader->plugin_hf,
+            seader->hf_plugin_ctx);
+        seader_worker_fail_hf_startup(seader, "HF unavailable");
+        return;
+    }
+
+    while(seader_worker->state == SeaderWorkerStateReading) {
+        bool detected = false;
+        SeaderPollerEventType result_stage = SeaderPollerEventTypeFail;
+        SeaderCredentialType type_to_read = seader_hf_mode_get_selected_read_type(seader);
+        SeaderHfReadPlan read_plan = {0};
+        if(!seader_sam_can_accept_card(seader) || seader->hf_read_state != SeaderHfReadStateIdle) {
+            FURI_LOG_W(
+                TAG,
+                "Recover stale HF read state=%d sam=%d intent=%d",
+                seader->hf_read_state,
+                seader->sam_state,
+                seader->sam_intent);
+            seader_sam_force_idle_for_recovery(seader);
+            seader->hf_read_state = SeaderHfReadStateIdle;
+            seader->hf_read_failure_reason = SeaderHfReadFailureReasonNone;
+            seader->hf_read_last_progress_tick = 0U;
+        }
+        SEADER_VERBOSE_D(
+            TAG, "HF loop selected type=%d stage=%d", type_to_read, seader_worker->stage);
+
+        if(type_to_read == SeaderCredentialTypeNone) {
+            SeaderCredentialType detected_types[SEADER_MAX_DETECTED_CARD_TYPES] = {0};
+            const size_t detected_type_count = seader->plugin_hf->detect_supported_types(
+                seader->hf_plugin_ctx, detected_types, COUNT_OF(detected_types));
+            SEADER_VERBOSE_I(TAG, "HF plugin detected %u type(s)", detected_type_count);
+            read_plan =
+                seader_hf_read_plan_build(type_to_read, detected_types, detected_type_count);
+        } else {
+            read_plan = seader_hf_read_plan_build(type_to_read, NULL, 0U);
+        }
+
+        if(read_plan.decision == SeaderHfReadDecisionSelectType) {
+            seader_hf_mode_set_detected_types(
+                seader, read_plan.detected_types, read_plan.detected_type_count);
+            if(seader_worker->callback) {
+                seader_worker->callback(SeaderWorkerEventSelectCardType, seader_worker->context);
+            }
+            break;
+        } else if(read_plan.decision == SeaderHfReadDecisionStartRead) {
+            SEADER_VERBOSE_I(TAG, "HF start read for type=%d", read_plan.type_to_read);
+            seader->hf_read_state = SeaderHfReadStateDetecting;
+            seader->hf_read_failure_reason = SeaderHfReadFailureReasonNone;
+            seader->hf_read_last_progress_tick = furi_get_tick();
+            detected = seader->plugin_hf->start_read_for_type(
+                seader->hf_plugin_ctx, read_plan.type_to_read);
+            if(detected) {
+                seader->hf_session_state = SeaderHfSessionStateActive;
+            }
+            SEADER_VERBOSE_I(TAG, "HF start read result=%d", detected);
+        }
+
+        if(detected) {
+            // Wait for conversation to finish
+            while(seader_worker->stage != SeaderPollerEventTypeComplete &&
+                  seader_worker->stage != SeaderPollerEventTypeFail &&
+                  seader_worker->state == SeaderWorkerStateReading) {
+                // The conversation is handled by the poller callback thread.
+                // We just wait here for it to finish.
+                furi_delay_ms(10);
+            }
+            result_stage = seader_worker->stage;
+            /* SAM active-card state belongs to the read lifecycle, not to the success scene.
+               Clear it as soon as the poller conversation reaches a terminal stage. */
+            seader_worker_clear_active_card(
+                seader,
+                result_stage == SeaderPollerEventTypeComplete ? "read-complete" : "read-abort");
+
+            if(result_stage == SeaderPollerEventTypeComplete) {
+                // Notify UI of success
+                if(seader_worker->callback) {
+                    seader_worker->callback(SeaderWorkerEventSuccess, seader_worker->context);
+                }
+                break;
+            }
+        }
+
+        if(seader_worker->state == SeaderWorkerStateReading) {
+            furi_delay_ms(50);
+        }
+    }
+
+    SEADER_VERBOSE_I(TAG, "Reading loop stopped");
+}
+
+void seader_worker_run_hf_conversation(Seader* seader) {
+    SeaderWorker* seader_worker = seader->worker;
+
+    furi_thread_set_current_priority(FuriThreadPriorityHighest);
+
+    /* The NFC callback thread stays in this loop while the SAM drives the conversation.
+       The worker queue is the bridge between SAM APDUs and the poller callback thread. */
+    while(seader_worker->stage == SeaderPollerEventTypeConversation &&
+          seader_worker->state == SeaderWorkerStateReading) {
+        uint8_t slot_index = 0U;
+        // Short wait for SAM message
+        FuriStatus status = furi_message_queue_get(seader_worker->messages, &slot_index, 100);
+
+        if(status == FuriStatusOk) {
+            seader->hf_read_state = SeaderHfReadStateConversationActive;
+            seader->hf_read_last_progress_tick = furi_get_tick();
+            furi_assert(slot_index < SEADER_WORKER_APDU_SLOT_COUNT);
+            SeaderAPDU* seaderApdu = &seader_worker->apdu_slots[slot_index];
+            SEADER_VERBOSE_D(TAG, "Dequeue SAM message [%d bytes]", seaderApdu->len);
+            if(seader_process_success_response_i(
+                   seader, seaderApdu->buf, seaderApdu->len, true, NULL)) {
+                // message was processed, loop again to see if SAM has more to say
+            } else {
+                SEADER_VERBOSE_I(TAG, "Response false, ending conversation");
+                seader_worker->stage = SeaderPollerEventTypeComplete;
+                view_dispatcher_send_custom_event(
+                    seader->view_dispatcher, SeaderCustomEventWorkerExit);
+            }
+            seader_worker_release_apdu_slot(seader_worker, slot_index);
+        } else if(status == FuriStatusErrorTimeout) {
+            const uint32_t elapsed = furi_get_tick() - seader->hf_read_last_progress_tick;
+            if(seader_hf_read_should_timeout(
+                   seader->hf_read_state, elapsed, SEADER_HF_CONVERSATION_TIMEOUT_MS)) {
+                FURI_LOG_W(TAG, "HF conversation timeout after %lu ms", elapsed);
+                seader->hf_read_state = SeaderHfReadStateTerminalFail;
+                seader->hf_read_failure_reason = SeaderHfReadFailureReasonSamTimeout;
+                strlcpy(
+                    seader->read_error,
+                    seader_hf_read_failure_reason_text(SeaderHfReadFailureReasonSamTimeout),
+                    sizeof(seader->read_error));
+                seader_sam_force_idle_for_recovery(seader);
+                seader_worker->stage = SeaderPollerEventTypeFail;
+                view_dispatcher_send_custom_event(
+                    seader->view_dispatcher, SeaderCustomEventWorkerExit);
+            }
+        } else {
+            FURI_LOG_W(TAG, "furi_message_queue_get fail %d", status);
+            seader->hf_read_state = SeaderHfReadStateTerminalFail;
+            seader->hf_read_failure_reason = SeaderHfReadFailureReasonProtocolError;
+            strlcpy(
+                seader->read_error,
+                seader_hf_read_failure_reason_text(SeaderHfReadFailureReasonProtocolError),
+                sizeof(seader->read_error));
+            seader_sam_force_idle_for_recovery(seader);
+            seader_worker->stage = SeaderPollerEventTypeFail;
+            view_dispatcher_send_custom_event(
+                seader->view_dispatcher, SeaderCustomEventWorkerExit);
+        }
+    }
 }

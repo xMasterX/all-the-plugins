@@ -1,8 +1,8 @@
 #pragma once
 
-#define UBLOX_VERSION_APP "0.1"
-#define UBLOX_DEVELOPED "liamhays"
-#define UBLOX_GITHUB "https://github.com/liamhays/ublox"
+#define UBLOX_VERSION_APP "0.3"
+#define UBLOX_DEVELOPED   "liamhays"
+#define UBLOX_GITHUB      "https://github.com/liamhays/ublox"
 
 #define UBLOX_KML_EXTENSION ".kml"
 
@@ -51,10 +51,10 @@ typedef struct UbloxDataDisplayState {
     UbloxDataDisplayBacklightMode backlight_mode;
     UbloxDataDisplayRefreshRate refresh_rate;
     UbloxDataDisplayNotifyMode notify_mode;
+
 } UbloxDataDisplayState;
 
 typedef struct UbloxDeviceState {
     UbloxOdometerMode odometer_mode;
     UbloxPlatformModel platform_model;
 } UbloxDeviceState;
-

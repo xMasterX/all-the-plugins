@@ -20,8 +20,12 @@ asn_TYPE_operation_t asn_OP_INTEGER = {
 	INTEGER_compare,
 	ber_decode_primitive,
 	INTEGER_encode_der,
+#ifndef ASN_DISABLE_XER_SUPPORT
 	INTEGER_decode_xer,
 	INTEGER_encode_xer,
+#else
+	0, 0,
+#endif  /* ASN_DISABLE_XER_SUPPORT */
 #ifdef  ASN_DISABLE_OER_SUPPORT
 	0,
 	0,
@@ -36,7 +40,11 @@ asn_TYPE_operation_t asn_OP_INTEGER = {
 	INTEGER_decode_uper,	/* Unaligned PER decoder */
 	INTEGER_encode_uper,	/* Unaligned PER encoder */
 #endif	/* ASN_DISABLE_PER_SUPPORT */
+#ifdef  ASN_DISABLE_RANDOM_FILL
+	0,
+#else
 	INTEGER_random_fill,
+#endif  /* ASN_DISABLE_RANDOM_FILL */
 	0	/* Use generic outmost tag fetcher */
 };
 asn_TYPE_descriptor_t asn_DEF_INTEGER = {
@@ -314,6 +322,7 @@ INTEGER_st_prealloc(INTEGER_t *st, int min_size) {
 	}
 }
 
+#ifndef ASN_DISABLE_XER_SUPPORT
 /*
  * Decode the chunk of XML text encoding INTEGER.
  */
@@ -576,6 +585,7 @@ INTEGER_encode_xer(const asn_TYPE_descriptor_t *td, const void *sptr,
 
 	ASN__ENCODED_OK(er);
 }
+#endif /* ASN_DISABLE_XER_SUPPORT */
 
 #ifndef	ASN_DISABLE_PER_SUPPORT
 
@@ -1269,6 +1279,7 @@ INTEGER_compare(const asn_TYPE_descriptor_t *td, const void *aptr,
 
 }
 
+#ifndef ASN_DISABLE_RANDOM_FILL
 asn_random_fill_result_t
 INTEGER_random_fill(const asn_TYPE_descriptor_t *td, void **sptr,
                     const asn_encoding_constraints_t *constraints,
@@ -1351,3 +1362,4 @@ INTEGER_random_fill(const asn_TYPE_descriptor_t *td, void **sptr,
         return result_ok;
     }
 }
+#endif /* ASN_DISABLE_RANDOM_FILL */

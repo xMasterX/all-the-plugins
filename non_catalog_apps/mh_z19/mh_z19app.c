@@ -7,7 +7,6 @@
 #include <gui/elements.h>
 #include <input/input.h>
 #include <notification/notification_messages.h>
-#include <assets_icons.h>
 
 typedef enum {
     GreenStatus,
@@ -15,7 +14,10 @@ typedef enum {
     RedStatus,
 } StatusPPM;
 
-typedef enum { RANGE_2000 = 2000, RANGE_5000 = 5000 } SensorRange;
+typedef enum {
+    RANGE_2000 = 2000,
+    RANGE_5000 = 5000
+} SensorRange;
 
 struct MHZ19App {
     Gui* gui;

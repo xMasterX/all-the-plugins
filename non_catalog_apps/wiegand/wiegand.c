@@ -1,7 +1,10 @@
 #include "wiegand.h"
+#include <expansion/expansion.h>
 
 const GpioPin* const pinD0 = &gpio_ext_pa4;
+const GpioPin* const pinD0mosfet = &gpio_ext_pb3;
 const GpioPin* const pinD1 = &gpio_ext_pa7;
+const GpioPin* const pinD1mosfet = &gpio_ext_pa6;
 volatile int bit_count = 0;
 volatile bool data[MAX_BITS];
 volatile uint32_t data_fall[MAX_BITS];
@@ -21,6 +24,7 @@ void (*const basic_scenes_scene_on_enter_handlers[])(void*) = {
     wiegand_main_menu_scene_on_enter,
     wiegand_instructions_scene_on_enter,
     wiegand_read_scene_on_enter,
+    wiegand_scan_scene_on_enter,
     wiegand_data_scene_on_enter,
     wiegand_save_scene_on_enter,
     wiegand_load_scene_on_enter,
@@ -30,6 +34,7 @@ bool (*const basic_scenes_scene_on_event_handlers[])(void*, SceneManagerEvent) =
     wiegand_main_menu_scene_on_event,
     wiegand_empty_scene_on_event, // instructions
     wiegand_empty_scene_on_event, // read
+    wiegand_empty_scene_on_event, // scan
     wiegand_data_scene_on_event,
     wiegand_save_scene_on_event,
     wiegand_empty_scene_on_event, // load
@@ -39,6 +44,7 @@ void (*const basic_scenes_scene_on_exit_handlers[])(void*) = {
     wiegand_empty_scene_on_exit, // main_menu
     wiegand_empty_scene_on_exit, // instructions
     wiegand_read_scene_on_exit,
+    wiegand_scan_scene_on_exit,
     wiegand_empty_scene_on_exit, // data
     wiegand_empty_scene_on_exit, // save
     wiegand_empty_scene_on_exit, // load
@@ -67,7 +73,6 @@ App* app_alloc() {
     App* app = malloc(sizeof(App));
     app->scene_manager = scene_manager_alloc(&basic_scenes_scene_manager_handlers, app);
     app->view_dispatcher = view_dispatcher_alloc();
-    view_dispatcher_enable_queue(app->view_dispatcher);
     view_dispatcher_set_event_callback_context(app->view_dispatcher, app);
     view_dispatcher_set_custom_event_callback(app->view_dispatcher, wiegand_custom_callback);
     view_dispatcher_set_navigation_event_callback(
@@ -111,9 +116,13 @@ int wiegand_app(void* p) {
 
     Gui* gui = furi_record_open(RECORD_GUI);
     view_dispatcher_attach_to_gui(app->view_dispatcher, gui, ViewDispatcherTypeFullscreen);
+    Expansion* expansion = furi_record_open(RECORD_EXPANSION);
+    expansion_disable(expansion);
     scene_manager_next_scene(app->scene_manager, WiegandMainMenuScene);
     view_dispatcher_run(app->view_dispatcher);
-
     app_free(app);
+    if(furi_hal_power_is_otg_enabled()) furi_hal_power_disable_otg();
+    expansion_enable(expansion);
+    furi_record_close(RECORD_EXPANSION);
     return 0;
 }

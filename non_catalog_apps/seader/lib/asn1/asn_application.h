@@ -25,7 +25,9 @@ enum asn_transfer_syntax {
     /* Plaintext output (not conforming to any standard), for debugging. */
     ATS_NONSTANDARD_PLAINTEXT,
     /* Returns a randomly generatede structure. */
+#ifndef ASN_DISABLE_RANDOM_FILL
     ATS_RANDOM,
+#endif
     /*
      * X.690:
      * BER: Basic Encoding Rules.
@@ -41,23 +43,29 @@ enum asn_transfer_syntax {
      * OER: Octet Encoding Rules.
      * CANONICAL-OER is a more strict variant of BASIC-OER.
      */
+#ifndef	ASN_DISABLE_OER_SUPPORT
     ATS_BASIC_OER,
     ATS_CANONICAL_OER,
+#endif
     /*
      * X.691:
      * PER: Packed Encoding Rules.
      * CANONICAL-PER is a more strict variant of BASIC-PER.
      * NOTE: Produces or consumes a complete encoding (X.691 (08/2015) #11.1).
      */
+#ifndef	ASN_DISABLE_PER_SUPPORT
     ATS_UNALIGNED_BASIC_PER,
     ATS_UNALIGNED_CANONICAL_PER,
+#endif
     /*
      * X.693:
      * XER: XML Encoding Rules.
      * CANONICAL-XER is a more strict variant of BASIC-XER.
      */
+#ifndef ASN_DISABLE_XER_SUPPORT
     ATS_BASIC_XER,
     ATS_CANONICAL_XER
+#endif
 };
 
 /*

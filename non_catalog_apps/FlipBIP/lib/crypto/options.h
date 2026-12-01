@@ -71,9 +71,16 @@
 #define USE_NEM 0
 #endif
 
+// support the BLAKE-256, BLAKE2b and Groestl hashers (Decred, Groestlcoin,
+// Zcash/Cardano style hashing). FlipBIP needs none of them, and with them on
+// hasher.c links ~30KB of code that is never used.
+#ifndef USE_EXTRA_HASHERS
+#define USE_EXTRA_HASHERS 0
+#endif
+
 // support MONERO operations
 #ifndef USE_MONERO
-#define USE_MONERO 0
+#define USE_MONERO 1
 #endif
 
 // support CARDANO operations
@@ -86,9 +93,14 @@
 #define USE_KECCAK 1
 #endif
 
-// add way how to mark confidential data
+// add a way to mark confidential data
 #ifndef CONFIDENTIAL
 #define CONFIDENTIAL
+#endif
+
+// use Flipper Zero hardware random number generator
+#ifndef USE_FLIPPER_HAL_RANDOM
+#define USE_FLIPPER_HAL_RANDOM 1
 #endif
 
 #endif

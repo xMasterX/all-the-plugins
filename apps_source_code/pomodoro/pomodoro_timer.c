@@ -9,25 +9,19 @@ const NotificationSequence sequence_finish = {
     &message_display_backlight_on,
     &message_green_255,
     &message_vibro_on,
+    &message_note_c4,
+    &message_delay_100,
+    &message_vibro_off,
+    &message_note_e4,
+    &message_delay_100,
+    &message_note_g4,
+    &message_vibro_on,
+    &message_delay_100,
+    &message_vibro_off,
+    &message_note_b4,
+    &message_delay_100,
     &message_note_c5,
-    &message_delay_100,
-    &message_vibro_off,
-    &message_vibro_on,
-    &message_note_e5,
-    &message_delay_100,
-    &message_vibro_off,
-    &message_vibro_on,
-    &message_note_g5,
-    &message_delay_100,
-    &message_vibro_off,
-    &message_vibro_on,
-    &message_note_b5,
     &message_delay_250,
-    &message_vibro_off,
-    &message_vibro_on,
-    &message_note_c6,
-    &message_delay_250,
-    &message_vibro_off,
     &message_sound_off,
     NULL,
 };
@@ -36,25 +30,19 @@ const NotificationSequence sequence_rest = {
     &message_display_backlight_on,
     &message_red_255,
     &message_vibro_on,
-    &message_note_c6,
-    &message_delay_100,
-    &message_vibro_off,
-    &message_vibro_on,
-    &message_note_b5,
-    &message_delay_100,
-    &message_vibro_off,
-    &message_vibro_on,
-    &message_note_g5,
-    &message_delay_100,
-    &message_vibro_off,
-    &message_vibro_on,
-    &message_note_e5,
-    &message_delay_100,
-    &message_vibro_off,
-    &message_vibro_on,
     &message_note_c5,
-    &message_delay_250,
+    &message_delay_100,
     &message_vibro_off,
+    &message_note_b4,
+    &message_delay_100,
+    &message_note_g4,
+    &message_vibro_on,
+    &message_delay_100,
+    &message_vibro_off,
+    &message_note_e4,
+    &message_delay_50,
+    &message_note_c4,
+    &message_delay_250,
     &message_sound_off,
     NULL,
 };
@@ -77,9 +65,9 @@ void pomodoro_timer_process(PomodoroTimer* pomodoro_timer, InputEvent* event) {
                     model->ok_pressed = false;
 
                     // START/STOP TIMER
-                    FuriHalRtcDateTime curr_dt;
+                    DateTime curr_dt;
                     furi_hal_rtc_get_datetime(&curr_dt);
-                    uint32_t current_timestamp = furi_hal_rtc_datetime_to_timestamp(&curr_dt);
+                    uint32_t current_timestamp = datetime_datetime_to_timestamp(&curr_dt);
 
                     // STARTED -> PAUSED
                     if(model->timer_running) {
@@ -116,9 +104,9 @@ void pomodoro_timer_process(PomodoroTimer* pomodoro_timer, InputEvent* event) {
 void pomodoro_draw_callback(Canvas* canvas, void* context, int max_seconds, int max_seconds_rest) {
     furi_assert(context);
     PomodoroTimerModel* model = context;
-    FuriHalRtcDateTime curr_dt;
+    DateTime curr_dt;
     furi_hal_rtc_get_datetime(&curr_dt);
-    uint32_t current_timestamp = furi_hal_rtc_datetime_to_timestamp(&curr_dt);
+    uint32_t current_timestamp = datetime_datetime_to_timestamp(&curr_dt);
 
     // Header
     canvas_set_font(canvas, FontPrimary);
@@ -199,8 +187,16 @@ void pomodoro_draw_callback(Canvas* canvas, void* context, int max_seconds, int 
     // Time to rest
     if(model->rest_running && !model->timer_running) {
         canvas_set_font(canvas, FontBigNumbers);
+
+        // Determine rest duration
+        int rest_duration = max_seconds_rest;
+        if(model->counter % 3 == 0) {
+            rest_duration = max_seconds + (5 * 60); // Pomodoro time + 5 minutes
+        }
+
+        // Calculate time left
         int rest_passed = current_timestamp - model->rest_start_timestamp;
-        int rest_total_time_left = (max_seconds_rest - rest_passed);
+        int rest_total_time_left = (rest_duration - rest_passed);
         int rest_minutes_left = rest_total_time_left / 60;
         int rest_seconds_left = rest_total_time_left % 60;
 
@@ -239,4 +235,8 @@ void pomodoro_draw_callback(Canvas* canvas, void* context, int max_seconds, int 
     for(int i = 0; i < model->counter; ++i) {
         canvas_draw_disc(canvas, 122 - i * 10, 15, 4);
     }
+}
+
+void pomodoro_timer_update(PomodoroTimer* pomodoro_timer) {
+    with_view_model(pomodoro_timer->view, PomodoroTimerModel * model, { UNUSED(model); }, true);
 }

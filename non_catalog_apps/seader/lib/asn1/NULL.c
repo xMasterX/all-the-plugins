@@ -18,8 +18,12 @@ asn_TYPE_operation_t asn_OP_NULL = {
 	NULL_compare,
 	NULL_decode_ber,
 	NULL_encode_der,	/* Special handling of DER encoding */
+#ifndef ASN_DISABLE_XER_SUPPORT
 	NULL_decode_xer,
 	NULL_encode_xer,
+#else
+	0, 0,
+#endif  /* ASN_DISABLE_XER_SUPPORT */
 #ifdef	ASN_DISABLE_OER_SUPPORT
 	0,
 	0,
@@ -34,7 +38,11 @@ asn_TYPE_operation_t asn_OP_NULL = {
 	NULL_decode_uper,	/* Unaligned PER decoder */
 	NULL_encode_uper,	/* Unaligned PER encoder */
 #endif	/* ASN_DISABLE_PER_SUPPORT */
+#ifndef ASN_DISABLE_RANDOM_FILL
 	NULL_random_fill,
+#else
+	0,
+#endif  /* ASN_DISABLE_RANDOM_FILL */
 	0	/* Use generic outmost tag fetcher */
 };
 asn_TYPE_descriptor_t asn_DEF_NULL = {
@@ -123,6 +131,7 @@ NULL_encode_der(const asn_TYPE_descriptor_t *td, const void *ptr, int tag_mode,
 	ASN__ENCODED_OK(erval);
 }
 
+#ifndef ASN_DISABLE_XER_SUPPORT
 asn_enc_rval_t
 NULL_encode_xer(const asn_TYPE_descriptor_t *td, const void *sptr, int ilevel,
                 enum xer_encoder_flags_e flags, asn_app_consume_bytes_f *cb,
@@ -166,6 +175,7 @@ NULL_decode_xer(const asn_codec_ctx_t *opt_codec_ctx,
 		sptr, sizeof(NULL_t), opt_mname, buf_ptr, size,
 		NULL__xer_body_decode);
 }
+#endif /* ASN_DISABLE_XER_SUPPORT */
 
 int
 NULL_compare(const asn_TYPE_descriptor_t *td, const void *a, const void *b) {
@@ -282,6 +292,7 @@ NULL_encode_uper(const asn_TYPE_descriptor_t *td,
 
 #endif  /* ASN_DISABLE_PER_SUPPORT */
 
+#ifndef ASN_DISABLE_RANDOM_FILL
 asn_random_fill_result_t
 NULL_random_fill(const asn_TYPE_descriptor_t *td, void **sptr,
                     const asn_encoding_constraints_t *constr,
@@ -305,4 +316,4 @@ NULL_random_fill(const asn_TYPE_descriptor_t *td, void **sptr,
 
     return result_ok;
 }
-
+#endif /* ASN_DISABLE_RANDOM_FILL */

@@ -1,6 +1,7 @@
 #pragma once
 
-#include <cli/cli.h>
+#include <toolbox/cli/cli_command.h>
+#include <cli/cli_main_commands.h>
 #include <dialogs/dialogs.h>
 #include <furi.h>
 #include <gui/gui.h>
@@ -22,10 +23,10 @@
 #include "sound_engine/sound_engine_filter.h"
 #include "tracker_engine/tracker_engine_defs.h"
 
-#define APPSDATA_FOLDER "/ext/apps_data"
-#define FLIZZER_TRACKER_FOLDER "/ext/apps_data/flizzer_tracker"
+#define APPSDATA_FOLDER                    "/ext/apps_data"
+#define FLIZZER_TRACKER_FOLDER             "/ext/apps_data/flizzer_tracker"
 #define FLIZZER_TRACKER_INSTRUMENTS_FOLDER "/ext/apps_data/flizzer_tracker/instruments"
-#define FILE_NAME_LEN 64
+#define FILE_NAME_LEN                      64
 
 typedef enum {
     EventTypeInput,

@@ -1,16 +1,10 @@
 #include "../flipbip.h"
 #include "../helpers/flipbip_file.h"
 
-enum SubmenuIndex {
-    SubmenuIndexScene1BTC = 10,
-    SubmenuIndexScene1ETH,
-    SubmenuIndexScene1DOGE,
-    SubmenuIndexScene1New,
-    SubmenuIndexScene1Import,
-    SubmenuIndexSettings,
-};
+// #define FLIPBIP_SUBMENU_TEXT "** FlipBIP wallet " FLIPBIP_VERSION " **"
 
 void flipbip_scene_menu_submenu_callback(void* context, uint32_t index) {
+    furi_assert(context);
     FlipBip* app = context;
     view_dispatcher_send_custom_event(app->view_dispatcher, index);
 }
@@ -18,30 +12,34 @@ void flipbip_scene_menu_submenu_callback(void* context, uint32_t index) {
 void flipbip_scene_menu_on_enter(void* context) {
     FlipBip* app = context;
 
-    if(flipbip_has_file(FlipBipFileKey, NULL, false) &&
-       flipbip_has_file(FlipBipFileDat, NULL, false)) {
-        submenu_add_item(
-            app->submenu,
-            "View BTC wallet",
-            SubmenuIndexScene1BTC,
-            flipbip_scene_menu_submenu_callback,
-            app);
-        submenu_add_item(
-            app->submenu,
-            "View ETH wallet",
-            SubmenuIndexScene1ETH,
-            flipbip_scene_menu_submenu_callback,
-            app);
-        submenu_add_item(
-            app->submenu,
-            "View DOGE wallet",
-            SubmenuIndexScene1DOGE,
-            flipbip_scene_menu_submenu_callback,
-            app);
+    // // FlipBIP header with version
+    // submenu_add_item(
+    //     app->submenu,
+    //     FLIPBIP_SUBMENU_TEXT,
+    //     SubmenuIndexNOP,
+    //     flipbip_scene_menu_submenu_callback,
+    //     app);
+
+    if(flipbip_wallet_format() != FlipBipWalletNone) {
+        for(uint32_t coin_type = 0; coin_type < NUM_COINS; coin_type++) {
+            char wallet_menu_item[32];
+            snprintf(
+                wallet_menu_item,
+                sizeof(wallet_menu_item),
+                "View %s wallet",
+                COIN_TEXT_ARRAY[coin_type][COIN_TEXT_MENU]);
+            submenu_add_item(
+                app->submenu,
+                wallet_menu_item,
+                coin_type,
+                flipbip_scene_menu_submenu_callback,
+                app);
+        }
+
         submenu_add_item(
             app->submenu,
             "Regenerate wallet",
-            SubmenuIndexScene1New,
+            SubmenuIndexScene1Renew,
             flipbip_scene_menu_submenu_callback,
             app);
     } else {
@@ -54,7 +52,7 @@ void flipbip_scene_menu_on_enter(void* context) {
     }
     submenu_add_item(
         app->submenu,
-        "Import from mnemonic",
+        app->mnemonic_menu_text,
         SubmenuIndexScene1Import,
         flipbip_scene_menu_submenu_callback,
         app);
@@ -77,47 +75,37 @@ bool flipbip_scene_menu_on_event(void* context, SceneManagerEvent event) {
         view_dispatcher_stop(app->view_dispatcher);
         return true;
     } else if(event.type == SceneManagerEventTypeCustom) {
-        if(event.event == SubmenuIndexScene1BTC) {
+        if(event.event < SubmenuIndexScene1New) {
             app->overwrite_saved_seed = 0;
             app->import_from_mnemonic = 0;
-            app->bip44_coin = FlipBipCoinBTC0;
+            app->coin_type = event.event; // CoinType
             scene_manager_set_scene_state(
-                app->scene_manager, FlipBipSceneMenu, SubmenuIndexScene1BTC);
-            scene_manager_next_scene(app->scene_manager, FlipBipSceneScene_1);
-            return true;
-        } else if(event.event == SubmenuIndexScene1ETH) {
-            app->overwrite_saved_seed = 0;
-            app->import_from_mnemonic = 0;
-            app->bip44_coin = FlipBipCoinETH60;
-            scene_manager_set_scene_state(
-                app->scene_manager, FlipBipSceneMenu, SubmenuIndexScene1ETH);
-            scene_manager_next_scene(app->scene_manager, FlipBipSceneScene_1);
-            return true;
-        } else if(event.event == SubmenuIndexScene1DOGE) {
-            app->overwrite_saved_seed = 0;
-            app->import_from_mnemonic = 0;
-            app->bip44_coin = FlipBipCoinDOGE3;
-            scene_manager_set_scene_state(
-                app->scene_manager, FlipBipSceneMenu, SubmenuIndexScene1DOGE);
+                app->scene_manager, FlipBipSceneMenu, event.event); // CoinType
             scene_manager_next_scene(app->scene_manager, FlipBipSceneScene_1);
             return true;
         } else if(event.event == SubmenuIndexScene1New) {
             app->overwrite_saved_seed = 1;
             app->import_from_mnemonic = 0;
-            scene_manager_set_scene_state(
-                app->scene_manager, FlipBipSceneMenu, SubmenuIndexScene1New);
-            scene_manager_next_scene(app->scene_manager, FlipBipSceneScene_1);
+            app->wallet_create(app);
+            return true;
+        } else if(event.event == SubmenuIndexScene1Renew) {
+            app->overwrite_saved_seed = 1;
+            app->import_from_mnemonic = 0;
+            view_dispatcher_switch_to_view(app->view_dispatcher, FlipBipViewRenewConfirm);
             return true;
         } else if(event.event == SubmenuIndexScene1Import) {
             app->import_from_mnemonic = 1;
-            app->input_state = FlipBipTextInputMnemonic;
-            text_input_set_header_text(app->text_input, "Enter mnemonic phrase");
-            view_dispatcher_switch_to_view(app->view_dispatcher, FlipBipViewIdTextInput);
+            scene_manager_set_scene_state(
+                app->scene_manager, FlipBipSceneMenu, SubmenuIndexScene1Import);
+            scene_manager_next_scene(app->scene_manager, FlipBipSceneScene_1);
             return true;
         } else if(event.event == SubmenuIndexSettings) {
             scene_manager_set_scene_state(
                 app->scene_manager, FlipBipSceneMenu, SubmenuIndexSettings);
+            scene_manager_set_scene_state(app->scene_manager, FlipBipSceneSettings, 0);
             scene_manager_next_scene(app->scene_manager, FlipBipSceneSettings);
+            return true;
+        } else if(event.event == SubmenuIndexNOP) {
             return true;
         }
     }

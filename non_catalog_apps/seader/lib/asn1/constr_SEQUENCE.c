@@ -610,8 +610,9 @@ SEQUENCE_encode_der(const asn_TYPE_descriptor_t *td, const void *sptr,
 }
 
 
+#ifndef ASN_DISABLE_XER_SUPPORT
 #undef	XER_ADVANCE
-#define XER_ADVANCE(num_bytes)           \
+#define	XER_ADVANCE(num_bytes)           \
     do {                                 \
         size_t num = (num_bytes);        \
         ptr = ((const char *)ptr) + num; \
@@ -931,6 +932,7 @@ cb_failed:
     if(tmp_def_val) ASN_STRUCT_FREE(*tmp_def_val_td, tmp_def_val);
     ASN__ENCODE_FAILED;
 }
+#endif /* ASN_DISABLE_XER_SUPPORT */
 
 int
 SEQUENCE_print(const asn_TYPE_descriptor_t *td, const void *sptr, int ilevel,
@@ -1008,7 +1010,10 @@ SEQUENCE_free(const asn_TYPE_descriptor_t *td, void *sptr,
 
 	/* Clean parsing context */
 	ctx = (asn_struct_ctx_t *)((char *)sptr + specs->ctx_offset);
-	FREEMEM(ctx->ptr);
+	if(ctx->ptr) {
+		FREEMEM(ctx->ptr);
+		ctx->ptr = 0;
+	}
 
     switch(method) {
     case ASFM_FREE_EVERYTHING:
@@ -1481,6 +1486,11 @@ SEQUENCE_encode_uper(const asn_TYPE_descriptor_t *td,
 	if(SEQUENCE__handle_extensions(td, sptr, 0, po) != n_extensions)
 		ASN__ENCODE_FAILED;
 
+	ASN_DEBUG("Writing %d extensions", n_extensions);
+	/* #18.9. Encode extensions as open type fields. */
+	if(SEQUENCE__handle_extensions(td, sptr, 0, po) != n_extensions)
+		ASN__ENCODE_FAILED;
+
 	ASN__ENCODED_OK(er);
 }
 
@@ -1536,8 +1546,12 @@ asn_TYPE_operation_t asn_OP_SEQUENCE = {
 	SEQUENCE_compare,
 	SEQUENCE_decode_ber,
 	SEQUENCE_encode_der,
+#ifndef ASN_DISABLE_XER_SUPPORT
 	SEQUENCE_decode_xer,
 	SEQUENCE_encode_xer,
+#else
+	0, 0,
+#endif  /* ASN_DISABLE_XER_SUPPORT */
 #ifdef	ASN_DISABLE_OER_SUPPORT
 	0,
 	0,
@@ -1545,18 +1559,22 @@ asn_TYPE_operation_t asn_OP_SEQUENCE = {
 	SEQUENCE_decode_oer,
 	SEQUENCE_encode_oer,
 #endif  /* ASN_DISABLE_OER_SUPPORT */
-#ifdef ASN_DISABLE_PER_SUPPORT
-	0,
-	0,
-#else
+#ifndef ASN_DISABLE_PER_SUPPORT
 	SEQUENCE_decode_uper,
 	SEQUENCE_encode_uper,
+#else
+	0, 0,
 #endif /* ASN_DISABLE_PER_SUPPORT */
+#ifndef ASN_DISABLE_RANDOM_FILL
 	SEQUENCE_random_fill,
+#else
+	0,
+#endif  /* ASN_DISABLE_RANDOM_FILL */
 	0	/* Use generic outmost tag fetcher */
 };
 
 
+#ifndef ASN_DISABLE_RANDOM_FILL
 asn_random_fill_result_t
 SEQUENCE_random_fill(const asn_TYPE_descriptor_t *td, void **sptr,
                    const asn_encoding_constraints_t *constr,
@@ -1623,4 +1641,4 @@ SEQUENCE_random_fill(const asn_TYPE_descriptor_t *td, void **sptr,
 
     return result_ok;
 }
-
+#endif /* ASN_DISABLE_RANDOM_FILL */

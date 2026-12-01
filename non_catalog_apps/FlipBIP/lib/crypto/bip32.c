@@ -26,7 +26,9 @@
 #include <string.h>
 
 #include "address.h"
+#if USE_NEM
 #include "aes/aes.h"
+#endif
 #include "base58.h"
 #include "bignum.h"
 #include "bip32.h"
@@ -850,12 +852,14 @@ const curve_info* get_curve_by_name(const char* curve_name) {
     if(strcmp(curve_name, SECP256K1_NAME) == 0) {
         return &secp256k1_info;
     }
+#if USE_EXTRA_HASHERS
     if(strcmp(curve_name, SECP256K1_DECRED_NAME) == 0) {
         return &secp256k1_decred_info;
     }
     if(strcmp(curve_name, SECP256K1_GROESTL_NAME) == 0) {
         return &secp256k1_groestl_info;
     }
+#endif
     if(strcmp(curve_name, SECP256K1_SMART_NAME) == 0) {
         return &secp256k1_smart_info;
     }

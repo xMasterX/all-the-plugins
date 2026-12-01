@@ -20,6 +20,7 @@ asn_struct_free_f ASN__PRIMITIVE_TYPE_free;
 ber_type_decoder_f ber_decode_primitive;
 der_type_encoder_f der_encode_primitive;
 
+#ifndef ASN_DISABLE_XER_SUPPORT
 /*
  * A callback specification for the xer_decode_primitive() function below.
  */
@@ -43,6 +44,7 @@ asn_dec_rval_t xer_decode_primitive(
     const asn_TYPE_descriptor_t *type_descriptor, void **struct_ptr,
     size_t struct_size, const char *opt_mname, const void *buf_ptr, size_t size,
     xer_primitive_body_decoder_f *prim_body_decoder);
+#endif /* ASN_DISABLE_XER_SUPPORT */
 
 #ifdef __cplusplus
 }

@@ -14,8 +14,12 @@ asn_TYPE_operation_t asn_OP_OPEN_TYPE = {
 	OPEN_TYPE_compare,
 	OPEN_TYPE_decode_ber,
 	OPEN_TYPE_encode_der,
+#ifndef ASN_DISABLE_XER_SUPPORT
 	OPEN_TYPE_decode_xer,
 	OPEN_TYPE_encode_xer,
+#else
+	0, 0,
+#endif
 	0, 0,	/* No OER support, use "-gen-OER" to enable */
 #ifdef ASN_DISABLE_PER_SUPPORT
 	0, 0,
@@ -121,6 +125,7 @@ OPEN_TYPE_ber_get(const asn_codec_ctx_t *opt_codec_ctx,
     return rv;
 }
 
+#ifndef ASN_DISABLE_XER_SUPPORT
 asn_dec_rval_t
 OPEN_TYPE_xer_get(const asn_codec_ctx_t *opt_codec_ctx,
                   const asn_TYPE_descriptor_t *td, void *sptr,
@@ -281,6 +286,7 @@ OPEN_TYPE_xer_get(const asn_codec_ctx_t *opt_codec_ctx,
 
     return rv;
 }
+#endif /* ASN_DISABLE_XER_SUPPORT */
 
 
 #ifndef  ASN_DISABLE_PER_SUPPORT

@@ -1,0 +1,8 @@
+# Tools / Calculators -- calculators, converters, decoders.
+calculator
+fordradiocode
+multi_converter
+programmercalc
+resistors
+telemetro
+vin_decoder

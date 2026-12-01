@@ -139,7 +139,7 @@ ASN__PRIMITIVE_TYPE_free(const asn_TYPE_descriptor_t *td, void *sptr,
     }
 }
 
-
+#ifndef ASN_DISABLE_XER_SUPPORT
 /*
  * Local internal type passed around as an argument.
  */
@@ -314,4 +314,4 @@ xer_decode_primitive(const asn_codec_ctx_t *opt_codec_ctx,
 	}
 	return rc;
 }
-
+#endif /* ASN_DISABLE_XER_SUPPORT */

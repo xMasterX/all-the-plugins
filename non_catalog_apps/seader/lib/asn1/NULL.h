@@ -25,8 +25,10 @@ asn_struct_print_f NULL_print;
 asn_struct_compare_f NULL_compare;
 ber_type_decoder_f NULL_decode_ber;
 der_type_encoder_f NULL_encode_der;
+#ifndef ASN_DISABLE_XER_SUPPORT
 xer_type_decoder_f NULL_decode_xer;
 xer_type_encoder_f NULL_encode_xer;
+#endif
 oer_type_decoder_f NULL_decode_oer;
 oer_type_encoder_f NULL_encode_oer;
 per_type_decoder_f NULL_decode_uper;

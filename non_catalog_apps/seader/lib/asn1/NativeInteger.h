@@ -27,13 +27,21 @@ asn_struct_print_f NativeInteger_print;
 asn_struct_compare_f NativeInteger_compare;
 ber_type_decoder_f NativeInteger_decode_ber;
 der_type_encoder_f NativeInteger_encode_der;
+#ifndef ASN_DISABLE_XER_SUPPORT
 xer_type_decoder_f NativeInteger_decode_xer;
 xer_type_encoder_f NativeInteger_encode_xer;
+#endif
+#ifndef ASN_DISABLE_OER_SUPPORT
 oer_type_decoder_f NativeInteger_decode_oer;
 oer_type_encoder_f NativeInteger_encode_oer;
+#endif
+#ifndef ASN_DISABLE_PER_SUPPORT
 per_type_decoder_f NativeInteger_decode_uper;
 per_type_encoder_f NativeInteger_encode_uper;
+#endif
+#ifndef ASN_DISABLE_RANDOM_FILL
 asn_random_fill_f  NativeInteger_random_fill;
+#endif
 
 #define NativeInteger_constraint  asn_generic_no_constraint
 

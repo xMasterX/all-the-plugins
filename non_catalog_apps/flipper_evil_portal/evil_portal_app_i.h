@@ -19,14 +19,11 @@
 #define NUM_MENU_ITEMS (6)
 
 #define EVIL_PORTAL_TEXT_BOX_STORE_SIZE (4096)
-#define UART_CH (FuriHalUartIdUSART1)
+#define UART_CH                         (FuriHalSerialIdUsart)
 
 #define SET_HTML_CMD "sethtml"
-#define SET_AP_CMD "setap"
-#define RESET_CMD "reset"
-
-#define HTML_EXTENSION ".html"
-#define HTML_FOLDER ANY_PATH("apps_data/evil_portal/html")
+#define SET_AP_CMD   "setap"
+#define RESET_CMD    "reset"
 
 struct Evil_PortalApp {
     Gui* gui;
@@ -34,9 +31,7 @@ struct Evil_PortalApp {
     SceneManager* scene_manager;
 
     FuriString* portal_logs;
-    const char* command_queue[1];
-    int command_index;
-    bool has_command_queue;
+    FuriMutex* portal_logs_mutex;
 
     FuriString* text_box_store;
     size_t text_box_store_strlen;
@@ -47,8 +42,6 @@ struct Evil_PortalApp {
     TextInput* text_input;
     DialogsApp* dialogs;
     FuriString* file_path;
-    Loading* loading;
-    ViewStack* view_stack;
 
     int selected_menu_index;
     int selected_option_index[NUM_MENU_ITEMS];
@@ -57,11 +50,12 @@ struct Evil_PortalApp {
     bool is_custom_tx_string;
     bool focus_console_start;
     bool show_stopscan_tip;
-    bool sent_ap;
-    bool sent_html;
     bool sent_reset;
     int BAUDRATE;
     char text_store[2][128 + 1];
+
+    bool capture_line;
+    FuriString* captured_line;
 
     uint8_t* index_html;
     uint8_t* ap_name;

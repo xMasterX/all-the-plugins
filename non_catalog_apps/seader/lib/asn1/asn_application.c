@@ -6,6 +6,10 @@
 #include <asn_application.h>
 #include <errno.h>
 
+#ifdef ASN1_DEBUG
+extern char asn1_log[SEADER_UART_RX_BUF_SIZE];
+#endif
+
 static asn_enc_rval_t asn_encode_internal(const asn_codec_ctx_t *opt_codec_ctx,
                                           enum asn_transfer_syntax syntax,
                                           const asn_TYPE_descriptor_t *td,
@@ -226,7 +230,9 @@ asn_encode_internal(const asn_codec_ctx_t *opt_codec_ctx,
                     const asn_TYPE_descriptor_t *td, const void *sptr,
                     asn_app_consume_bytes_f *callback, void *callback_key) {
     asn_enc_rval_t er;
+#ifndef ASN_DISABLE_XER_SUPPORT
     enum xer_encoder_flags_e xer_flags = XER_F_CANONICAL;
+#endif
 
     (void)opt_codec_ctx; /* Parameters are not checked on encode yet. */
 
@@ -261,9 +267,11 @@ asn_encode_internal(const asn_codec_ctx_t *opt_codec_ctx,
         }
         break;
 
+#ifndef ASN_DISABLE_RANDOM_FILL
     case ATS_RANDOM:
         errno = ENOENT; /* Randomization doesn't make sense on output. */
         ASN__ENCODE_FAILED;
+#endif
 
     case ATS_BER:
         /* BER is a superset of DER. */
@@ -287,13 +295,7 @@ asn_encode_internal(const asn_codec_ctx_t *opt_codec_ctx,
         errno = ENOENT; /* Transfer syntax is not defined for any type. */
         ASN__ENCODE_FAILED;
 
-#ifdef  ASN_DISABLE_OER_SUPPORT
-    case ATS_BASIC_OER:
-    case ATS_CANONICAL_OER:
-        errno = ENOENT; /* PER is not defined. */
-        ASN__ENCODE_FAILED;
-        break;
-#else /* ASN_DISABLE_OER_SUPPORT */
+#ifndef ASN_DISABLE_OER_SUPPORT
     case ATS_BASIC_OER:
         /* CANONICAL-OER is a superset of BASIC-OER. */
         /* Fall through. */
@@ -314,13 +316,7 @@ asn_encode_internal(const asn_codec_ctx_t *opt_codec_ctx,
         break;
 #endif /* ASN_DISABLE_OER_SUPPORT */
 
-#ifdef  ASN_DISABLE_PER_SUPPORT
-    case ATS_UNALIGNED_BASIC_PER:
-    case ATS_UNALIGNED_CANONICAL_PER:
-        errno = ENOENT; /* PER is not defined. */
-        ASN__ENCODE_FAILED;
-        break;
-#else /* ASN_DISABLE_PER_SUPPORT */
+#ifndef ASN_DISABLE_PER_SUPPORT
     case ATS_UNALIGNED_BASIC_PER:
         /* CANONICAL-UPER is a superset of BASIC-UPER. */
         /* Fall through. */
@@ -353,6 +349,7 @@ asn_encode_internal(const asn_codec_ctx_t *opt_codec_ctx,
         break;
 #endif  /* ASN_DISABLE_PER_SUPPORT */
 
+#ifndef ASN_DISABLE_XER_SUPPORT
     case ATS_BASIC_XER:
         /* CANONICAL-XER is a superset of BASIC-XER. */
         xer_flags &= ~XER_F_CANONICAL;
@@ -373,6 +370,7 @@ asn_encode_internal(const asn_codec_ctx_t *opt_codec_ctx,
             ASN__ENCODE_FAILED;
         }
         break;
+#endif /* ASN_DISABLE_XER_SUPPORT */
 
     default:
         errno = ENOENT;
@@ -397,6 +395,7 @@ asn_decode(const asn_codec_ctx_t *opt_codec_ctx,
         errno = ENOENT;
         ASN__DECODE_FAILED;
 
+#ifndef ASN_DISABLE_RANDOM_FILL
     case ATS_RANDOM:
         if(!td->op->random_fill) {
             ASN__DECODE_FAILED;
@@ -409,32 +408,28 @@ asn_decode(const asn_codec_ctx_t *opt_codec_ctx,
             }
         }
         break;
+#endif
 
     case ATS_DER:
     case ATS_BER:
         return ber_decode(opt_codec_ctx, td, sptr, buffer, size);
 
+#ifndef ASN_DISABLE_OER_SUPPORT
     case ATS_BASIC_OER:
     case ATS_CANONICAL_OER:
-#ifdef  ASN_DISABLE_OER_SUPPORT
-        errno = ENOENT;
-        ASN__DECODE_FAILED;
-#else
         return oer_decode(opt_codec_ctx, td, sptr, buffer, size);
 #endif
 
+#ifndef ASN_DISABLE_PER_SUPPORT
     case ATS_UNALIGNED_BASIC_PER:
     case ATS_UNALIGNED_CANONICAL_PER:
-#ifdef  ASN_DISABLE_PER_SUPPORT
-        errno = ENOENT;
-        ASN__DECODE_FAILED;
-#else
         return uper_decode_complete(opt_codec_ctx, td, sptr, buffer, size);
 #endif
 
+#ifndef ASN_DISABLE_XER_SUPPORT
     case ATS_BASIC_XER:
     case ATS_CANONICAL_XER:
         return xer_decode(opt_codec_ctx, td, sptr, buffer, size);
+#endif
     }
 }
-

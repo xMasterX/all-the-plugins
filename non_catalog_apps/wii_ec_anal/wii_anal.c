@@ -44,9 +44,10 @@
 // OS Callback : Timer tick
 // We register this function to be called when the OS signals a timer 'tick' event
 //
-static void cbTimer(FuriMessageQueue* queue) {
+static void cbTimer(void* ctx) {
     ENTER;
-    furi_assert(queue);
+    furi_assert(ctx);
+    FuriMessageQueue* queue = ctx;
 
     eventMsg_t message = {.id = EVID_TICK};
     furi_message_queue_put(queue, &message, 0);
@@ -59,10 +60,11 @@ static void cbTimer(FuriMessageQueue* queue) {
 // OS Callback : Keypress
 // We register this function to be called when the OS detects a keypress
 //
-static void cbInput(InputEvent* event, FuriMessageQueue* queue) {
+static void cbInput(InputEvent* event, void* ctx) {
     ENTER;
-    furi_assert(queue);
+    furi_assert(ctx);
     furi_assert(event);
+    FuriMessageQueue* queue = ctx;
 
     // Put an "input" event message on the message queue
     eventMsg_t message = {.id = EVID_KEY, .input = *event};
@@ -326,7 +328,7 @@ int32_t wii_ec_anal(void) {
 
     // ===== Create GUI Interface =====
     // 2. Create a GUI interface
-    if(!(gui = furi_record_open("gui"))) {
+    if(!(gui = furi_record_open(RECORD_GUI))) {
         ERROR(wii_errs[(error = ERR_NO_GUI)]);
         goto bail;
     }
@@ -468,11 +470,11 @@ int32_t wii_ec_anal(void) {
                 break;
             }
 
-            // *** Update the GUI screen via the viewport ***
-            view_port_update(vpp);
-
             // *** Try to release the plugin state variables ***
             furi_mutex_release(state->mutex);
+
+            // *** Update the GUI screen via the viewport ***
+            view_port_update(vpp);
         } while(state->run);
 
     // ===== Game Over =====
@@ -519,7 +521,7 @@ bail:
     }
 
     // 2. Close the GUI
-    furi_record_close("gui");
+    furi_record_close(RECORD_GUI);
 
     // 1. Destroy the message queue
     if(queue) {

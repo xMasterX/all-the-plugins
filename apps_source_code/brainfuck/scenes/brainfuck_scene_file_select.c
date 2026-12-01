@@ -1,9 +1,10 @@
 #include "../brainfuck_i.h"
+#include <dialogs/dialogs.h>
 
 void brainfuck_scene_file_select_on_enter(void* context) {
     BFApp* app = context;
 
-    DialogsApp* dialogs = furi_record_open("dialogs");
+    DialogsApp* dialogs = furi_record_open(RECORD_DIALOGS);
     FuriString* path;
     path = furi_string_alloc();
     furi_string_set(path, "/ext/brainfuck");
@@ -21,6 +22,7 @@ void brainfuck_scene_file_select_on_enter(void* context) {
     } else {
         scene_manager_search_and_switch_to_previous_scene(app->scene_manager, brainfuckSceneStart);
     }
+    furi_string_free(path);
 }
 
 bool brainfuck_scene_file_select_on_event(void* context, SceneManagerEvent event) {

@@ -19,14 +19,15 @@ typedef struct {
 
 static void draw_buttons(Canvas* canvas, void* model) {
     DataDisplayViewModel* m = model;
-    elements_button_left(canvas, "Config");
+
     if(m->log_state == UbloxLogStateLogging) {
-	elements_button_right(canvas, "Stop Log");
+        elements_button_right(canvas, "Stop Log");
     } else {
-	elements_button_right(canvas, "Start Log");
+        elements_button_left(canvas, "Config");
+        elements_button_right(canvas, "Start Log");
     }
 }
-	
+
 static void data_display_draw_callback(Canvas* canvas, void* model) {
     DataDisplayViewModel* m = model;
     if(m->state == DataDisplayGPSNotFound) {
@@ -40,7 +41,7 @@ static void data_display_draw_callback(Canvas* canvas, void* model) {
         // TODO: check invalidLlh flag in flags3?
         Ublox_NAV_PVT_Message message = m->nav_pvt;
         Ublox_NAV_ODO_Message nav_odo = m->nav_odo;
-	draw_buttons(canvas, model);
+        draw_buttons(canvas, model);
         FuriString* s = furi_string_alloc();
 
         /*** Draw fix ***/
@@ -50,47 +51,49 @@ static void data_display_draw_callback(Canvas* canvas, void* model) {
         canvas_set_font(canvas, FontSecondary);
 
         if(message.fixType == 0) {
-	    furi_string_printf(s, "N");
+            furi_string_printf(s, "N");
         } else if(message.fixType == 1) {
-	    furi_string_printf(s, "R");
+            furi_string_printf(s, "R");
         } else if(message.fixType == 2) {
-	    furi_string_printf(s, "2D");
+            furi_string_printf(s, "2D");
         } else if(message.fixType == 3) {
-	    furi_string_printf(s, "3D");
+            furi_string_printf(s, "3D");
         } else if(message.fixType == 4) {
-	    furi_string_printf(s, "G+D");
+            furi_string_printf(s, "G+D");
         } else if(message.fixType == 5) {
-	    furi_string_printf(s, "TO");
+            furi_string_printf(s, "TO");
         }
 
         /*** Draw number of satellites ***/
-	furi_string_cat_printf(s, "/%u", message.numSV);
-	canvas_draw_str(canvas, 23, 9, furi_string_get_cstr(s));
+        furi_string_cat_printf(s, "/%u", message.numSV);
+        canvas_draw_str(canvas, 23, 9, furi_string_get_cstr(s));
 
         /*** Draw odometer ***/
         canvas_set_font(canvas, FontPrimary);
         canvas_draw_str(canvas, 58, 9, "Od:");
-	
+
         canvas_set_font(canvas, FontSecondary);
-	// distance values are in meters
-	if(locale_get_measurement_unit() == LocaleMeasurementUnitsMetric) {
-	    furi_string_printf(s, "%.1fkm", (double)(nav_odo.distance / 1e3)); // km
-	} else {
-	    furi_string_printf(s, "%.1fmi", (double)(nav_odo.distance / 1e3 * 0.6214)); // km to mi
-	}
+        // distance values are in meters
+        if(locale_get_measurement_unit() == LocaleMeasurementUnitsMetric) {
+            furi_string_printf(s, "%.1fkm", (double)(nav_odo.distance / 1e3)); // km
+        } else {
+            furi_string_printf(s, "%.1fmi", (double)(nav_odo.distance / 1e3 * 0.6214)); // km to mi
+        }
         canvas_draw_str(canvas, 77, 9, furi_string_get_cstr(s));
 
-	canvas_set_font(canvas, FontPrimary);
-	canvas_draw_str(canvas, 112, 9, "L:");
+        // Former logging indicator
+        // We now use just the button as the indicator
+        /*canvas_set_font(canvas, FontPrimary);
+        canvas_draw_str(canvas, 112, 9, "L:");
 
-	canvas_set_font(canvas, FontSecondary);
-	if (m->log_state == UbloxLogStateLogging) {
-	    canvas_draw_str(canvas, 122, 9, "Y"); // yes
-	} else {
-	    canvas_draw_str(canvas, 122, 9, "N"); // no
-	}
-	
-	/*** Draw latitude ***/
+        canvas_set_font(canvas, FontSecondary);
+        if(m->log_state == UbloxLogStateLogging) {
+            canvas_draw_str(canvas, 122, 9, "Y"); // yes
+        } else {
+            canvas_draw_str(canvas, 122, 9, "N"); // no
+	    }*/
+
+        /*** Draw latitude ***/
         canvas_set_font(canvas, FontPrimary);
         canvas_draw_str(canvas, 0, 22, "Lat:");
 
@@ -127,38 +130,34 @@ static void data_display_draw_callback(Canvas* canvas, void* model) {
         furi_string_printf(s, "%.0f", (double)(message.headMot / 1e5));
         canvas_draw_str(canvas, 105, 35, furi_string_get_cstr(s));
 
-        /*** Draw time ***/
+        /*** Draw time and battery ***/
+        // Note that these are not retrieved from an external state
+        // variable, because they don't have to be.
         canvas_set_font(canvas, FontPrimary);
-        canvas_draw_str(canvas, 0, 48, "UTC:");
+        canvas_draw_str(canvas, 0, 48, "Time:");
+
+        DateTime datetime;
+        furi_hal_rtc_get_datetime(&datetime);
+        locale_format_time(s, &datetime, locale_get_time_format(), false);
 
         canvas_set_font(canvas, FontSecondary);
-        FuriHalRtcDateTime datetime = {
-            .hour = message.hour,
-            .minute = message.min,
-            .second = message.sec,
-        };
+        canvas_draw_str(canvas, 30, 48, furi_string_get_cstr(s));
 
-        FuriString* s2 = furi_string_alloc();
-        // built-in date functions make strings that are too long
-        if(locale_get_date_format() == LocaleDateFormatDMY) {
-            furi_string_printf(s, "%u/%u/'%u ", message.day, message.month, (message.year % 100));
-        } else if(locale_get_date_format() == LocaleDateFormatMDY) {
-            furi_string_printf(s, "%u/%u/'%u ", message.month, message.day, (message.year % 100));
-        } else if(locale_get_date_format() == LocaleDateFormatYMD) {
-            furi_string_printf(s, "'%u/%u/%u ", (message.year % 100), message.month, message.day);
-        }
-        locale_format_time(s2, &datetime, locale_get_time_format(), false);
-        furi_string_cat(s, s2);
-        furi_string_free(s2);
+        // draw Flipper battery charge
+        canvas_set_font(canvas, FontPrimary);
+        canvas_draw_str(canvas, 75, 48, "Batt:");
 
-        canvas_draw_str(canvas, 27, 48, furi_string_get_cstr(s));
+        canvas_set_font(canvas, FontSecondary);
+        furi_string_printf(s, "%u%%", furi_hal_power_get_pct());
+        canvas_draw_str(canvas, 101, 48, furi_string_get_cstr(s));
+
         furi_string_free(s);
 
     } else if(m->state == DataDisplayCarMode) {
         Ublox_NAV_PVT_Message message = m->nav_pvt;
         Ublox_NAV_ODO_Message nav_odo = m->nav_odo;
         FuriString* s = furi_string_alloc();
-	draw_buttons(canvas, model);
+        draw_buttons(canvas, model);
         // TODO: imperial/metric
         canvas_set_font(canvas, FontPrimary);
         // gSpeed is in mm/s
@@ -194,12 +193,13 @@ static void data_display_draw_callback(Canvas* canvas, void* model) {
         canvas_draw_str(canvas, 60, 49, furi_string_get_cstr(s));
 
         furi_string_free(s);
-
     }
 }
 
 static bool data_display_input_callback(InputEvent* event, void* context) {
     DataDisplayView* data_display = context;
+    // this method of getting the model breaks the whole app
+    //DataDisplayViewModel* model = view_get_model(data_display->view);
     bool consumed = false;
 
     if(event->type == InputTypeShort) {
@@ -208,16 +208,12 @@ static bool data_display_input_callback(InputEvent* event, void* context) {
                 data_display->callback(data_display->context, event->key);
             }
             consumed = true;
-        } else if(event->key == InputKeyOk) {
+        } else if(event->key == InputKeyRight) { // && model->state != DataDisplayGPSNotFound) {
             if(data_display->callback) {
                 data_display->callback(data_display->context, event->key);
             }
-        } else if(event->key == InputKeyRight) {
-	    if(data_display->callback) {
-                data_display->callback(data_display->context, event->key);
-            }
-	    consumed = true;
-	}
+            consumed = true;
+        }
     }
     return consumed;
 }
@@ -286,25 +282,31 @@ void data_display_set_nav_messages(
         true);
 }
 
-void data_display_set_log_state(
-    DataDisplayView* data_display,
-    UbloxLogState log_state) {
+void data_display_set_log_state(DataDisplayView* data_display, UbloxLogState log_state) {
     furi_assert(data_display);
     with_view_model(
-	data_display->view,
-	DataDisplayViewModel * model,
-	{
-	    model->log_state = log_state;
-	},
-	true);
+        data_display->view, DataDisplayViewModel * model, { model->log_state = log_state; }, true);
 }
 
 void data_display_set_state(DataDisplayView* data_display, DataDisplayState state) {
     furi_assert(data_display);
     with_view_model(
         data_display->view,
-	DataDisplayViewModel * model,
-	{ model->state = state; },
-	// do refresh
-	true);
+        DataDisplayViewModel * model,
+        { model->state = state; },
+        // do refresh
+        true);
+}
+
+DataDisplayState data_display_get_state(DataDisplayView* data_display) {
+    DataDisplayState state;
+    furi_assert(data_display);
+    with_view_model(
+        data_display->view,
+        DataDisplayViewModel * model,
+        { state = model->state; },
+        // no refresh
+        false);
+
+    return state;
 }

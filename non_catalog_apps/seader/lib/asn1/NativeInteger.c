@@ -25,8 +25,12 @@ asn_TYPE_operation_t asn_OP_NativeInteger = {
 	NativeInteger_compare,
 	NativeInteger_decode_ber,
 	NativeInteger_encode_der,
+#ifndef ASN_DISABLE_XER_SUPPORT
 	NativeInteger_decode_xer,
 	NativeInteger_encode_xer,
+#else
+	0, 0,
+#endif  /* ASN_DISABLE_XER_SUPPORT */
 #ifdef	ASN_DISABLE_OER_SUPPORT
 	0,
 	0,
@@ -41,7 +45,11 @@ asn_TYPE_operation_t asn_OP_NativeInteger = {
 	NativeInteger_decode_uper,	/* Unaligned PER decoder */
 	NativeInteger_encode_uper,	/* Unaligned PER encoder */
 #endif	/* ASN_DISABLE_PER_SUPPORT */
+#ifndef ASN_DISABLE_RANDOM_FILL
 	NativeInteger_random_fill,
+#else
+	0,
+#endif  /* ASN_DISABLE_RANDOM_FILL */
 	0	/* Use generic outmost tag fetcher */
 };
 asn_TYPE_descriptor_t asn_DEF_NativeInteger = {
@@ -182,6 +190,7 @@ NativeInteger_encode_der(const asn_TYPE_descriptor_t *sd, const void *ptr,
 /*
  * Decode the chunk of XML text encoding INTEGER.
  */
+#ifndef ASN_DISABLE_XER_SUPPORT
 asn_dec_rval_t
 NativeInteger_decode_xer(const asn_codec_ctx_t *opt_codec_ctx,
                          const asn_TYPE_descriptor_t *td, void **sptr,
@@ -249,6 +258,7 @@ NativeInteger_encode_xer(const asn_TYPE_descriptor_t *td, const void *sptr,
 
 	ASN__ENCODED_OK(er);
 }
+#endif /* ASN_DISABLE_XER_SUPPORT */
 
 #ifndef  ASN_DISABLE_PER_SUPPORT
 
@@ -409,6 +419,7 @@ NativeInteger_compare(const asn_TYPE_descriptor_t *td, const void *aptr, const v
     }
 }
 
+#ifndef ASN_DISABLE_RANDOM_FILL
 asn_random_fill_result_t
 NativeInteger_random_fill(const asn_TYPE_descriptor_t *td, void **sptr,
                           const asn_encoding_constraints_t *constraints,
@@ -482,3 +493,4 @@ NativeInteger_random_fill(const asn_TYPE_descriptor_t *td, void **sptr,
     *st = value;
     return result_ok;
 }
+#endif /* ASN_DISABLE_RANDOM_FILL */

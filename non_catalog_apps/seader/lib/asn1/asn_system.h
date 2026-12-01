@@ -8,6 +8,14 @@
 #ifndef	ASN_SYSTEM_H
 #define	ASN_SYSTEM_H
 
+#ifndef ASN_DISABLE_XER_SUPPORT
+#define ASN_DISABLE_XER_SUPPORT
+#endif
+
+#ifndef ASN_DISABLE_RANDOM_FILL
+#define ASN_DISABLE_RANDOM_FILL
+#endif
+
 #ifdef	HAVE_CONFIG_H
 #include "config.h"
 #endif

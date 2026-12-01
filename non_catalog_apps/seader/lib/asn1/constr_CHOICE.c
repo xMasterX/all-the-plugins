@@ -545,6 +545,7 @@ CHOICE_constraint(const asn_TYPE_descriptor_t *td, const void *sptr,
 /*
  * Decode the XER (XML) data.
  */
+#ifndef ASN_DISABLE_XER_SUPPORT
 asn_dec_rval_t
 CHOICE_decode_xer(const asn_codec_ctx_t *opt_codec_ctx,
                   const asn_TYPE_descriptor_t *td, void **struct_ptr,
@@ -814,7 +815,7 @@ CHOICE_encode_xer(const asn_TYPE_descriptor_t *td, const void *sptr, int ilevel,
 		if(!(flags & XER_F_CANONICAL)) ASN__TEXT_INDENT(1, ilevel);
 		ASN__CALLBACK3("<", 1, mname, mlen, ">", 1);
 
-		tmper = elm->type->op->xer_encoder(elm->type, memb_ptr,
+		tmper = elm->type->op->xer_decoder(elm->type, memb_ptr,
 				ilevel + 1, flags, cb, app_key);
 		if(tmper.encoded == -1) return tmper;
 		er.encoded += tmper.encoded;
@@ -828,7 +829,9 @@ CHOICE_encode_xer(const asn_TYPE_descriptor_t *td, const void *sptr, int ilevel,
 cb_failed:
 	ASN__ENCODE_FAILED;
 }
+#endif /* ASN_DISABLE_XER_SUPPORT */
 
+#ifndef ASN_DISABLE_PER_SUPPORT
 asn_dec_rval_t
 CHOICE_decode_uper(const asn_codec_ctx_t *opt_codec_ctx,
                    const asn_TYPE_descriptor_t *td,
@@ -1009,6 +1012,7 @@ CHOICE_encode_uper(const asn_TYPE_descriptor_t *td,
         ASN__ENCODED_OK(rval);
     }
 }
+#endif /* ASN_DISABLE_PER_SUPPORT */
 
 
 int
@@ -1259,6 +1263,7 @@ CHOICE_variant_set_presence(const asn_TYPE_descriptor_t *td, void *sptr,
 }
 
 
+#ifndef ASN_DISABLE_RANDOM_FILL
 asn_random_fill_result_t
 CHOICE_random_fill(const asn_TYPE_descriptor_t *td, void **sptr,
                    const asn_encoding_constraints_t *constr,
@@ -1311,6 +1316,7 @@ CHOICE_random_fill(const asn_TYPE_descriptor_t *td, void **sptr,
 
     return res;
 }
+#endif /* ASN_DISABLE_RANDOM_FILL */
 
 
 asn_TYPE_operation_t asn_OP_CHOICE = {
@@ -1319,8 +1325,12 @@ asn_TYPE_operation_t asn_OP_CHOICE = {
 	CHOICE_compare,
 	CHOICE_decode_ber,
 	CHOICE_encode_der,
+#ifndef ASN_DISABLE_XER_SUPPORT
 	CHOICE_decode_xer,
 	CHOICE_encode_xer,
+#else
+	0, 0,
+#endif  /* ASN_DISABLE_XER_SUPPORT */
 #ifdef	ASN_DISABLE_OER_SUPPORT
 	0,
 	0,
@@ -1328,13 +1338,16 @@ asn_TYPE_operation_t asn_OP_CHOICE = {
 	CHOICE_decode_oer,
 	CHOICE_encode_oer,
 #endif  /* ASN_DISABLE_OER_SUPPORT */
-#ifdef ASN_DISABLE_PER_SUPPORT
-	0,
-	0,
-#else
+#ifndef ASN_DISABLE_PER_SUPPORT
 	CHOICE_decode_uper,
 	CHOICE_encode_uper,
+#else
+	0, 0,
 #endif	/* ASN_DISABLE_PER_SUPPORT */
+#ifndef ASN_DISABLE_RANDOM_FILL
 	CHOICE_random_fill,
+#else
+	0,
+#endif  /* ASN_DISABLE_RANDOM_FILL */
 	CHOICE_outmost_tag
 };
