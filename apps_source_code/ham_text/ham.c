@@ -12,11 +12,11 @@
 #include "profile_store.h"
 #include <ham_icons.h>
 
-#define HAM_DIR "/ext/apps_data/ham"
+#define HAM_DIR         "/ext/apps_data/ham_text"
 #define TEXT_BUFFER_MIN 128
 #define TEXT_BUFFER_MAX 4096
-#define TEXT_PATH_SIZE 256
-#define TEXT_NAME_SIZE 18
+#define TEXT_PATH_SIZE  256
+#define TEXT_NAME_SIZE  18
 
 static const char default_profile[] =
     "# HAM profile. Changes take effect when the app opens.\n"
@@ -54,7 +54,8 @@ typedef struct {
 
 static size_t text_wanted_capacity(void) {
     size_t free_heap = memmgr_get_free_heap(), capacity = TEXT_BUFFER_MAX;
-    while(capacity > TEXT_BUFFER_MIN && capacity * 8 > free_heap) capacity >>= 1;
+    while(capacity > TEXT_BUFFER_MIN && capacity * 8 > free_heap)
+        capacity >>= 1;
     return capacity;
 }
 static void text_fit_buffer(TextSource* t) {
@@ -130,7 +131,7 @@ static bool use_text(HamApp* app, const char* path) {
     set_text_name(app);
     return true;
 }
-/* Lets the user pick any .txt file in apps_data/ham. Returns true if one was loaded. */
+/* Lets the user pick any .txt file in apps_data/ham_text. Returns true if one was loaded. */
 static bool choose_text(HamApp* app) {
     DialogsApp* dialogs = furi_record_open(RECORD_DIALOGS);
     FuriString* path = furi_string_alloc_set(app->text_path[0] ? app->text_path : HAM_DIR);
@@ -143,7 +144,8 @@ static bool choose_text(HamApp* app) {
     while(dialog_file_browser_show(dialogs, path, path, &options)) {
         const char* chosen = furi_string_get_cstr(path);
         if(!strcmp(chosen, HAM_PROFILE)) {
-            dialog_message_show_storage_error(dialogs, "profile.txt holds\nsettings. Pick\nanother file.");
+            dialog_message_show_storage_error(
+                dialogs, "profile.txt holds\nsettings. Pick\nanother file.");
             continue;
         }
         furi_mutex_acquire(app->mutex, FuriWaitForever);
@@ -201,17 +203,26 @@ static HamProfile load_profile(HamApp* app) {
             if(strlen(line + 10) < sizeof(app->text_path)) strcpy(app->text_path, line + 10);
         } else if(sscanf(line, "%31[^=]=%u", key, &value) != 2) {
             /* Comments and blank lines are ignored. */
-        } else if(!strcmp(key, "activity")) profile.activity = limit(value, 0, 100);
-        else if(!strcmp(key, "radius")) profile.radius = limit(value, 5, 1200);
+        } else if(!strcmp(key, "activity"))
+            profile.activity = limit(value, 0, 100);
+        else if(!strcmp(key, "radius"))
+            profile.radius = limit(value, 5, 1200);
         else if(!strcmp(key, "duration_seconds"))
             profile.duration_seconds = value ? limit(value, 10, 7200) : 0;
-        else if(!strcmp(key, "wpm_min")) profile.wpm_min = limit(value, 15, 180);
-        else if(!strcmp(key, "wpm_max")) profile.wpm_max = limit(value, 15, 180);
-        else if(!strcmp(key, "click_percent")) profile.click_percent = limit(value, 0, 100);
-        else if(!strcmp(key, "line_breaks")) profile.line_breaks = limit(value, 0, 2);
-        else if(!strcmp(key, "allow_clicks")) profile.allow_clicks = limit(value, 0, 1);
-        else if(!strcmp(key, "unicode_input")) profile.unicode_input = limit(value, 0, 3);
-        else if(!strcmp(key, "seed")) profile.seed = value;
+        else if(!strcmp(key, "wpm_min"))
+            profile.wpm_min = limit(value, 15, 180);
+        else if(!strcmp(key, "wpm_max"))
+            profile.wpm_max = limit(value, 15, 180);
+        else if(!strcmp(key, "click_percent"))
+            profile.click_percent = limit(value, 0, 100);
+        else if(!strcmp(key, "line_breaks"))
+            profile.line_breaks = limit(value, 0, 2);
+        else if(!strcmp(key, "allow_clicks"))
+            profile.allow_clicks = limit(value, 0, 1);
+        else if(!strcmp(key, "unicode_input"))
+            profile.unicode_input = limit(value, 0, 3);
+        else if(!strcmp(key, "seed"))
+            profile.seed = value;
         if(!end) break;
         line = end + 1;
     }
@@ -221,14 +232,23 @@ static HamProfile load_profile(HamApp* app) {
 }
 static bool save_profile(const HamProfile* p, const char* text_path) {
     char config[640];
-    int used = snprintf(config, sizeof(config),
-             "# HAM profile. Radius is in relative HID counts.\n"
-             "activity=%u\nradius=%u\nduration_seconds=%u\n"
-             "wpm_min=%u\nwpm_max=%u\nclick_percent=%u\nallow_clicks=%u\nline_breaks=%u\n"
-             "unicode_input=%u\nseed=%lu\n",
-             p->activity, p->radius, p->duration_seconds, p->wpm_min, p->wpm_max,
-             p->click_percent, p->allow_clicks, p->line_breaks, p->unicode_input,
-             (unsigned long)p->seed);
+    int used = snprintf(
+        config,
+        sizeof(config),
+        "# HAM profile. Radius is in relative HID counts.\n"
+        "activity=%u\nradius=%u\nduration_seconds=%u\n"
+        "wpm_min=%u\nwpm_max=%u\nclick_percent=%u\nallow_clicks=%u\nline_breaks=%u\n"
+        "unicode_input=%u\nseed=%lu\n",
+        p->activity,
+        p->radius,
+        p->duration_seconds,
+        p->wpm_min,
+        p->wpm_max,
+        p->click_percent,
+        p->allow_clicks,
+        p->line_breaks,
+        p->unicode_input,
+        (unsigned long)p->seed);
     if(text_path[0] && used > 0 && (size_t)used < sizeof(config))
         snprintf(config + used, sizeof(config) - used, "text_file=%s\n", text_path);
     Storage* storage = furi_record_open(RECORD_STORAGE);
@@ -284,24 +304,34 @@ static bool type_unicode(unsigned mode, uint32_t cp) {
         ok &= furi_hal_hid_kb_press(KEY_MOD_LEFT_ALT);
         furi_delay_ms(UNICODE_STEP_MS);
         if(mode == HamUnicodeWindows) ok &= tap(HID_KEYPAD_PLUS);
-        for(unsigned j = 0; j < per_hold; ++j) ok &= tap_hex(units[i + j], 4);
+        for(unsigned j = 0; j < per_hold; ++j)
+            ok &= tap_hex(units[i + j], 4);
         ok &= furi_hal_hid_kb_release(KEY_MOD_LEFT_ALT);
         furi_delay_ms(UNICODE_STEP_MS);
     }
     return ok;
-}static bool dispatch(const HamEngine* engine, HamEvent event) {
+}
+static bool dispatch(const HamEngine* engine, HamEvent event) {
     if(event.character >= 0x80) {
-        if(event.kind == HamKeyDown) return type_unicode(engine->profile.unicode_input, event.character);
+        if(event.kind == HamKeyDown)
+            return type_unicode(engine->profile.unicode_input, event.character);
         if(event.kind == HamKeyUp) return true;
     }
-    uint16_t key = event.character == '\b' ? HID_KEYBOARD_DELETE : HID_ASCII_TO_KEY(event.character);
+    uint16_t key = event.character == '\b' ? HID_KEYBOARD_DELETE :
+                                             HID_ASCII_TO_KEY(event.character);
     switch(event.kind) {
-    case HamKeyDown: return furi_hal_hid_kb_press(key);
-    case HamKeyUp: return furi_hal_hid_kb_release(key);
-    case HamMouseMove: return furi_hal_hid_mouse_move(event.dx, event.dy);
-    case HamClickDown: return furi_hal_hid_mouse_press(HID_MOUSE_BTN_LEFT);
-    case HamClickUp: return furi_hal_hid_mouse_release(HID_MOUSE_BTN_LEFT);
-    default: return true;
+    case HamKeyDown:
+        return furi_hal_hid_kb_press(key);
+    case HamKeyUp:
+        return furi_hal_hid_kb_release(key);
+    case HamMouseMove:
+        return furi_hal_hid_mouse_move(event.dx, event.dy);
+    case HamClickDown:
+        return furi_hal_hid_mouse_press(HID_MOUSE_BTN_LEFT);
+    case HamClickUp:
+        return furi_hal_hid_mouse_release(HID_MOUSE_BTN_LEFT);
+    default:
+        return true;
     }
 }
 static void input_callback(InputEvent* event, void* context) {
@@ -310,8 +340,10 @@ static void input_callback(InputEvent* event, void* context) {
        release, so it cannot leak into the file browser) opens the file picker; a long press exits.
        Never block the GUI callback waiting for the app to consume input. */
     if(event->key == InputKeyBack) {
-        if(event->type == InputTypeShort) furi_event_flag_set(app->control, 2);
-        else if(event->type == InputTypeLong) furi_event_flag_set(app->control, 1);
+        if(event->type == InputTypeShort)
+            furi_event_flag_set(app->control, 2);
+        else if(event->type == InputTypeLong)
+            furi_event_flag_set(app->control, 1);
     } else if(event->type == InputTypeShort || event->type == InputTypeRepeat) {
         furi_message_queue_put(app->input, event, 0);
     }
@@ -329,8 +361,10 @@ static void draw_callback(Canvas* canvas, void* context) {
     canvas_draw_icon(canvas, 3 + pose, 1 + (pose ? 0 : 1), &I_ham);
     canvas_draw_str(canvas, 18, 11, "HAM");
     canvas_set_font(canvas, FontSecondary);
-    const char* status = app->usb_failed ? "USB busy" : !app->connected ? "No USB" :
-                         !app->text_name[0] ? "No text" : ham_episode_name(e);
+    const char* status = app->usb_failed    ? "USB busy" :
+                         !app->connected    ? "No USB" :
+                         !app->text_name[0] ? "No text" :
+                                              ham_episode_name(e);
     canvas_draw_str_aligned(canvas, 125, 11, AlignRight, AlignBottom, status);
     canvas_draw_str(canvas, 3, 19, app->text_name[0] ? app->text_name : "No text file");
     char number[12];
@@ -347,28 +381,64 @@ static void draw_callback(Canvas* canvas, void* context) {
     char duration[12];
     unsigned seconds = e->profile.duration_seconds;
     if(seconds) {
-        if(seconds % 3600 == 0) snprintf(duration, sizeof(duration), "%uh", seconds / 3600);
-        else if(seconds % 60 == 0) snprintf(duration, sizeof(duration), "%um", seconds / 60);
-        else snprintf(duration, sizeof(duration), "%us", seconds);
+        if(seconds % 3600 == 0)
+            snprintf(duration, sizeof(duration), "%uh", seconds / 3600);
+        else if(seconds % 60 == 0)
+            snprintf(duration, sizeof(duration), "%um", seconds / 60);
+        else
+            snprintf(duration, sizeof(duration), "%us", seconds);
         canvas_draw_str(canvas, 40, 53, duration);
     } else {
         /* Draw infinity explicitly; the device font does not contain Unicode infinity. */
         static const int8_t points[][2] = {
-            {0,3},{1,1},{3,1},{5,3},{7,5},{9,5},{10,3},{9,1},{7,1},{5,3},{3,5},{1,5},{0,3}};
+            {0, 3},
+            {1, 1},
+            {3, 1},
+            {5, 3},
+            {7, 5},
+            {9, 5},
+            {10, 3},
+            {9, 1},
+            {7, 1},
+            {5, 3},
+            {3, 5},
+            {1, 5},
+            {0, 3}};
         for(unsigned i = 1; i < COUNT_OF(points); ++i)
-            canvas_draw_line(canvas, 41 + points[i-1][0], 45 + points[i-1][1],
-                             41 + points[i][0], 45 + points[i][1]);
+            canvas_draw_line(
+                canvas,
+                41 + points[i - 1][0],
+                45 + points[i - 1][1],
+                41 + points[i][0],
+                45 + points[i][1]);
     }
     uint64_t elapsed = e->elapsed / 1000;
     uint64_t clock_seconds = seconds ? (elapsed < seconds ? seconds - elapsed : 0) : elapsed;
     char clock[28];
     if(clock_seconds >= 3600)
-        snprintf(clock, sizeof(clock), "%lu:%02u:%02u", (unsigned long)(clock_seconds / 3600),
-                 (unsigned)(clock_seconds / 60 % 60), (unsigned)(clock_seconds % 60));
-    else snprintf(clock, sizeof(clock), "%u:%02u %s", (unsigned)(clock_seconds / 60),
-                  (unsigned)(clock_seconds % 60), seconds ? "left" : "run");
+        snprintf(
+            clock,
+            sizeof(clock),
+            "%lu:%02u:%02u",
+            (unsigned long)(clock_seconds / 3600),
+            (unsigned)(clock_seconds / 60 % 60),
+            (unsigned)(clock_seconds % 60));
+    else
+        snprintf(
+            clock,
+            sizeof(clock),
+            "%u:%02u %s",
+            (unsigned)(clock_seconds / 60),
+            (unsigned)(clock_seconds % 60),
+            seconds ? "left" : "run");
     canvas_draw_str_aligned(canvas, 124, 53, AlignRight, AlignBottom, clock);
-    canvas_draw_str(canvas, 4, 64, e->complete ? "OK  New session" : e->running ? "OK  Pause" : "OK  Start");
+    canvas_draw_str(
+        canvas,
+        4,
+        64,
+        e->complete ? "OK  New session" :
+        e->running  ? "OK  Pause" :
+                      "OK  Start");
     canvas_draw_str_aligned(canvas, 124, 64, AlignRight, AlignBottom, "Back  Files");
 #if HAM_ENABLE_PREVIEW
     if(app->capture && canvas_get_buffer_size(canvas) == sizeof(app->frame)) {
@@ -394,7 +464,8 @@ int32_t ham_app(void* context) {
     app->control = furi_event_flag_alloc();
     HamProfile profile = load_profile(app);
     HamTextSource source = {text_next, text_rewind, &app->text};
-    ham_init_source(&app->engine, profile, source, profile.seed ? profile.seed : furi_hal_random_get());
+    ham_init_source(
+        &app->engine, profile, source, profile.seed ? profile.seed : furi_hal_random_get());
     if(app->text_path[0]) {
         char saved[TEXT_PATH_SIZE];
         strcpy(saved, app->text_path);
@@ -408,7 +479,8 @@ int32_t ham_app(void* context) {
     if(!is_preview && !app->text.file && !choose_text(app)) furi_event_flag_set(app->control, 1);
 #if HAM_ENABLE_PREVIEW
     if(app->capture && strstr((const char*)context, "running")) {
-        app->engine.running = true; /* Render-only diagnostics: engine is never ticked or dispatched. */
+        app->engine.running =
+            true; /* Render-only diagnostics: engine is never ticked or dispatched. */
         app->capture_pose = strstr((const char*)context, "-b") ? 1 : 0;
     }
     if(app->capture && strstr((const char*)context, "infinite")) {
@@ -451,16 +523,20 @@ int32_t ham_app(void* context) {
             exit = exit || now - opened > 800;
         } else
 #endif
-        if(!exit && received == FuriStatusOk) {
-            if(input.key == InputKeyBack) exit = true;
-            else if(input.key == InputKeyUp) app->duration_selected = false;
-            else if(input.key == InputKeyDown) app->duration_selected = true;
+            if(!exit && received == FuriStatusOk) {
+            if(input.key == InputKeyBack)
+                exit = true;
+            else if(input.key == InputKeyUp)
+                app->duration_selected = false;
+            else if(input.key == InputKeyDown)
+                app->duration_selected = true;
             else if(input.key == InputKeyLeft || input.key == InputKeyRight) {
                 if(app->duration_selected) {
                     app->engine.profile.duration_seconds = ham_duration_step(
                         app->engine.profile.duration_seconds, input.key == InputKeyRight ? 1 : -1);
                 } else {
-                    int a = (int)app->engine.profile.activity + (input.key == InputKeyRight ? 5 : -5);
+                    int a =
+                        (int)app->engine.profile.activity + (input.key == InputKeyRight ? 5 : -5);
                     ham_activity(&app->engine, a < 0 ? 0 : a > 100 ? 100 : a, now);
                     if(!app->engine.running && !app->usb_failed) release_inputs();
                 }
@@ -472,8 +548,11 @@ int32_t ham_app(void* context) {
                     if(app->engine.complete) {
                         HamProfile current = app->engine.profile;
                         HamTextSource again = {text_next, text_rewind, &app->text};
-                        ham_init_source(&app->engine, current, again,
-                                        current.seed ? current.seed : furi_hal_random_get());
+                        ham_init_source(
+                            &app->engine,
+                            current,
+                            again,
+                            current.seed ? current.seed : furi_hal_random_get());
                     }
                     ham_start(&app->engine, now);
                 }

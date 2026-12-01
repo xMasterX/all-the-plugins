@@ -10,20 +10,36 @@ static uint32_t rng(HamEngine* e) {
     x ^= x << 5;
     return e->random = x;
 }
-static float unit(HamEngine* e) { return (rng(e) >> 8) / 16777216.0f; }
+static float unit(HamEngine* e) {
+    return (rng(e) >> 8) / 16777216.0f;
+}
 static unsigned between(HamEngine* e, unsigned lo, unsigned hi) {
     return lo + (unsigned)(unit(e) * (hi - lo + 1));
 }
-static bool chance(HamEngine* e, unsigned percent) { return unit(e) * 100 < percent; }
-static bool ready(uint32_t now, uint32_t deadline) { return (int32_t)(now - deadline) >= 0; }
-static float pause_scale(unsigned a) { return powf(3.0f, 1.0f - 2.0f * a / 100.0f); }
+static bool chance(HamEngine* e, unsigned percent) {
+    return unit(e) * 100 < percent;
+}
+static bool ready(uint32_t now, uint32_t deadline) {
+    return (int32_t)(now - deadline) >= 0;
+}
+static float pause_scale(unsigned a) {
+    return powf(3.0f, 1.0f - 2.0f * a / 100.0f);
+}
 static uint32_t skew(HamEngine* e, unsigned lo, unsigned hi) {
     return lo + (uint32_t)((hi - lo) * unit(e) * unit(e));
 }
 
 HamProfile ham_defaults(void) {
-    return (HamProfile){.activity=50, .radius=600, .duration_seconds=600,
-                        .wpm_min=100, .wpm_max=130, .click_percent=25, .line_breaks=HamBreakKeep, .allow_clicks=0, .seed=0};
+    return (HamProfile){
+        .activity = 50,
+        .radius = 600,
+        .duration_seconds = 600,
+        .wpm_min = 100,
+        .wpm_max = 130,
+        .click_percent = 25,
+        .line_breaks = HamBreakKeep,
+        .allow_clicks = 0,
+        .seed = 0};
 }
 static int memory_next(void* context) {
     HamMemoryText* m = context;
@@ -91,11 +107,13 @@ unsigned ham_duration_step(unsigned seconds, int direction) {
     static const unsigned presets[] = {300, 600, 1800, 3600, 7200};
     if(direction > 0) {
         if(!seconds) return 0;
-        for(unsigned i = 0; i < 5; ++i) if(presets[i] > seconds) return presets[i];
+        for(unsigned i = 0; i < 5; ++i)
+            if(presets[i] > seconds) return presets[i];
         return 0;
     }
     if(!seconds) return 7200;
-    for(unsigned i = 5; i > 0; --i) if(presets[i - 1] < seconds) return presets[i - 1];
+    for(unsigned i = 5; i > 0; --i)
+        if(presets[i - 1] < seconds) return presets[i - 1];
     return 300;
 }
 
@@ -127,24 +145,36 @@ static bool typable(uint32_t cp) {
     if(cp >= 0xF0000) return false; /* Private-use planes. */
     return cp > 0xA0 && cp != 0xAD && cp != 0x200B && !(cp >= 0x200E && cp <= 0x200F) &&
            !(cp >= 0x2000 && cp <= 0x200A) && !(cp >= 0x2028 && cp <= 0x202F) &&
-           !(cp >= 0x2060 && cp <= 0x206F) && !(cp >= 0xD800 && cp <= 0xF8FF) &&
-           cp != 0xFEFF && !(cp >= 0xFFF0 && cp <= 0xFFFF);
+           !(cp >= 0x2060 && cp <= 0x206F) && !(cp >= 0xD800 && cp <= 0xF8FF) && cp != 0xFEFF &&
+           !(cp >= 0xFFF0 && cp <= 0xFFFF);
 }
 /* Typographic punctuation is flattened to what a US keyboard can type. Everything else becomes
  * a space unless unicode_input is on, which keeps any other character for the platform to type. */
 static uint32_t utf_map(const HamEngine* e, const uint8_t* b, unsigned length) {
     if(length == 3 && b[0] == 0xE2 && b[1] == 0x80) {
         switch(b[2]) {
-        case 0x98: case 0x99: return '\'';
-        case 0x9C: case 0x9D: return '"';
-        case 0x90: case 0x91: case 0x92: case 0x93: case 0x94: return '-';
-        case 0xA6: return '.';
+        case 0x98:
+        case 0x99:
+            return '\'';
+        case 0x9C:
+        case 0x9D:
+            return '"';
+        case 0x90:
+        case 0x91:
+        case 0x92:
+        case 0x93:
+        case 0x94:
+            return '-';
+        case 0xA6:
+            return '.';
         }
     }
     if(e->profile.unicode_input && length >= 2 && length <= 4) {
         uint32_t cp = length == 2 ? (uint32_t)(b[0] & 0x1F) :
-                      length == 3 ? (uint32_t)(b[0] & 0x0F) : (uint32_t)(b[0] & 0x07);
-        for(unsigned i = 1; i < length; ++i) cp = (cp << 6) | (b[i] & 0x3F);
+                      length == 3 ? (uint32_t)(b[0] & 0x0F) :
+                                    (uint32_t)(b[0] & 0x07);
+        for(unsigned i = 1; i < length; ++i)
+            cp = (cp << 6) | (b[i] & 0x3F);
         /* Overlong encodings are not valid UTF-8 and must not become other characters. */
         uint32_t least = length == 2 ? 0x80 : length == 3 ? 0x800 : 0x10000;
         if(cp >= least && typable(cp)) return cp;
@@ -244,7 +274,8 @@ static void type_begin(HamEngine* e, uint32_t now, bool edit) {
     e->count = e->index = e->hesitations = e->words = 0;
     if(edit && e->known_text && e->recent_count) {
         unsigned n = between(e, 1, e->recent_count);
-        for(unsigned i = 0; i < n; ++i) e->burst[e->count++] = '\b';
+        for(unsigned i = 0; i < n; ++i)
+            e->burst[e->count++] = '\b';
         for(unsigned i = e->recent_count - n; i < e->recent_count; ++i)
             e->burst[e->count++] = e->recent[i];
         e->due = now + between(e, 400, 1200);
@@ -253,7 +284,8 @@ static void type_begin(HamEngine* e, uint32_t now, bool edit) {
     e->episode = HamType;
     unsigned band = between(e, 0, 99);
     unsigned target = band < 85 ? between(e, 3, 20) :
-                      band < 97 ? between(e, 21, 35) : between(e, 36, 50);
+                      band < 97 ? between(e, 21, 35) :
+                                  between(e, 36, 50);
     bool typo = false;
     while(e->count < HAM_BURST_MAX - 5 && e->words < target) {
         uint32_t c = next_char(e);
@@ -284,11 +316,17 @@ static void point(HamEngine* e, float radius, float* x, float* y) {
 static void bound(HamEngine* e, float* x, float* y) {
     float d = sqrtf(*x * *x + *y * *y);
     float r = e->profile.radius;
-    if(d > r && d > 0) { *x *= r / d; *y *= r / d; }
+    if(d > r && d > 0) {
+        *x *= r / d;
+        *y *= r / d;
+    }
 }
-static void trajectory(HamEngine* e, uint32_t now, float tx, float ty, unsigned min_ms, unsigned max_ms) {
-    e->p0x = e->x; e->p0y = e->y;
-    e->p3x = tx; e->p3y = ty;
+static void
+    trajectory(HamEngine* e, uint32_t now, float tx, float ty, unsigned min_ms, unsigned max_ms) {
+    e->p0x = e->x;
+    e->p0y = e->y;
+    e->p3x = tx;
+    e->p3y = ty;
     float dx = tx - e->x, dy = ty - e->y;
     float bend = (unit(e) - .5f) * .65f;
     e->p1x = e->x + dx * .3f - dy * bend;
@@ -309,7 +347,8 @@ static void move_leg(HamEngine* e, uint32_t now) {
     if(p < 70) {
         /* Sharp local movements with gentle recentering, rather than an outward walk. */
         point(e, e->profile.radius * .16f, &tx, &ty);
-        tx += e->x * .92f; ty += e->y * .92f;
+        tx += e->x * .92f;
+        ty += e->y * .92f;
     } else if(p < 95) {
         point(e, e->profile.radius * .55f, &tx, &ty);
     } else {
@@ -317,14 +356,25 @@ static void move_leg(HamEngine* e, uint32_t now) {
         point(e, e->profile.radius * .9f, &tx, &ty);
     }
     bound(e, &tx, &ty);
-    e->final_x = tx; e->final_y = ty;
+    e->final_x = tx;
+    e->final_y = ty;
     e->correcting = chance(e, 10);
     if(e->correcting) {
-        tx += (unit(e) - .5f) * 8; ty += (unit(e) - .5f) * 8;
+        tx += (unit(e) - .5f) * 8;
+        ty += (unit(e) - .5f) * 8;
         bound(e, &tx, &ty);
     }
-    trajectory(e, now, tx, ty, p < 70 ? 70 : p < 95 ? 100 : 130,
-               p < 70 ? 150 : p < 95 ? 200 : 240);
+    trajectory(
+        e,
+        now,
+        tx,
+        ty,
+        p < 70 ? 70 :
+        p < 95 ? 100 :
+                 130,
+        p < 70 ? 150 :
+        p < 95 ? 200 :
+                 240);
     ++e->moves;
 }
 static void move_begin(HamEngine* e, uint32_t now) {
@@ -345,7 +395,8 @@ static void next(HamEngine* e, uint32_t now) {
         return;
     }
     unsigned p = between(e, 0, 99), action = 0;
-    while(action < 3 && p >= weights[prev][action]) p -= weights[prev][action++];
+    while(action < 3 && p >= weights[prev][action])
+        p -= weights[prev][action++];
     if(action == HamEdit && (!e->known_text || !e->recent_count)) action = HamType;
     ++e->episodes;
     /* Slowly change speed around the session's initial pace. */
@@ -353,9 +404,12 @@ static void next(HamEngine* e, uint32_t now) {
         int speed = (int)e->wpm + (chance(e, 50) ? 1 : -1);
         if(speed >= (int)e->profile.wpm_min && speed <= (int)e->profile.wpm_max) e->wpm = speed;
     }
-    if(action == HamRead) read_begin(e, now, prev == HamType);
-    else if(action == HamMove) move_begin(e, now);
-    else type_begin(e, now, action == HamEdit);
+    if(action == HamRead)
+        read_begin(e, now, prev == HamType);
+    else if(action == HamMove)
+        move_begin(e, now);
+    else
+        type_begin(e, now, action == HamEdit);
 }
 static uint32_t key_interval(HamEngine* e, uint32_t c) {
     /* Five characters per word; approximately preserve WPM before extra thinking pauses. */
@@ -368,7 +422,10 @@ static uint32_t key_interval(HamEngine* e, uint32_t c) {
     if(c == '\n') interval += between(e, 200, 800);
     if(c == ' ') {
         if(chance(e, 8)) interval += between(e, 60, 180);
-        if(e->hesitations < 1 && chance(e, 2)) { interval += between(e, 250, 700); ++e->hesitations; }
+        if(e->hesitations < 1 && chance(e, 2)) {
+            interval += between(e, 250, 700);
+            ++e->hesitations;
+        }
     }
     if((c == '.' || c == ',' || c == '?' || c == '!') && chance(e, 25))
         interval += between(e, 100, 350);
@@ -393,15 +450,19 @@ HamEvent ham_tick(HamEngine* e, uint32_t now) {
         int dx = (int)between(e, 0, 4) - 2, dy = (int)between(e, 0, 4) - 2;
         float tx = e->x + dx, ty = e->y + dy;
         if(tx * tx + ty * ty <= e->profile.radius * e->profile.radius) {
-            out.kind = HamMouseMove; out.dx = dx; out.dy = dy;
-            e->x = tx; e->y = ty;
+            out.kind = HamMouseMove;
+            out.dx = dx;
+            out.dy = dy;
+            e->x = tx;
+            e->y = ty;
         }
         return out;
     }
     if(!ready(now, e->due)) return out;
     if(e->key_down) {
         e->key_down = false;
-        out.kind = HamKeyUp; out.character = e->held;
+        out.kind = HamKeyUp;
+        out.character = e->held;
         e->due = ready(now, e->next_key) ? now + 1 : e->next_key;
         return out;
     }
@@ -413,15 +474,21 @@ HamEvent ham_tick(HamEngine* e, uint32_t now) {
         return out;
     }
     if(e->episode == HamType || e->episode == HamEdit) {
-        if(e->index == e->count) { next(e, now); return out; }
+        if(e->index == e->count) {
+            next(e, now);
+            return out;
+        }
         uint32_t c = e->burst[e->index++];
-        e->held = c; e->key_down = true;
+        e->held = c;
+        e->key_down = true;
         e->correction_stage = skew(e, 22, 48);
         e->next_key = now + key_interval(e, c);
         e->due = now + e->correction_stage;
-        out.kind = HamKeyDown; out.character = c;
-        if(c == '\b') { if(e->recent_count) --e->recent_count; }
-        else if(c == '\n') {
+        out.kind = HamKeyDown;
+        out.character = c;
+        if(c == '\b') {
+            if(e->recent_count) --e->recent_count;
+        } else if(c == '\n') {
             e->recent_count = 0; /* Edits never backspace across a line break. */
             e->known_text = true;
             ++e->typed;
@@ -440,8 +507,10 @@ HamEvent ham_tick(HamEngine* e, uint32_t now) {
         float t = (float)(now - e->move_start) / e->move_duration;
         if(t > 1) t = 1;
         float s = t * t * (3 - 2 * t), u = 1 - s;
-        float x = u*u*u*e->p0x + 3*u*u*s*e->p1x + 3*u*s*s*e->p2x + s*s*s*e->p3x;
-        float y = u*u*u*e->p0y + 3*u*u*s*e->p1y + 3*u*s*s*e->p2y + s*s*s*e->p3y;
+        float x = u * u * u * e->p0x + 3 * u * u * s * e->p1x + 3 * u * s * s * e->p2x +
+                  s * s * s * e->p3x;
+        float y = u * u * u * e->p0y + 3 * u * u * s * e->p1y + 3 * u * s * s * e->p2y +
+                  s * s * s * e->p3y;
         float dx_float = x - e->x, dy_float = y - e->y;
         float largest = fmaxf(fabsf(dx_float), fabsf(dy_float));
         /* Scale the whole vector: independently clipping axes distorts fast paths. */
@@ -453,10 +522,13 @@ HamEvent ham_tick(HamEngine* e, uint32_t now) {
         bound(e, &next_x, &next_y);
         /* Rounding can exceed the continuous circular bound by <1 input count. */
         int dx = lroundf(next_x) - (int)e->x, dy = lroundf(next_y) - (int)e->y;
-        e->x += dx; e->y += dy;
-        out.kind = HamMouseMove; out.dx = dx; out.dy = dy;
+        e->x += dx;
+        e->y += dy;
+        out.kind = HamMouseMove;
+        out.dx = dx;
+        out.dy = dy;
         e->due = now + between(e, 10, 20);
-        if(t >= 1 && fabsf(e->x-e->p3x) <= .5f && fabsf(e->y-e->p3y) <= .5f) {
+        if(t >= 1 && fabsf(e->x - e->p3x) <= .5f && fabsf(e->y - e->p3y) <= .5f) {
             if(e->correcting) {
                 e->correcting = false;
                 trajectory(e, now + 50, e->final_x, e->final_y, 80, 200);
@@ -469,11 +541,13 @@ HamEvent ham_tick(HamEngine* e, uint32_t now) {
     } else if(e->move_stage == 1) {
         bool returned = e->click_pending;
         e->click_pending = false;
-        bool wants_click = e->profile.allow_clicks && (returned || chance(e, e->profile.click_percent));
+        bool wants_click = e->profile.allow_clicks &&
+                           (returned || chance(e, e->profile.click_percent));
         if(wants_click && ham_click_allowed(e)) {
             out.kind = HamClickDown;
             e->click_down = true;
-            e->known_text = false; e->recent_count = 0;
+            e->known_text = false;
+            e->recent_count = 0;
             e->due = now + between(e, 60, 140);
             ++e->clicks;
         } else if(wants_click) {
@@ -484,8 +558,10 @@ HamEvent ham_tick(HamEngine* e, uint32_t now) {
             e->correcting = false;
             e->move_stage = 0;
             trajectory(e, now, tx, ty, 130, 240);
-        } else next(e, now);
-    } else next(e, now);
+        } else
+            next(e, now);
+    } else
+        next(e, now);
     return out;
 }
 const char* ham_episode_name(const HamEngine* e) {

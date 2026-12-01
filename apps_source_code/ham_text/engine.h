@@ -3,17 +3,38 @@
 #include <stddef.h>
 #include <stdint.h>
 
-typedef enum { HamType, HamRead, HamMove, HamEdit } HamEpisode;
+typedef enum {
+    HamType,
+    HamRead,
+    HamMove,
+    HamEdit
+} HamEpisode;
 /* HamBreakJoin: one long line. HamBreakKeep: every line break is Enter (one blank line at most).
  * HamBreakParagraphs: blank lines are Enter twice; single breaks (hard-wrapped lines) become spaces. */
-typedef enum { HamBreakJoin, HamBreakKeep, HamBreakParagraphs } HamBreaks;
+typedef enum {
+    HamBreakJoin,
+    HamBreakKeep,
+    HamBreakParagraphs
+} HamBreaks;
 /* How the host accepts a typed hex code point: Windows Alt and keypad plus (needs the
  * EnableHexNumpad registry value), Linux Ctrl+Shift+U, macOS Option with the Unicode Hex Input
  * keyboard. */
-typedef enum { HamUnicodeOff, HamUnicodeWindows, HamUnicodeLinux, HamUnicodeMac } HamUnicode;
-#define HAM_BURST_MAX 512
+typedef enum {
+    HamUnicodeOff,
+    HamUnicodeWindows,
+    HamUnicodeLinux,
+    HamUnicodeMac
+} HamUnicode;
+#define HAM_BURST_MAX  512
 #define HAM_RECENT_MAX 5
-typedef enum { HamNone, HamKeyDown, HamKeyUp, HamMouseMove, HamClickDown, HamClickUp } HamEventKind;
+typedef enum {
+    HamNone,
+    HamKeyDown,
+    HamKeyUp,
+    HamMouseMove,
+    HamClickDown,
+    HamClickUp
+} HamEventKind;
 typedef struct {
     HamEventKind kind;
     /* '\b' is backspace and '\n' is Enter. Printable ASCII, or a BMP code point (>= 0xA1) when
