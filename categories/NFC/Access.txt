@@ -1,4 +1,5 @@
-# NFC / Access -- access-control cards: HID iClass / PicoPass / SEOS / hotel.
+# NFC / Access -- access control: HID iClass / PicoPass / SEOS / hotel cards, reader filters.
+filter_scout
 picopass
 seader
 seos
