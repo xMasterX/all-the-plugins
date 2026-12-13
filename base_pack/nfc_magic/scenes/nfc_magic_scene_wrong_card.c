@@ -44,10 +44,13 @@ void nfc_magic_scene_wrong_card_on_enter(void* context) {
         nfc_device_get_uid(instance->source_dev, &source_uid_len);
 
         FuriString* message = furi_string_alloc();
+        // Write UID always keeps the tag's own length; a Gen1 Write checks against the scan.
+        const uint8_t tag_uid_len = instance->write_uid_mode ? instance->new_uid_len :
+                                                               instance->gen1_uid_len;
         furi_string_printf(
             message,
             "Tag UID: %u bytes\nFile UID: %u bytes\nLengths must match.",
-            (unsigned)instance->gen1_uid_len,
+            (unsigned)tag_uid_len,
             (unsigned)source_uid_len);
 
         widget_add_string_element(
