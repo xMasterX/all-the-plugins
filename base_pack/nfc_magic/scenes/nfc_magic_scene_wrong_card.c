@@ -118,8 +118,10 @@ bool nfc_magic_scene_wrong_card_on_event(void* context, SceneManagerEvent event)
             consumed = scene_manager_previous_scene(instance->scene_manager);
         }
     } else if(event.type == SceneManagerEventTypeBack) {
+        // From Write UID, keep the scanned tag: Start would need a rescan.
         consumed = scene_manager_search_and_switch_to_previous_scene(
-            instance->scene_manager, NfcMagicSceneStart);
+            instance->scene_manager,
+            instance->write_uid_mode ? NfcMagicSceneWriteUidSource : NfcMagicSceneStart);
     }
     return consumed;
 }

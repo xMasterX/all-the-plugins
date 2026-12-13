@@ -36,17 +36,28 @@ void nfc_magic_scene_write_uid_confirm_on_enter(void* context) {
     nfc_magic_scene_write_uid_confirm_cat_uid(
         text, "New:", instance->new_uid, instance->new_uid_len);
 
+    // The text scroll element breaks lines at whatever character overflows, mid-word too:
+    // every line below is broken by hand to fit.
     if(nfc_magic_uid_has_cascade_tag_clash(instance->new_uid, instance->new_uid_len)) {
-        furi_string_cat_str(text, "88 in that spot: some readers misread the UID.\n");
+        furi_string_cat_printf(
+            text,
+            "Some readers see 88 in\nbyte %u as a cascade tag.\n",
+            instance->new_uid_len == 4 ? 1 : 4);
     }
     if(instance->protocol == NfcMagicProtocolGen4) {
         // The poller checks the live config; what the scan saw may be out of date by now.
-        furi_string_cat_str(text, "Shadow mode gets turned off if it's on.\n");
+        furi_string_cat_str(text, "Turns shadow mode off.\n");
     }
-    furi_string_cat_str(text, "Some tags take a UID only once.");
+    if(instance->protocol == NfcMagicProtocolGen2 ||
+       instance->protocol == NfcMagicProtocolClassic) {
+        // FUID tags answer like Gen 2 until their block 0 is written once.
+        furi_string_cat_str(text, "FUID tags lock after this.\n");
+    }
+    furi_string_trim(text);
 
-    widget_add_string_element(widget, 3, 0, AlignLeft, AlignTop, FontPrimary, "Write this UID?");
-    widget_add_text_scroll_element(widget, 0, 13, 128, 38, furi_string_get_cstr(text));
+    widget_add_string_element(widget, 0, 0, AlignLeft, AlignTop, FontPrimary, "Write this UID?");
+    // Height 28 shows three lines, all above the buttons, and still scrolls to the last one.
+    widget_add_text_scroll_element(widget, 0, 13, 128, 28, furi_string_get_cstr(text));
     widget_add_button_element(
         widget,
         GuiButtonTypeLeft,
