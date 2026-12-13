@@ -56,8 +56,9 @@ void nfc_magic_scene_write_uid_confirm_on_enter(void* context) {
     furi_string_trim(text);
 
     widget_add_string_element(widget, 0, 0, AlignLeft, AlignTop, FontPrimary, "Write this UID?");
-    // Height 28 shows three lines, all above the buttons, and still scrolls to the last one.
-    widget_add_text_scroll_element(widget, 0, 13, 128, 28, furi_string_get_cstr(text));
+    // Height 34 shows three lines, all above the buttons. Lines sit 11 px apart, so 29-34 keep
+    // the fourth line hidden, and only those heights stop the scroll exactly at the last line.
+    widget_add_text_scroll_element(widget, 0, 13, 128, 34, furi_string_get_cstr(text));
     widget_add_button_element(
         widget,
         GuiButtonTypeLeft,
