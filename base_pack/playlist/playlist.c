@@ -391,7 +391,7 @@ static int playlist_worker_process(PlaylistWorker* worker, const char* file_name
 // Read the next file's path into data and show its name. False at the end or on a read error
 static bool
     playlist_worker_next_file(PlaylistWorker* worker, FlipperFormat* fff_head, FuriString* data) {
-    if(!flipper_format_read_string(fff_head, "sub", data)) return false;
+    if(!playlist_read_item(fff_head, data)) return false;
 
     DisplayMeta* meta = worker->meta;
     furi_check(furi_mutex_acquire(meta->mutex, FuriWaitForever) == FuriStatusOk);
@@ -413,7 +413,7 @@ static bool
     }
     worker->meta->current_count = MAX(0, worker->meta->current_count - 2);
     for(int i = 0; i < worker->meta->current_count; i++) {
-        flipper_format_read_string(fff_head, "sub", data);
+        playlist_read_item(fff_head, data);
     }
     return true;
 }
