@@ -18,8 +18,15 @@
 #define FRAME_TOP       1
 #define FRAME_SIZE      61
 
-static const char* const menu_items[MENU_ITEMS_COUNT] = {"Resume", "New game", "Save and exit"};
-static const char* const game_over_items[GAME_OVER_ITEMS_COUNT] = {"New game", "Exit"};
+static const char* const menu_items[MENU_ITEMS_COUNT] = {
+    [MenuItemResume] = "Resume",
+    [MenuItemNewGame] = "New game",
+    [MenuItemSaveAndExit] = "Save and exit",
+};
+static const char* const game_over_items[GAME_OVER_ITEMS_COUNT] = {
+    [GameOverItemNewGame] = "New game",
+    [GameOverItemExit] = "Exit",
+};
 
 static void draw_frame(Canvas* canvas) {
     canvas_draw_frame(canvas, FRAME_LEFT, FRAME_TOP, FRAME_SIZE, FRAME_SIZE);
@@ -73,6 +80,21 @@ static void draw_items(
     }
 }
 
+// A question with something to lose: Left goes back, Right agrees
+static void draw_question(
+    Canvas* canvas,
+    const char* title,
+    const char* text,
+    const char* left,
+    const char* right) {
+    const int32_t top = ink_sheet(canvas, 108, 34);
+    canvas_set_font(canvas, FontPrimary);
+    canvas_draw_str_aligned(canvas, 64, top + 14, AlignCenter, AlignBottom, title);
+    canvas_set_font(canvas, FontSecondary);
+    canvas_draw_str_aligned(canvas, 64, top + 27, AlignCenter, AlignBottom, text);
+    ink_keys(canvas, left, NULL, right);
+}
+
 static void draw_game_over(Canvas* canvas, const GameState* game_state) {
     char text[32];
     const bool record_broken = game_state->score > game_state->top_score;
@@ -124,16 +146,12 @@ void game_2048_draw(Canvas* canvas, const GameState* game_state) {
             MENU_ITEMS_COUNT,
             game_state->selected_menu_item);
         break;
-    case GameStateNewGame: {
-        const int32_t top = ink_sheet(canvas, 100, 34);
-        canvas_set_font(canvas, FontPrimary);
-        canvas_draw_str_aligned(canvas, 64, top + 14, AlignCenter, AlignBottom, "New game?");
-        canvas_set_font(canvas, FontSecondary);
-        canvas_draw_str_aligned(
-            canvas, 64, top + 27, AlignCenter, AlignBottom, "This one will be lost");
-        ink_keys(canvas, "Cancel", NULL, "New game");
+    case GameStateNewGame:
+        draw_question(canvas, "New game?", "This game will be lost", "Cancel", "New game");
         break;
-    }
+    case GameStateSaveFailed:
+        draw_question(canvas, "Not saved", "Check the SD card", "Back", "Exit anyway");
+        break;
     case GameStateGameOver:
         draw_game_over(canvas, game_state);
         break;

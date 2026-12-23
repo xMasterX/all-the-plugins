@@ -3,19 +3,31 @@
 #include <furi.h>
 #include <gui/canvas.h>
 
-#define CELLS_COUNT           4
-#define CELL_VALUE_MAX        16 // 2 to the power of 16, the last one with a picture
-#define MENU_ITEMS_COUNT      3 // Resume, New game, Save and exit
-#define GAME_OVER_ITEMS_COUNT 2 // New game, Exit
+#define CELLS_COUNT    4
+#define CELL_VALUE_MAX 16 // 2 to the power of 16, the last one with a picture
+
+typedef enum {
+    MenuItemResume,
+    MenuItemNewGame,
+    MenuItemSaveAndExit,
+    MENU_ITEMS_COUNT,
+} MenuItem;
+
+typedef enum {
+    GameOverItemNewGame,
+    GameOverItemExit,
+    GAME_OVER_ITEMS_COUNT,
+} GameOverItem;
 
 typedef enum {
     GameStateMenu,
     GameStateInProgress,
     GameStateGameOver,
     GameStateNewGame, // asks before the current game is lost
+    GameStateSaveFailed, // asks before leaving without a save
 } State;
 
-// Saved to the SD card as it is: another layout or size loses the saved games
+// Saved to the SD card as it is: another order or size of the fields breaks the saved games
 typedef struct {
     FuriMutex* mutex;
     State state;

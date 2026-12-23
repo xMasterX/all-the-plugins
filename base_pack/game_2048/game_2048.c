@@ -18,8 +18,9 @@
 #include "game_2048_draw.h"
 #include "array_utils.h"
 
-#define SAVING_DIRECTORY "/ext/apps/Games"
-#define SAVING_FILENAME  SAVING_DIRECTORY "/game_2048.save"
+#define SAVING_DIRECTORY    "/ext/apps/Games"
+#define SAVING_FILENAME     SAVING_DIRECTORY "/game_2048.save"
+#define SAVING_FILENAME_TMP SAVING_FILENAME ".tmp"
 
 typedef struct {
     uint32_t points;
@@ -28,6 +29,8 @@ typedef struct {
 
 static void input_callback(InputEvent* input_event, void* ctx) {
     furi_assert(ctx);
+    // handle only press event, ignore repeat/release events
+    if(input_event->type != InputTypePress) return;
     FuriMessageQueue* event_queue = ctx;
     furi_message_queue_put(event_queue, input_event, 0); // waiting here would block the GUI
 }
@@ -75,7 +78,7 @@ void calculate_move_to_left(uint8_t arr[], MoveResult* const move_result) {
             if(was_moved) move_result->is_table_updated = true;
         }
 
-        if(arr[index] == arr[next_index]) {
+        if(arr[index] == arr[next_index] && arr[index] < CELL_VALUE_MAX) {
             arr[index]++;
             shift_array_to_left(CELLS_COUNT, arr, next_index, 1);
 
@@ -138,7 +141,7 @@ void add_new_digit(GameState* const game_state) {
     uint8_t col = random_empty_cell_index % CELLS_COUNT;
 
     int random_value_percent = random() % 100;
-    game_state->table[row][col] = random_value_percent < 90 ? 1 : 2; // 90% for 2, 25% for 4
+    game_state->table[row][col] = random_value_percent < 90 ? 1 : 2; // 90% for 2, 10% for 4
 }
 
 void init_game(GameState* const game_state) {
@@ -155,48 +158,56 @@ void init_game(GameState* const game_state) {
     game_state->selected_menu_item = 0;
 }
 
-bool load_game(GameState* game_state) {
-    Storage* storage = furi_record_open(RECORD_STORAGE);
-
+static bool load_game_file(Storage* storage, const char* path, GameState* game_state) {
     File* file = storage_file_alloc(storage);
     uint16_t bytes_readed = 0;
-    if(storage_file_open(file, SAVING_FILENAME, FSAM_READ, FSOM_OPEN_EXISTING)) {
+    if(storage_file_open(file, path, FSAM_READ, FSOM_OPEN_EXISTING)) {
         bytes_readed = storage_file_read(file, game_state, sizeof(GameState));
     }
     storage_file_close(file);
     storage_file_free(file);
 
-    furi_record_close(RECORD_STORAGE);
-
     if(bytes_readed != sizeof(GameState)) return false;
+    bool is_empty = true;
     for(uint8_t i = 0; i < CELLS_COUNT; i++) {
         for(uint8_t j = 0; j < CELLS_COUNT; j++) {
             if(game_state->table[i][j] > CELL_VALUE_MAX) return false;
+            if(game_state->table[i][j] != 0) is_empty = false;
         }
     }
-    game_state->state = GameStateInProgress;
-    game_state->selected_menu_item = 0;
-    return true;
+    return !is_empty;
 }
 
-void save_game(GameState* game_state) {
+bool load_game(GameState* game_state) {
+    Storage* storage = furi_record_open(RECORD_STORAGE);
+    // The temporary file is there if the last save stopped just before the rename
+    bool loaded = load_game_file(storage, SAVING_FILENAME, game_state) ||
+                  load_game_file(storage, SAVING_FILENAME_TMP, game_state);
+    furi_record_close(RECORD_STORAGE);
+
+    if(loaded) game_state->state = GameStateInProgress;
+    return loaded;
+}
+
+// Writes a second file first, so that a failed save keeps the last good one
+bool save_game(const GameState* game_state) {
     Storage* storage = furi_record_open(RECORD_STORAGE);
 
     if(storage_common_stat(storage, SAVING_DIRECTORY, NULL) == FSE_NOT_EXIST) {
-        if(!storage_simply_mkdir(storage, SAVING_DIRECTORY)) {
-            furi_record_close(RECORD_STORAGE);
-            return;
-        }
+        storage_simply_mkdir(storage, SAVING_DIRECTORY);
     }
 
     File* file = storage_file_alloc(storage);
-    if(storage_file_open(file, SAVING_FILENAME, FSAM_WRITE, FSOM_CREATE_ALWAYS)) {
-        storage_file_write(file, game_state, sizeof(GameState));
-    }
-    storage_file_close(file);
+    bool saved = storage_file_open(file, SAVING_FILENAME_TMP, FSAM_WRITE, FSOM_CREATE_ALWAYS) &&
+                 storage_file_write(file, game_state, sizeof(GameState)) == sizeof(GameState);
+    saved = storage_file_close(file) && saved;
     storage_file_free(file);
 
+    saved = saved &&
+            storage_common_rename(storage, SAVING_FILENAME_TMP, SAVING_FILENAME) == FSE_OK;
+
     furi_record_close(RECORD_STORAGE);
+    return saved;
 }
 
 bool is_game_over(GameState* const game_state) {
@@ -278,11 +289,10 @@ int32_t game_2048_app() {
 
     bool is_finished = false;
     while(!is_finished) {
+        bool should_save = false;
+        bool should_exit = false;
         FuriStatus event_status = furi_message_queue_get(event_queue, &input, FuriWaitForever);
         if(event_status == FuriStatusOk) {
-            // handle only press event, ignore repeat/release events
-            if(input.type != InputTypePress) continue;
-
             furi_mutex_acquire(game_state->mutex, FuriWaitForever);
 
             switch(game_state->state) {
@@ -291,11 +301,10 @@ int32_t game_2048_app() {
                 if(input.key == InputKeyBack) {
                     game_state->state = GameStateInProgress;
                 } else if(input.key == InputKeyOk) {
-                    if(game_state->selected_menu_item == 0) { // Resume
+                    if(game_state->selected_menu_item == MenuItemResume) {
                         game_state->state = GameStateInProgress;
-                    } else if(game_state->selected_menu_item == 2) { // Save and exit
-                        save_game(game_state);
-                        is_finished = true;
+                    } else if(game_state->selected_menu_item == MenuItemSaveAndExit) {
+                        should_exit = true;
                     } else if(game_state->moves > 0) {
                         game_state->state = GameStateNewGame;
                     } else {
@@ -306,7 +315,7 @@ int32_t game_2048_app() {
             case GameStateNewGame:
                 if(input.key == InputKeyRight) {
                     init_game(game_state);
-                    save_game(game_state);
+                    should_save = true;
                 } else if(input.key == InputKeyLeft || input.key == InputKeyBack) {
                     game_state->state = GameStateMenu;
                 }
@@ -333,8 +342,7 @@ int32_t game_2048_app() {
                     game_state->selected_menu_item = 0;
                     break;
                 case InputKeyBack:
-                    save_game(game_state);
-                    is_finished = true;
+                    should_exit = true;
                     break;
                 case InputKeyMAX:
                     break;
@@ -355,14 +363,35 @@ int32_t game_2048_app() {
             case GameStateGameOver:
                 move_menu_selection(game_state, input.key, GAME_OVER_ITEMS_COUNT);
                 if(input.key == InputKeyOk || input.key == InputKeyBack) {
-                    is_finished = input.key == InputKeyBack || game_state->selected_menu_item == 1;
+                    should_exit = input.key == InputKeyBack ||
+                                  game_state->selected_menu_item == GameOverItemExit;
+                    should_save = true;
                     init_game(game_state);
-                    save_game(game_state);
+                }
+                break;
+            case GameStateSaveFailed:
+                if(input.key == InputKeyRight) {
+                    is_finished = true;
+                } else if(input.key == InputKeyLeft || input.key == InputKeyBack) {
+                    game_state->state = GameStateInProgress;
                 }
                 break;
             }
 
             furi_mutex_release(game_state->mutex);
+
+            // Not under the mutex: the card can be slow, and the GUI waits for the mutex
+            if(should_save || should_exit) {
+                const bool saved = save_game(game_state);
+                if(should_exit) {
+                    is_finished = saved;
+                    if(!saved) {
+                        furi_mutex_acquire(game_state->mutex, FuriWaitForever);
+                        game_state->state = GameStateSaveFailed;
+                        furi_mutex_release(game_state->mutex);
+                    }
+                }
+            }
             view_port_update(view_port);
         }
     }
