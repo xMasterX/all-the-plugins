@@ -15,7 +15,9 @@
 #define SUBGHZ_FREQUENCY_MIN  300000000
 #define SUBGHZ_FREQUENCY_MAX  928000000
 #define SUBGHZ_FREQUENCY_STEP 10000
-#define SCAN_SKIP_STEPS       100 // 1 MHz
+#define SCAN_SKIP_STEPS       (1000000 / SUBGHZ_FREQUENCY_STEP) // Skip at most 1 MHz
+// OK pressed to stop just as the scan stops by itself must not start it again
+#define SCAN_OK_GUARD_MS      500
 #define SUBGHZ_DEVICE_NAME    "cc1101_int"
 
 static void radio_scanner_draw_callback(Canvas* canvas, void* context) {
@@ -110,10 +112,6 @@ static bool radio_scanner_init_subghz(RadioScannerApp* app) {
 #ifdef FURI_DEBUG
     FURI_LOG_D(TAG, "Frequency set to %lu", app->frequency);
 #endif
-    subghz_devices_start_async_rx(device, radio_scanner_rx_callback, app);
-#ifdef FURI_DEBUG
-    FURI_LOG_D(TAG, "Asynchronous RX started");
-#endif
     if(furi_hal_speaker_acquire(30)) {
         app->speaker_acquired = true;
         subghz_devices_set_async_mirror_pin(device, &gpio_speaker);
@@ -124,6 +122,11 @@ static bool radio_scanner_init_subghz(RadioScannerApp* app) {
         app->speaker_acquired = false;
         FURI_LOG_E(TAG, "Failed to acquire speaker");
     }
+    // After the speaker: its pin is set up when RX starts
+    subghz_devices_start_async_rx(device, radio_scanner_rx_callback, app);
+#ifdef FURI_DEBUG
+    FURI_LOG_D(TAG, "Asynchronous RX started");
+#endif
 #ifdef FURI_DEBUG
     FURI_LOG_D(TAG, "Exit radio_scanner_init_subghz");
 #endif
@@ -153,6 +156,7 @@ static void radio_scanner_process_scanning(RadioScannerApp* app) {
     if(signal_detected) {
         if(app->scanning) {
             app->scanning = false;
+            app->found_at = furi_get_tick();
 #ifdef FURI_DEBUG
             FURI_LOG_D(TAG, "Scanning stopped");
 #endif
@@ -257,6 +261,7 @@ RadioScannerApp* radio_scanner_app_alloc() {
     app->sensitivity = RADIO_SCANNER_DEFAULT_SENSITIVITY;
     app->scanning = true;
     app->skip_steps = 0;
+    app->found_at = 0;
     app->scan_direction = ScanDirectionUp;
     app->speaker_acquired = false;
     app->radio_device = NULL;
@@ -392,7 +397,7 @@ int32_t radio_scanner_app(void* p) {
                 if(event.key == InputKeyOk) {
                     if(app->scanning) {
                         app->scanning = false;
-                    } else {
+                    } else if(furi_get_tick() - app->found_at > SCAN_OK_GUARD_MS) {
                         radio_scanner_resume(app);
                     }
                     FURI_LOG_I(TAG, "Toggled scanning: %d", app->scanning);
