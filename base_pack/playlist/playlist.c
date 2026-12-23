@@ -20,7 +20,7 @@
 #include "flipper_format_stream_i.h"
 
 #include "playlist_file.h"
-#include "canvas_helper.h"
+#include "playlist_draw.h"
 
 #define PLAYLIST_FOLDER "/ext/subplaylist"
 #define PLAYLIST_EXT    ".txt"
@@ -29,12 +29,19 @@
 // Protocols are sent like a button held for this long, then they finish with their own repeats
 #define PLAYLIST_TX_HOLD_MS 2000
 
-#define STATE_NONE     0
-#define STATE_OVERVIEW 1
-#define STATE_SENDING  2
+// How long a file that can't be sent stays on the screen
+#define PLAYLIST_FAIL_MS 1000
 
-#define WIDTH  128
-#define HEIGHT 64
+#define PLAYLIST_MAX_REPETITIONS 999
+
+// Below zero is an error, see playlist_worker_process
+typedef enum {
+    PlaylistTxOk = 0,
+    PlaylistTxPaused = 1, // send the file again
+    PlaylistTxExit = 2,
+    PlaylistTxPrev = 3,
+    PlaylistTxSkipped = 4,
+} PlaylistTxStatus;
 
 typedef struct {
     int current_count; // number of processed files
@@ -43,13 +50,15 @@ typedef struct {
     int playlist_repetitions; // number of times to repeat the whole playlist
     int current_playlist_repetition; // current playlist repetition
 
-    // last 3 files
-    FuriString* prev_0_text; // current file
-    FuriString* prev_1_text; // previous file
-    FuriString* prev_2_text; // previous previous file
-    FuriString* prev_3_text; // you get the idea
+    int sent_count; // over all repetitions
+    int failed_count;
+    bool file_failed; // the current file can't be sent
 
-    int state; // current state
+    FuriString* playlist_name;
+    FuriString* file_name; // current file
+    FuriString* failed_name; // last file that failed
+
+    PlaylistState state; // current state
 
     ViewPort* view_port;
     FuriMutex* mutex;
@@ -89,7 +98,7 @@ typedef struct {
 
 ////////////////////////////////////////////////////////////////////////////////
 
-void meta_set_state(DisplayMeta* meta, int state) {
+void meta_set_state(DisplayMeta* meta, PlaylistState state) {
     meta->state = state;
     view_port_update(meta->view_port);
 }
@@ -124,13 +133,12 @@ static void playlist_subghz_need_save_callback(void* context) {
     } while(0);
 }
 
+// -5: failed to start sending
 // -4: missing protocol
 // -3: missing or wrong preset
 // -2: transmit error
 // -1: error
-// 0: ok
-// 1: resend
-// 2: exited
+// 0 and above: PlaylistTxStatus
 static int playlist_worker_process(PlaylistWorker* worker, const char* file_name) {
     // actual sending of .sub file
 
@@ -138,7 +146,7 @@ static int playlist_worker_process(PlaylistWorker* worker, const char* file_name
     FuriString* protocol_name = furi_string_alloc();
     FuriString* temp_str = furi_string_alloc();
 
-    int status = 0;
+    int status = PlaylistTxOk;
 
     do {
         FlipperFormat* fff_data_file = flipper_format_file_alloc(worker->storage);
@@ -337,24 +345,24 @@ static int playlist_worker_process(PlaylistWorker* worker, const char* file_name
         while(!subghz_txrx_tx_is_complete(worker->txrx)) {
             if(worker->ctl_request_exit) {
                 FURI_LOG_D(TAG, "    (TX) Requested to exit. Cancelling sending...");
-                status = 2;
+                status = PlaylistTxExit;
                 break;
             }
             if(worker->ctl_pause) {
                 FURI_LOG_D(TAG, "    (TX) Requested to pause. Cancelling...");
-                status = 1;
+                status = PlaylistTxPaused;
                 break;
             }
             if(worker->ctl_request_skip) {
                 worker->ctl_request_skip = false;
                 FURI_LOG_D(TAG, "    (TX) Requested to skip. Cancelling and skipping...");
-                status = 0;
+                status = PlaylistTxSkipped;
                 break;
             }
             if(worker->ctl_request_prev) {
                 worker->ctl_request_prev = false;
                 FURI_LOG_D(TAG, "    (TX) Requested to prev. Cancelling and resending...");
-                status = 3;
+                status = PlaylistTxPrev;
                 break;
             }
             if(subghz_block_generic_global.endless_tx &&
@@ -383,34 +391,69 @@ static int playlist_worker_process(PlaylistWorker* worker, const char* file_name
     return status;
 }
 
-// true - the worker can continue
-// false - the worker should exit
-static bool playlist_worker_wait_pause(PlaylistWorker* worker) {
-    // wait if paused
-    while(worker->ctl_pause && !worker->ctl_request_exit) {
-        furi_delay_ms(50);
+// Take a waiting Prev or Next. PlaylistTxOk if there is none
+static PlaylistTxStatus playlist_worker_take_request(PlaylistWorker* worker) {
+    if(worker->ctl_request_exit) return PlaylistTxExit;
+    if(worker->ctl_request_skip) {
+        worker->ctl_request_skip = false;
+        return PlaylistTxSkipped;
     }
-    // exit loop if requested to stop
-    if(worker->ctl_request_exit) {
-        FURI_LOG_D(TAG, "Requested to exit. Exiting loop...");
+    if(worker->ctl_request_prev) {
+        worker->ctl_request_prev = false;
+        return PlaylistTxPrev;
+    }
+    return PlaylistTxOk;
+}
+
+// Show the next file. False at the end of the playlist
+static bool
+    playlist_worker_next_file(PlaylistWorker* worker, FlipperFormat* fff_head, FuriString* data) {
+    if(!flipper_format_read_string(fff_head, "sub", data)) return false;
+
+    DisplayMeta* meta = worker->meta;
+    furi_check(furi_mutex_acquire(meta->mutex, FuriWaitForever) == FuriStatusOk);
+    ++meta->current_count;
+    meta->file_failed = false;
+    path_extract_filename(data, meta->file_name, true);
+    furi_mutex_release(meta->mutex);
+
+    view_port_update(meta->view_port);
+    return true;
+}
+
+// Go back so that the next file read is the one before the current
+static bool
+    playlist_worker_rewind_one(PlaylistWorker* worker, FlipperFormat* fff_head, FuriString* data) {
+    if(!flipper_format_rewind(fff_head)) {
+        FURI_LOG_E(TAG, "Failed to rewind file");
         return false;
+    }
+    worker->meta->current_count = MAX(0, worker->meta->current_count - 2);
+    for(int i = 0; i < worker->meta->current_count; i++) {
+        flipper_format_read_string(fff_head, "sub", data);
     }
     return true;
 }
 
-void updatePlayListView(PlaylistWorker* worker, const char* str) {
-    furi_check(furi_mutex_acquire(worker->meta->mutex, FuriWaitForever) == FuriStatusOk);
+// Count the file and leave it on the screen for a moment. Any key ends that early
+static PlaylistTxStatus playlist_worker_show_failed(PlaylistWorker* worker) {
+    DisplayMeta* meta = worker->meta;
+    furi_check(furi_mutex_acquire(meta->mutex, FuriWaitForever) == FuriStatusOk);
+    ++meta->failed_count;
+    meta->file_failed = true;
+    furi_string_set(meta->failed_name, meta->file_name);
+    furi_mutex_release(meta->mutex);
+    view_port_update(meta->view_port);
 
-    furi_string_set(worker->meta->prev_3_text, furi_string_get_cstr(worker->meta->prev_2_text));
-    furi_string_set(worker->meta->prev_2_text, furi_string_get_cstr(worker->meta->prev_1_text));
-    furi_string_set(worker->meta->prev_1_text, furi_string_get_cstr(worker->meta->prev_0_text));
-    furi_string_set(worker->meta->prev_0_text, str);
-
-    furi_mutex_release(worker->meta->mutex);
-
-    view_port_update(worker->meta->view_port);
+    PlaylistTxStatus request = PlaylistTxOk;
+    for(int i = 0; i < PLAYLIST_FAIL_MS / 50 && request == PlaylistTxOk; i++) {
+        furi_delay_ms(50);
+        request = playlist_worker_take_request(worker);
+    }
+    return request;
 }
 
+// false - the worker should exit
 static bool playlist_worker_play_playlist_once(
     PlaylistWorker* worker,
     FlipperFormat* fff_head,
@@ -421,80 +464,29 @@ static bool playlist_worker_play_playlist_once(
         return false;
     }
 
-    while(flipper_format_read_string(fff_head, "sub", data)) {
-        if(!playlist_worker_wait_pause(worker)) {
-            break;
+    while(playlist_worker_next_file(worker, fff_head, data)) {
+        int status;
+        do {
+            // Prev and Next also work while paused, without sending anything
+            status = playlist_worker_take_request(worker);
+            while(status == PlaylistTxOk && worker->ctl_pause) {
+                furi_delay_ms(50);
+                status = playlist_worker_take_request(worker);
+            }
+            if(status == PlaylistTxOk) {
+                FURI_LOG_D(TAG, "(worker) Sending %s", furi_string_get_cstr(data));
+                status = playlist_worker_process(worker, furi_string_get_cstr(data));
+                FURI_LOG_D(TAG, "Finished file, status %d", status);
+                if(status == PlaylistTxOk) ++worker->meta->sent_count;
+            }
+        } while(status == PlaylistTxPaused);
+
+        if(status < 0) status = playlist_worker_show_failed(worker);
+        if(status == PlaylistTxExit) return false;
+        if(status == PlaylistTxPrev && !playlist_worker_rewind_one(worker, fff_head, data)) {
+            return false;
         }
-
-        // update state to sending
-        meta_set_state(worker->meta, STATE_SENDING);
-
-        ++worker->meta->current_count;
-        const char* str = furi_string_get_cstr(data);
-
-        // it's not fancy, but it works for now :)
-        FuriString* filename = furi_string_alloc();
-        path_extract_filename(data, filename, true);
-        updatePlayListView(worker, furi_string_get_cstr(filename));
-        furi_string_free(filename);
-
-        for(int i = 0; i < 1; i++) {
-            if(!playlist_worker_wait_pause(worker)) {
-                break;
-            }
-
-            view_port_update(worker->meta->view_port);
-
-            FURI_LOG_D(TAG, "(worker) Sending %s", str);
-
-            int status = playlist_worker_process(worker, str);
-
-            FURI_LOG_D(TAG, "Finished file, status %d", status);
-
-            // if there was an error, fff_file is not already freed
-            // why do you do this with numbers without meaning x_x
-            if(status < 0) {
-                if(status > -5) {
-                    //
-                }
-
-                furi_check(
-                    furi_mutex_acquire(worker->meta->mutex, FuriWaitForever) == FuriStatusOk);
-                furi_string_cat(worker->meta->prev_0_text, " FAIL");
-                furi_mutex_release(worker->meta->mutex);
-                view_port_update(worker->meta->view_port);
-                furi_delay_ms(1000);
-            }
-
-            // re-send file is paused mid-send
-            if(status == 1) {
-                i -= 1;
-                // errored, skip to next file
-            } else if(status < 0) {
-                break;
-                // exited, exit loop
-            } else if(status == 2) {
-                return false;
-            } else if(status == 3) {
-                //aqui rebobinamos y avanzamos de nuevo el fichero n-1 veces
-                //decrementamos el contador de ficheros enviados
-                worker->meta->current_count--;
-                if(worker->meta->current_count > 0) {
-                    worker->meta->current_count--;
-                }
-                //rebobinamos el fichero
-                if(!flipper_format_rewind(fff_head)) {
-                    FURI_LOG_E(TAG, "Failed to rewind file");
-                    return false;
-                }
-                //avanzamos el fichero n-1 veces
-                for(int j = 0; j < worker->meta->current_count; j++) {
-                    flipper_format_read_string(fff_head, "sub", data);
-                }
-                break;
-            }
-        }
-    } // end of loop
+    }
     return true;
 }
 
@@ -505,13 +497,11 @@ static int32_t playlist_worker_thread(void* ctx) {
 
     if(!flipper_format_file_open_existing(fff_head, furi_string_get_cstr(worker->file_path))) {
         FURI_LOG_E(TAG, "Failed to open %s", furi_string_get_cstr(worker->file_path));
-        worker->is_running = false;
-
         flipper_format_free(fff_head);
+        worker->is_running = false;
+        meta_set_state(worker->meta, PlaylistStateOverview);
         return 0;
     }
-
-    playlist_worker_wait_pause(worker);
 
     FuriString* data = furi_string_alloc();
 
@@ -546,8 +536,9 @@ static int32_t playlist_worker_thread(void* ctx) {
     FURI_LOG_D(TAG, "Done reading. Read %d data lines.", worker->meta->current_count);
     worker->is_running = false;
 
-    // update state to overview
-    meta_set_state(worker->meta, STATE_OVERVIEW);
+    // stopped by the user: they asked for the overview, not for a result
+    meta_set_state(
+        worker->meta, worker->ctl_request_exit ? PlaylistStateOverview : PlaylistStateResult);
 
     return 0;
 }
@@ -558,29 +549,29 @@ void playlist_meta_reset(DisplayMeta* instance) {
     instance->current_count = 0;
     instance->current_playlist_repetition = 0;
 
-    furi_string_reset(instance->prev_0_text);
-    furi_string_reset(instance->prev_1_text);
-    furi_string_reset(instance->prev_2_text);
-    furi_string_reset(instance->prev_3_text);
+    instance->sent_count = 0;
+    instance->failed_count = 0;
+    instance->file_failed = false;
+
+    furi_string_reset(instance->file_name);
+    furi_string_reset(instance->failed_name);
 }
 
 DisplayMeta* playlist_meta_alloc() {
     DisplayMeta* instance = malloc(sizeof(DisplayMeta));
-    instance->prev_0_text = furi_string_alloc();
-    instance->prev_1_text = furi_string_alloc();
-    instance->prev_2_text = furi_string_alloc();
-    instance->prev_3_text = furi_string_alloc();
+    instance->playlist_name = furi_string_alloc();
+    instance->file_name = furi_string_alloc();
+    instance->failed_name = furi_string_alloc();
     playlist_meta_reset(instance);
-    instance->state = STATE_NONE;
+    instance->state = PlaylistStateNone;
     instance->playlist_repetitions = 1;
     return instance;
 }
 
 void playlist_meta_free(DisplayMeta* instance) {
-    furi_string_free(instance->prev_0_text);
-    furi_string_free(instance->prev_1_text);
-    furi_string_free(instance->prev_2_text);
-    furi_string_free(instance->prev_3_text);
+    furi_string_free(instance->playlist_name);
+    furi_string_free(instance->file_name);
+    furi_string_free(instance->failed_name);
     free(instance);
 }
 
@@ -598,7 +589,6 @@ PlaylistWorker* playlist_worker_alloc(DisplayMeta* meta) {
     instance->storage = furi_record_open(RECORD_STORAGE);
 
     instance->meta = meta;
-    instance->ctl_pause = true; // require the user to manually start the worker
 
     instance->file_path = furi_string_alloc();
 
@@ -636,11 +626,21 @@ void playlist_worker_start(PlaylistWorker* instance, const char* file_path) {
     furi_assert(instance);
     furi_assert(!instance->is_running);
 
+    // The last run may have cleared is_running and still be ending
+    furi_thread_join(instance->thread);
+
     furi_string_set(instance->file_path, file_path);
+    instance->ctl_request_exit = false;
+    instance->ctl_request_skip = false;
+    instance->ctl_request_prev = false;
+    instance->ctl_pause = false;
     instance->is_running = true;
 
     // reset meta (current/total)
+    furi_check(furi_mutex_acquire(instance->meta->mutex, FuriWaitForever) == FuriStatusOk);
     playlist_meta_reset(instance->meta);
+    furi_mutex_release(instance->meta->mutex);
+    meta_set_state(instance->meta, PlaylistStateSending);
 
     FURI_LOG_D(TAG, "Starting thread...");
     furi_thread_start(instance->thread);
@@ -652,175 +652,23 @@ static void render_callback(Canvas* canvas, void* ctx) {
     Playlist* app = ctx;
     furi_check(furi_mutex_acquire(app->mutex, FuriWaitForever) == FuriStatusOk);
 
-    canvas_clear(canvas);
-    canvas_set_color(canvas, ColorBlack);
-    canvas_set_font(canvas, FontSecondary);
+    const DisplayMeta* meta = app->meta;
+    const PlaylistScreen screen = {
+        .state = meta->state,
+        .playlist = furi_string_get_cstr(meta->playlist_name),
+        .file = furi_string_get_cstr(meta->file_name),
+        .failed_file = furi_string_get_cstr(meta->failed_name),
+        .total = meta->total_count,
+        .current = meta->current_count,
+        .repetitions = meta->playlist_repetitions,
+        .round = meta->current_playlist_repetition,
+        .sent = meta->sent_count,
+        .failed = meta->failed_count,
+        .file_failed = meta->file_failed,
+        .paused = app->worker && app->worker->ctl_pause,
+    };
+    playlist_draw(canvas, &screen);
 
-    FuriString* temp_str;
-    temp_str = furi_string_alloc();
-
-    switch(app->meta->state) {
-    case STATE_NONE:
-        canvas_set_font(canvas, FontPrimary);
-        canvas_draw_str_aligned(
-            canvas, WIDTH / 2, HEIGHT / 2, AlignCenter, AlignCenter, "No playlist loaded");
-        break;
-
-    case STATE_OVERVIEW:
-        // draw file name
-        {
-            path_extract_filename(app->file_path, temp_str, true);
-
-            canvas_set_font(canvas, FontPrimary);
-            draw_centered_boxed_str(canvas, 1, 1, 15, 6, furi_string_get_cstr(temp_str));
-        }
-
-        canvas_set_font(canvas, FontSecondary);
-
-        // draw loaded count
-        {
-            furi_string_printf(temp_str, "%d Items in playlist", app->meta->total_count);
-            canvas_draw_str_aligned(
-                canvas, 1, 19, AlignLeft, AlignTop, furi_string_get_cstr(temp_str));
-
-            if(app->meta->playlist_repetitions <= 0) {
-                furi_string_set(temp_str, "Repeat: inf");
-            } else if(app->meta->playlist_repetitions == 1) {
-                furi_string_set(temp_str, "Repeat: no");
-            } else {
-                furi_string_printf(temp_str, "Repeat: %dx", app->meta->playlist_repetitions);
-            }
-            canvas_draw_str_aligned(
-                canvas, 1, 29, AlignLeft, AlignTop, furi_string_get_cstr(temp_str));
-        }
-
-        // draw buttons
-        draw_corner_aligned(canvas, 40, 15, AlignCenter, AlignBottom);
-
-        canvas_set_color(canvas, ColorWhite);
-        canvas_draw_str_aligned(canvas, WIDTH / 2 - 7, HEIGHT - 11, AlignLeft, AlignTop, "Start");
-        canvas_draw_disc(canvas, WIDTH / 2 - 14, HEIGHT - 8, 3);
-
-        //
-        canvas_set_color(canvas, ColorBlack);
-        draw_corner_aligned(canvas, 20, 15, AlignLeft, AlignBottom);
-
-        canvas_set_color(canvas, ColorWhite);
-        canvas_draw_str_aligned(canvas, 4, HEIGHT - 11, AlignLeft, AlignTop, "R-");
-
-        //
-        canvas_set_color(canvas, ColorBlack);
-        draw_corner_aligned(canvas, 20, 15, AlignRight, AlignBottom);
-        canvas_set_color(canvas, ColorWhite);
-        canvas_draw_str_aligned(canvas, WIDTH - 4, HEIGHT - 11, AlignRight, AlignTop, "R+");
-
-        canvas_set_color(canvas, ColorBlack);
-
-        break;
-    case STATE_SENDING:
-        canvas_set_color(canvas, ColorBlack);
-        if(app->worker->ctl_pause) {
-            canvas_draw_icon(canvas, 2, HEIGHT - 8, &I_ButtonRight_4x7);
-        } else {
-            canvas_draw_box(canvas, 2, HEIGHT - 8, 2, 7);
-            canvas_draw_box(canvas, 5, HEIGHT - 8, 2, 7);
-        }
-
-        // draw progress text
-        {
-            canvas_set_font(canvas, FontSecondary);
-            furi_string_printf(
-                temp_str, "[%d/%d]", app->meta->current_count, app->meta->total_count);
-            canvas_draw_str_aligned(
-                canvas, 11, HEIGHT - 8, AlignLeft, AlignTop, furi_string_get_cstr(temp_str));
-
-            int h = canvas_string_width(canvas, furi_string_get_cstr(temp_str));
-            int xs = 11 + h + 2;
-            int w = WIDTH - xs - 1;
-            canvas_draw_box(canvas, xs, HEIGHT - 5, w, 1);
-
-            float progress = (float)app->meta->current_count / (float)app->meta->total_count;
-            int wp = (int)(progress * w);
-            canvas_draw_box(canvas, xs + wp - 1, HEIGHT - 7, 2, 5);
-        }
-
-        {
-            if(app->meta->playlist_repetitions <= 0) {
-                furi_string_printf(temp_str, "[%d/Inf]", app->meta->current_playlist_repetition);
-            } else {
-                furi_string_printf(
-                    temp_str,
-                    "[%d/%d]",
-                    app->meta->current_playlist_repetition,
-                    app->meta->playlist_repetitions);
-            }
-            canvas_set_color(canvas, ColorBlack);
-            int w = canvas_string_width(canvas, furi_string_get_cstr(temp_str));
-            draw_corner_aligned(canvas, w + 6, 13, AlignRight, AlignTop);
-            canvas_set_color(canvas, ColorWhite);
-            canvas_draw_str_aligned(
-                canvas, WIDTH - 3, 3, AlignRight, AlignTop, furi_string_get_cstr(temp_str));
-        }
-
-        // draw last and current file
-        {
-            canvas_set_color(canvas, ColorBlack);
-            canvas_set_font(canvas, FontSecondary);
-
-            // current
-            if(!furi_string_empty(app->meta->prev_0_text)) {
-                int w = canvas_string_width(canvas, furi_string_get_cstr(app->meta->prev_0_text));
-                canvas_set_color(canvas, ColorBlack);
-                canvas_draw_rbox(canvas, 1, 1, w + 4, 12, 2);
-                canvas_set_color(canvas, ColorWhite);
-                canvas_draw_str_aligned(
-                    canvas,
-                    3,
-                    3,
-                    AlignLeft,
-                    AlignTop,
-                    furi_string_get_cstr(app->meta->prev_0_text));
-            }
-
-            // last 3
-            canvas_set_color(canvas, ColorBlack);
-
-            if(!furi_string_empty(app->meta->prev_1_text)) {
-                canvas_draw_str_aligned(
-                    canvas,
-                    3,
-                    15,
-                    AlignLeft,
-                    AlignTop,
-                    furi_string_get_cstr(app->meta->prev_1_text));
-            }
-
-            if(!furi_string_empty(app->meta->prev_2_text)) {
-                canvas_draw_str_aligned(
-                    canvas,
-                    3,
-                    26,
-                    AlignLeft,
-                    AlignTop,
-                    furi_string_get_cstr(app->meta->prev_2_text));
-            }
-
-            if(!furi_string_empty(app->meta->prev_3_text)) {
-                canvas_draw_str_aligned(
-                    canvas,
-                    3,
-                    37,
-                    AlignLeft,
-                    AlignTop,
-                    furi_string_get_cstr(app->meta->prev_3_text));
-            }
-        }
-        break;
-    default:
-        break;
-    }
-
-    furi_string_free(temp_str);
     furi_mutex_release(app->mutex);
 }
 
@@ -854,16 +702,80 @@ Playlist* playlist_alloc(DisplayMeta* meta) {
     return app;
 }
 
-void playlist_start_worker(Playlist* app, DisplayMeta* meta) {
+void playlist_load(Playlist* app, DisplayMeta* meta) {
     app->worker = playlist_worker_alloc(meta);
+    path_extract_filename(app->file_path, meta->playlist_name, true);
 
     // count playlist items
-
     app->meta->total_count =
         playlist_count_playlist_items(app->worker->storage, furi_string_get_cstr(app->file_path));
+}
 
-    // start thread
-    playlist_worker_start(app->worker, furi_string_get_cstr(app->file_path));
+// Back stops one thing at a time: the sending, the result, then the app. False to leave the app
+static bool playlist_back(Playlist* app) {
+    switch(app->meta->state) {
+    case PlaylistStateSending:
+        // Not under the mutex: the worker needs it to finish
+        playlist_worker_stop(app->worker);
+        return true;
+    case PlaylistStateResult:
+        meta_set_state(app->meta, PlaylistStateOverview);
+        return true;
+    default:
+        return false;
+    }
+}
+
+static void playlist_change_repetitions(DisplayMeta* meta, int delta) {
+    meta->playlist_repetitions =
+        CLAMP(meta->playlist_repetitions + delta, PLAYLIST_MAX_REPETITIONS, 0);
+}
+
+// False to leave the app
+static bool playlist_handle_input(Playlist* app, const InputEvent* input) {
+    DisplayMeta* meta = app->meta;
+    PlaylistWorker* worker = app->worker;
+    const bool overview = meta->state == PlaylistStateOverview;
+
+    // Holding Left or Right changes the repeats faster
+    if(input->type == InputTypeRepeat && overview) {
+        if(input->key == InputKeyLeft) playlist_change_repetitions(meta, -1);
+        if(input->key == InputKeyRight) playlist_change_repetitions(meta, 1);
+        return true;
+    }
+    if(input->key == InputKeyBack && input->type == InputTypeLong) return playlist_back(app);
+    if(input->type != InputTypeShort) return true;
+
+    switch(input->key) {
+    case InputKeyLeft:
+        if(meta->state == PlaylistStateSending) {
+            worker->ctl_request_prev = true;
+        } else if(overview && meta->total_count > 0) {
+            playlist_change_repetitions(meta, -1);
+        } else {
+            return playlist_back(app); // labelled Back or Exit
+        }
+        break;
+    case InputKeyRight:
+        if(meta->state == PlaylistStateSending) {
+            worker->ctl_request_skip = true;
+        } else if(overview) {
+            playlist_change_repetitions(meta, 1);
+        }
+        break;
+    case InputKeyOk:
+        if(meta->state == PlaylistStateSending) {
+            worker->ctl_pause = !worker->ctl_pause;
+        } else if(meta->total_count > 0) {
+            playlist_worker_start(worker, furi_string_get_cstr(app->file_path));
+        }
+        break;
+    case InputKeyBack:
+        return playlist_back(app);
+    default:
+        break;
+    }
+    return true;
 }
 
 void playlist_free(Playlist* app) {
@@ -920,70 +832,15 @@ int32_t playlist_app(char* p) {
 
     ////////////////////////////////////////////////////////////////////////////////
 
-    playlist_start_worker(app, meta);
-    meta_set_state(app->meta, STATE_OVERVIEW);
+    playlist_load(app, meta);
+    meta_set_state(app->meta, PlaylistStateOverview);
 
-    bool exit_loop = false;
     InputEvent input;
-    while(1) { // close application if no file was selected
+    do {
+        view_port_update(app->view_port);
         furi_check(
             furi_message_queue_get(app->input_queue, &input, FuriWaitForever) == FuriStatusOk);
-        furi_check(furi_mutex_acquire(app->mutex, FuriWaitForever) == FuriStatusOk);
-
-        switch(input.key) {
-        case InputKeyLeft:
-            if(app->meta->state == STATE_OVERVIEW) {
-                if(input.type == InputTypeShort && app->meta->playlist_repetitions > 0) {
-                    --app->meta->playlist_repetitions;
-                }
-            } else if(app->meta->state == STATE_SENDING) {
-                if(input.type == InputTypeShort) {
-                    app->worker->ctl_request_prev = true;
-                }
-            }
-            break;
-
-        case InputKeyRight:
-            if(app->meta->state == STATE_OVERVIEW) {
-                if(input.type == InputTypeShort) {
-                    ++app->meta->playlist_repetitions;
-                }
-            } else if(app->meta->state == STATE_SENDING) {
-                if(input.type == InputTypeShort) {
-                    app->worker->ctl_request_skip = true;
-                }
-            }
-            break;
-
-        case InputKeyOk:
-            if(input.type == InputTypeShort) {
-                // toggle pause state
-                if(!app->worker->is_running) {
-                    app->worker->ctl_pause = false;
-                    app->worker->ctl_request_exit = false;
-                    playlist_worker_start(app->worker, furi_string_get_cstr(app->file_path));
-                } else {
-                    app->worker->ctl_pause = !app->worker->ctl_pause;
-                }
-            }
-            break;
-        case InputKeyBack:
-            FURI_LOG_D(TAG, "Pressed Back button. Application will exit");
-            exit_loop = true;
-            break;
-        default:
-            break;
-        }
-
-        furi_mutex_release(app->mutex);
-
-        // exit application
-        if(exit_loop == true) {
-            break;
-        }
-
-        view_port_update(app->view_port);
-    }
+    } while(playlist_handle_input(app, &input));
 
 exit_cleanup:
 
