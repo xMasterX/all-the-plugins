@@ -21,7 +21,7 @@ static void draw_overview(Canvas* canvas, const PlaylistScreen* screen) {
     snprintf(text, sizeof(text), "%ld file%s", (long)screen->total, screen->total == 1 ? "" : "s");
     ink_header(canvas, screen->playlist, text);
 
-    // Looks and works like a row of the stock settings list
+    // Styled like a row of the stock settings list
     canvas_set_font(canvas, FontSecondary);
     canvas_draw_str(canvas, 5, 35, "Repeat");
     if(screen->repetitions <= 0) {
@@ -52,12 +52,17 @@ static void draw_sending(Canvas* canvas, const PlaylistScreen* screen) {
     ink_gauge(canvas, 2, 30, INK_W - 4, (float)screen->current / (float)screen->total, -1.f);
 
     canvas_set_font(canvas, FontSecondary);
-    if(screen->repetitions <= 0) {
-        snprintf(text, sizeof(text), "Round %ld", (long)screen->round);
-        canvas_draw_str(canvas, 2, 48, text);
-    } else if(screen->repetitions > 1) {
-        snprintf(
-            text, sizeof(text), "Round %ld of %ld", (long)screen->round, (long)screen->repetitions);
+    if(screen->repetitions != 1) {
+        if(screen->repetitions <= 0) {
+            snprintf(text, sizeof(text), "Round %ld", (long)screen->round);
+        } else {
+            snprintf(
+                text,
+                sizeof(text),
+                "Round %ld of %ld",
+                (long)screen->round,
+                (long)screen->repetitions);
+        }
         canvas_draw_str(canvas, 2, 48, text);
     }
     if(screen->failed) {
@@ -82,12 +87,13 @@ static void draw_result(Canvas* canvas, const PlaylistScreen* screen) {
         snprintf(counts, sizeof(counts), "%ld sent", (long)screen->sent);
     }
     ink_header(canvas, screen->playlist, NULL);
-    ink_verdict(
-        canvas,
-        screen->failed ? InkGlyphCross : InkGlyphCheck,
-        screen->failed ? "Some files failed" : "Done",
-        counts,
-        screen->failed_file);
+    if(screen->incomplete) {
+        ink_verdict(canvas, InkGlyphCross, "Stopped early", counts, "Can't read the playlist");
+    } else if(screen->failed) {
+        ink_verdict(canvas, InkGlyphCross, "Not all sent", counts, screen->failed_file);
+    } else {
+        ink_verdict(canvas, InkGlyphCheck, "Done", counts, NULL);
+    }
     ink_keys(canvas, "Back", "Again", NULL);
 }
 
@@ -105,7 +111,7 @@ void playlist_draw(Canvas* canvas, const PlaylistScreen* screen) {
     case PlaylistStateResult:
         draw_result(canvas, screen);
         break;
-    case PlaylistStateNone: // the file browser is on top
+    case PlaylistStateNone: // choosing or loading the playlist
         break;
     }
 }

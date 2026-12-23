@@ -22,6 +22,7 @@ typedef struct {
     int32_t sent; // over all rounds
     int32_t failed;
     bool file_failed; // the current file can't be sent
+    bool incomplete; // the playlist couldn't be read to its end
     bool paused;
 } PlaylistScreen;
 

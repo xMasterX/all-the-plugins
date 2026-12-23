@@ -44,21 +44,24 @@ typedef enum {
 } PlaylistTxStatus;
 
 typedef struct {
-    int current_count; // number of processed files
+    int current_count; // 1-based number of the current file, 0 before the first
     int total_count; // number of items in the playlist
 
-    int playlist_repetitions; // number of times to repeat the whole playlist
-    int current_playlist_repetition; // current playlist repetition
+    int playlist_repetitions; // times to play the whole playlist, 0 is forever
+    int current_playlist_repetition;
 
     int sent_count; // over all repetitions
     int failed_count;
     bool file_failed; // the current file can't be sent
+    bool incomplete; // the playlist couldn't be read to its end
+
+    bool paused; // set by the user, the worker waits
 
     FuriString* playlist_name;
     FuriString* file_name; // current file
     FuriString* failed_name; // last file that failed
 
-    PlaylistState state; // current state
+    PlaylistState state;
 
     ViewPort* view_port;
     FuriMutex* mutex;
@@ -76,12 +79,8 @@ typedef struct {
     SubGhzTxRx* txrx; // subghz txrx instance
 
     bool ctl_request_exit; // can be set to true if the worker should exit
-    bool ctl_pause; // can be set to true if the worker should pause
     bool ctl_request_skip; // can be set to true if the worker should skip the current file
     bool ctl_request_prev; // can be set to true if the worker should go to the previous file
-
-    bool is_running; // indicates if the worker is running
-
 } PlaylistWorker;
 
 typedef struct {
@@ -133,11 +132,25 @@ static void playlist_subghz_need_save_callback(void* context) {
     } while(0);
 }
 
+// Exit, or a waiting Prev or Next, which is cleared. PlaylistTxOk if there is none
+static PlaylistTxStatus playlist_worker_take_request(PlaylistWorker* worker) {
+    if(worker->ctl_request_exit) return PlaylistTxExit;
+    if(worker->ctl_request_skip) {
+        worker->ctl_request_skip = false;
+        return PlaylistTxSkipped;
+    }
+    if(worker->ctl_request_prev) {
+        worker->ctl_request_prev = false;
+        return PlaylistTxPrev;
+    }
+    return PlaylistTxOk;
+}
+
 // -5: failed to start sending
 // -4: missing protocol
 // -3: missing or wrong preset
-// -2: transmit error
-// -1: error
+// -2: unknown protocol or bad key data
+// -1: can't open the file, or a bad header, frequency or custom preset
 // 0 and above: PlaylistTxStatus
 static int playlist_worker_process(PlaylistWorker* worker, const char* file_name) {
     // actual sending of .sub file
@@ -343,26 +356,10 @@ static int playlist_worker_process(PlaylistWorker* worker, const char* file_name
 
         const uint32_t hold_start = furi_get_tick();
         while(!subghz_txrx_tx_is_complete(worker->txrx)) {
-            if(worker->ctl_request_exit) {
-                FURI_LOG_D(TAG, "    (TX) Requested to exit. Cancelling sending...");
-                status = PlaylistTxExit;
-                break;
-            }
-            if(worker->ctl_pause) {
-                FURI_LOG_D(TAG, "    (TX) Requested to pause. Cancelling...");
-                status = PlaylistTxPaused;
-                break;
-            }
-            if(worker->ctl_request_skip) {
-                worker->ctl_request_skip = false;
-                FURI_LOG_D(TAG, "    (TX) Requested to skip. Cancelling and skipping...");
-                status = PlaylistTxSkipped;
-                break;
-            }
-            if(worker->ctl_request_prev) {
-                worker->ctl_request_prev = false;
-                FURI_LOG_D(TAG, "    (TX) Requested to prev. Cancelling and resending...");
-                status = PlaylistTxPrev;
+            status = playlist_worker_take_request(worker);
+            if(status == PlaylistTxOk && worker->meta->paused) status = PlaylistTxPaused;
+            if(status != PlaylistTxOk) {
+                FURI_LOG_D(TAG, "    (TX) Cancelling, status %d", status);
                 break;
             }
             if(subghz_block_generic_global.endless_tx &&
@@ -391,21 +388,7 @@ static int playlist_worker_process(PlaylistWorker* worker, const char* file_name
     return status;
 }
 
-// Take a waiting Prev or Next. PlaylistTxOk if there is none
-static PlaylistTxStatus playlist_worker_take_request(PlaylistWorker* worker) {
-    if(worker->ctl_request_exit) return PlaylistTxExit;
-    if(worker->ctl_request_skip) {
-        worker->ctl_request_skip = false;
-        return PlaylistTxSkipped;
-    }
-    if(worker->ctl_request_prev) {
-        worker->ctl_request_prev = false;
-        return PlaylistTxPrev;
-    }
-    return PlaylistTxOk;
-}
-
-// Show the next file. False at the end of the playlist
+// Read the next file's path into data and show its name. False at the end or on a read error
 static bool
     playlist_worker_next_file(PlaylistWorker* worker, FlipperFormat* fff_head, FuriString* data) {
     if(!flipper_format_read_string(fff_head, "sub", data)) return false;
@@ -421,7 +404,7 @@ static bool
     return true;
 }
 
-// Go back so that the next file read is the one before the current
+// Go back so that the next file read is the one before the current, or the first again
 static bool
     playlist_worker_rewind_one(PlaylistWorker* worker, FlipperFormat* fff_head, FuriString* data) {
     if(!flipper_format_rewind(fff_head)) {
@@ -435,7 +418,7 @@ static bool
     return true;
 }
 
-// Count the file and leave it on the screen for a moment. Any key ends that early
+// Count the file and leave it on the screen for a moment. Prev, Next or Back ends that early
 static PlaylistTxStatus playlist_worker_show_failed(PlaylistWorker* worker) {
     DisplayMeta* meta = worker->meta;
     furi_check(furi_mutex_acquire(meta->mutex, FuriWaitForever) == FuriStatusOk);
@@ -453,14 +436,14 @@ static PlaylistTxStatus playlist_worker_show_failed(PlaylistWorker* worker) {
     return request;
 }
 
-// false - the worker should exit
+// False if the worker should stop: the user asked, or the playlist can't be read
 static bool playlist_worker_play_playlist_once(
     PlaylistWorker* worker,
     FlipperFormat* fff_head,
     FuriString* data) {
-    //
     if(!flipper_format_rewind(fff_head)) {
         FURI_LOG_E(TAG, "Failed to rewind file");
+        worker->meta->incomplete = true;
         return false;
     }
 
@@ -469,7 +452,7 @@ static bool playlist_worker_play_playlist_once(
         do {
             // Prev and Next also work while paused, without sending anything
             status = playlist_worker_take_request(worker);
-            while(status == PlaylistTxOk && worker->ctl_pause) {
+            while(status == PlaylistTxOk && worker->meta->paused) {
                 furi_delay_ms(50);
                 status = playlist_worker_take_request(worker);
             }
@@ -477,15 +460,27 @@ static bool playlist_worker_play_playlist_once(
                 FURI_LOG_D(TAG, "(worker) Sending %s", furi_string_get_cstr(data));
                 status = playlist_worker_process(worker, furi_string_get_cstr(data));
                 FURI_LOG_D(TAG, "Finished file, status %d", status);
-                if(status == PlaylistTxOk) ++worker->meta->sent_count;
+                if(status == PlaylistTxOk) {
+                    ++worker->meta->sent_count;
+                    // A Next that came too late was for this file, not for the one after it
+                    worker->ctl_request_skip = false;
+                }
             }
         } while(status == PlaylistTxPaused);
 
         if(status < 0) status = playlist_worker_show_failed(worker);
         if(status == PlaylistTxExit) return false;
         if(status == PlaylistTxPrev && !playlist_worker_rewind_one(worker, fff_head, data)) {
+            worker->meta->incomplete = true;
             return false;
         }
+    }
+
+    // A read error looks like the end of the playlist
+    if(worker->meta->current_count < worker->meta->total_count) {
+        FURI_LOG_E(TAG, "Playlist ended early");
+        worker->meta->incomplete = true;
+        return false;
     }
     return true;
 }
@@ -498,8 +493,8 @@ static int32_t playlist_worker_thread(void* ctx) {
     if(!flipper_format_file_open_existing(fff_head, furi_string_get_cstr(worker->file_path))) {
         FURI_LOG_E(TAG, "Failed to open %s", furi_string_get_cstr(worker->file_path));
         flipper_format_free(fff_head);
-        worker->is_running = false;
-        meta_set_state(worker->meta, PlaylistStateOverview);
+        worker->meta->incomplete = true;
+        meta_set_state(worker->meta, PlaylistStateResult);
         return 0;
     }
 
@@ -511,7 +506,6 @@ static int32_t playlist_worker_thread(void* ctx) {
             --i;
         }
         ++worker->meta->current_playlist_repetition;
-        // send playlist
         worker->meta->current_count = 0;
         if(worker->ctl_request_exit) {
             break;
@@ -534,7 +528,6 @@ static int32_t playlist_worker_thread(void* ctx) {
     furi_string_free(data);
 
     FURI_LOG_D(TAG, "Done reading. Read %d data lines.", worker->meta->current_count);
-    worker->is_running = false;
 
     // stopped by the user: they asked for the overview, not for a result
     meta_set_state(
@@ -552,6 +545,8 @@ void playlist_meta_reset(DisplayMeta* instance) {
     instance->sent_count = 0;
     instance->failed_count = 0;
     instance->file_failed = false;
+    instance->incomplete = false;
+    instance->paused = false;
 
     furi_string_reset(instance->file_name);
     furi_string_reset(instance->failed_name);
@@ -599,6 +594,8 @@ PlaylistWorker* playlist_worker_alloc(DisplayMeta* meta) {
 
 void playlist_worker_free(PlaylistWorker* instance) {
     furi_assert(instance);
+    // It may still be ending after its last run
+    furi_thread_join(instance->thread);
     furi_thread_free(instance->thread);
     furi_string_free(instance->file_path);
 
@@ -611,32 +608,23 @@ void playlist_worker_free(PlaylistWorker* instance) {
 
 void playlist_worker_stop(PlaylistWorker* worker) {
     furi_assert(worker);
-    furi_assert(worker->is_running);
 
     worker->ctl_request_exit = true;
     furi_thread_join(worker->thread);
 }
 
-bool playlist_worker_running(PlaylistWorker* worker) {
-    furi_assert(worker);
-    return worker->is_running;
-}
-
 void playlist_worker_start(PlaylistWorker* instance, const char* file_path) {
     furi_assert(instance);
-    furi_assert(!instance->is_running);
 
-    // The last run may have cleared is_running and still be ending
+    // It may still be ending after its last run
     furi_thread_join(instance->thread);
 
     furi_string_set(instance->file_path, file_path);
     instance->ctl_request_exit = false;
     instance->ctl_request_skip = false;
     instance->ctl_request_prev = false;
-    instance->ctl_pause = false;
-    instance->is_running = true;
 
-    // reset meta (current/total)
+    // Clear the last run's progress and result, the total and the repeats stay
     furi_check(furi_mutex_acquire(instance->meta->mutex, FuriWaitForever) == FuriStatusOk);
     playlist_meta_reset(instance->meta);
     furi_mutex_release(instance->meta->mutex);
@@ -665,7 +653,8 @@ static void render_callback(Canvas* canvas, void* ctx) {
         .sent = meta->sent_count,
         .failed = meta->failed_count,
         .file_failed = meta->file_failed,
-        .paused = app->worker && app->worker->ctl_pause,
+        .incomplete = meta->incomplete,
+        .paused = meta->paused,
     };
     playlist_draw(canvas, &screen);
 
@@ -674,6 +663,7 @@ static void render_callback(Canvas* canvas, void* ctx) {
 
 static void input_callback(InputEvent* event, void* ctx) {
     Playlist* app = ctx;
+    if(event->type == InputTypePress || event->type == InputTypeRelease) return;
     furi_message_queue_put(app->input_queue, event, 0);
 }
 
@@ -765,7 +755,7 @@ static bool playlist_handle_input(Playlist* app, const InputEvent* input) {
         break;
     case InputKeyOk:
         if(meta->state == PlaylistStateSending) {
-            worker->ctl_pause = !worker->ctl_pause;
+            meta->paused = !meta->paused;
         } else if(meta->total_count > 0) {
             playlist_worker_start(worker, furi_string_get_cstr(app->file_path));
         }
@@ -847,10 +837,6 @@ exit_cleanup:
     furi_hal_power_suppress_charge_exit();
 
     if(app->worker != NULL) {
-        if(playlist_worker_running(app->worker)) {
-            FURI_LOG_D(TAG, "Thread is still running. Requesting thread to finish ...");
-            playlist_worker_stop(app->worker);
-        }
         FURI_LOG_D(TAG, "Freeing Worker ...");
         playlist_worker_free(app->worker);
     }
