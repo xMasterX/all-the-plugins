@@ -87,7 +87,9 @@ static void draw_result(Canvas* canvas, const PlaylistScreen* screen) {
         snprintf(counts, sizeof(counts), "%ld sent", (long)screen->sent);
     }
     ink_header(canvas, screen->playlist, NULL);
-    if(screen->incomplete) {
+    if(screen->unsaved_file[0]) {
+        ink_verdict(canvas, InkGlyphCross, "Code not saved", counts, screen->unsaved_file);
+    } else if(screen->incomplete) {
         ink_verdict(canvas, InkGlyphCross, "Stopped early", counts, "Can't read the playlist");
     } else if(screen->failed) {
         ink_verdict(canvas, InkGlyphCross, "Not all sent", counts, screen->failed_file);

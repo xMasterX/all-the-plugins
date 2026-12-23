@@ -21,10 +21,14 @@
 
 #include "playlist_file.h"
 #include "playlist_draw.h"
+#include "playlist_save.h"
 
 #define PLAYLIST_FOLDER "/ext/subplaylist"
 #define PLAYLIST_EXT    ".txt"
-#define TAG             "Playlist"
+
+// All but RAW files are loaded whole, and one that does not fit in the memory crashes the Flipper
+#define KEY_FILE_SIZE_MAX (16 * 1024)
+#define TAG               "Playlist"
 
 // Protocols are sent like a button held for this long, then they finish with their own repeats
 #define PLAYLIST_TX_HOLD_MS 2000
@@ -60,6 +64,7 @@ typedef struct {
     FuriString* playlist_name;
     FuriString* file_name; // current file
     FuriString* failed_name; // last file that failed
+    FuriString* unsaved_name; // last file whose new rolling code could not be saved
 
     PlaylistState state;
 
@@ -104,32 +109,24 @@ void meta_set_state(DisplayMeta* meta, PlaylistState state) {
 
 typedef struct SubGhzNeedSaveContext {
     PlaylistWorker* worker;
-    SubGhzTxRx* txrx;
-    char* file_path;
+    const char* file_path;
 } SubGhzNeedSaveContext;
 
 static void playlist_subghz_need_save_callback(void* context) {
     FURI_LOG_I(TAG, "Saving updated subghz signal");
     SubGhzNeedSaveContext* savectx = (SubGhzNeedSaveContext*)context;
 
-    FlipperFormat* ff = subghz_txrx_get_fff_data(savectx->txrx);
+    FlipperFormat* ff = subghz_txrx_get_fff_data(savectx->worker->txrx);
 
     Stream* ff_stream = flipper_format_get_raw_stream(ff);
     flipper_format_delete_key(ff, "Repeat");
 
-    do {
-        if(!storage_simply_remove(savectx->worker->storage, savectx->file_path)) {
-            FURI_LOG_E(TAG, "Failed to delete subghz file before re-save");
-            break;
-        }
-        stream_seek(ff_stream, 0, StreamOffsetFromStart);
-        stream_save_to_file(
-            ff_stream, savectx->worker->storage, savectx->file_path, FSOM_CREATE_ALWAYS);
-        if(storage_common_stat(savectx->worker->storage, savectx->file_path, NULL) != FSE_OK) {
-            FURI_LOG_E(TAG, "Error verifying new subghz file after re-save");
-            break;
-        }
-    } while(0);
+    if(!playlist_save(savectx->worker->storage, savectx->file_path, ff_stream)) {
+        DisplayMeta* meta = savectx->worker->meta;
+        furi_check(furi_mutex_acquire(meta->mutex, FuriWaitForever) == FuriStatusOk);
+        furi_string_set(meta->unsaved_name, meta->file_name);
+        furi_mutex_release(meta->mutex);
+    }
 }
 
 // Exit, or a waiting Prev or Next, which is cleared. PlaylistTxOk if there is none
@@ -146,13 +143,16 @@ static PlaylistTxStatus playlist_worker_take_request(PlaylistWorker* worker) {
     return PlaylistTxOk;
 }
 
+// -6: the card was removed while sending
 // -5: failed to start sending
 // -4: missing protocol
 // -3: missing or wrong preset
 // -2: unknown protocol or bad key data
-// -1: can't open the file, or a bad header, frequency or custom preset
+// -1: can't read or restore the file, or a bad header, frequency or custom preset
 // 0 and above: PlaylistTxStatus
 static int playlist_worker_process(PlaylistWorker* worker, const char* file_name) {
+    if(!playlist_save_recover(worker->storage, file_name)) return -1;
+
     // actual sending of .sub file
 
     FuriString* preset_name = furi_string_alloc();
@@ -162,9 +162,9 @@ static int playlist_worker_process(PlaylistWorker* worker, const char* file_name
     int status = PlaylistTxOk;
 
     do {
-        FlipperFormat* fff_data_file = flipper_format_file_alloc(worker->storage);
+        FlipperFormat* fff_head_copy = flipper_format_string_alloc();
 
-        SubGhzNeedSaveContext save_context = {worker, worker->txrx, (char*)file_name};
+        SubGhzNeedSaveContext save_context = {worker, file_name};
         subghz_txrx_set_need_save_callback(
             worker->txrx, playlist_subghz_need_save_callback, &save_context);
 
@@ -182,9 +182,10 @@ static int playlist_worker_process(PlaylistWorker* worker, const char* file_name
 
         uint32_t frequency = 0;
 
-        if(!flipper_format_file_open_existing(fff_data_file, file_name)) {
-            FURI_LOG_E(TAG, "Error opening %s", file_name);
-            flipper_format_free(fff_data_file);
+        size_t file_size;
+        if(!playlist_read_head(worker->storage, file_name, fff_head_copy, &file_size)) {
+            FURI_LOG_E(TAG, "Error reading %s", file_name);
+            flipper_format_free(fff_head_copy);
 
             furi_string_free(preset_name);
             furi_string_free(protocol_name);
@@ -193,10 +194,9 @@ static int playlist_worker_process(PlaylistWorker* worker, const char* file_name
             return -1;
         }
 
-        if(!flipper_format_read_header(fff_data_file, temp_str, &temp_data32)) {
+        if(!flipper_format_read_header(fff_head_copy, temp_str, &temp_data32)) {
             FURI_LOG_E(TAG, "Missing or incorrect header");
-            flipper_format_file_close(fff_data_file);
-            flipper_format_free(fff_data_file);
+            flipper_format_free(fff_head_copy);
 
             furi_string_free(preset_name);
             furi_string_free(protocol_name);
@@ -210,8 +210,7 @@ static int playlist_worker_process(PlaylistWorker* worker, const char* file_name
            temp_data32 == SUBGHZ_KEY_FILE_VERSION) {
         } else {
             FURI_LOG_E(TAG, "Type or version mismatch");
-            flipper_format_file_close(fff_data_file);
-            flipper_format_free(fff_data_file);
+            flipper_format_free(fff_head_copy);
 
             furi_string_free(preset_name);
             furi_string_free(protocol_name);
@@ -221,13 +220,12 @@ static int playlist_worker_process(PlaylistWorker* worker, const char* file_name
         }
 
         SubGhzSetting* setting = subghz_txrx_get_setting(worker->txrx);
-        if(!flipper_format_read_uint32(fff_data_file, "Frequency", &frequency, 1)) {
+        if(!flipper_format_read_uint32(fff_head_copy, "Frequency", &frequency, 1)) {
             FURI_LOG_W(TAG, "Missing Frequency. Setting default frequency");
             frequency = subghz_setting_get_default_frequency(setting);
         } else if(!subghz_txrx_radio_device_is_frequecy_valid(worker->txrx, frequency)) {
             FURI_LOG_E(TAG, "Frequency not supported on the chosen radio module");
-            flipper_format_file_close(fff_data_file);
-            flipper_format_free(fff_data_file);
+            flipper_format_free(fff_head_copy);
 
             furi_string_free(preset_name);
             furi_string_free(protocol_name);
@@ -236,10 +234,9 @@ static int playlist_worker_process(PlaylistWorker* worker, const char* file_name
             return -1;
         }
 
-        if(!flipper_format_read_string(fff_data_file, "Preset", temp_str)) {
+        if(!flipper_format_read_string(fff_head_copy, "Preset", temp_str)) {
             FURI_LOG_E(TAG, "Missing Preset");
-            flipper_format_file_close(fff_data_file);
-            flipper_format_free(fff_data_file);
+            flipper_format_free(fff_head_copy);
 
             furi_string_free(preset_name);
             furi_string_free(protocol_name);
@@ -252,8 +249,7 @@ static int playlist_worker_process(PlaylistWorker* worker, const char* file_name
             temp_str, subghz_txrx_get_preset_name(worker->txrx, furi_string_get_cstr(temp_str)));
         if(!strcmp(furi_string_get_cstr(temp_str), "")) {
             FURI_LOG_E(TAG, "Unknown preset");
-            flipper_format_file_close(fff_data_file);
-            flipper_format_free(fff_data_file);
+            flipper_format_free(fff_head_copy);
 
             furi_string_free(preset_name);
             furi_string_free(protocol_name);
@@ -265,10 +261,9 @@ static int playlist_worker_process(PlaylistWorker* worker, const char* file_name
         if(!strcmp(furi_string_get_cstr(temp_str), "CUSTOM")) {
             subghz_setting_delete_custom_preset(setting, furi_string_get_cstr(temp_str));
             if(!subghz_setting_load_custom_preset(
-                   setting, furi_string_get_cstr(temp_str), fff_data_file)) {
+                   setting, furi_string_get_cstr(temp_str), fff_head_copy)) {
                 FURI_LOG_E(TAG, "Missing Custom preset");
-                flipper_format_file_close(fff_data_file);
-                flipper_format_free(fff_data_file);
+                flipper_format_free(fff_head_copy);
 
                 furi_string_free(preset_name);
                 furi_string_free(protocol_name);
@@ -288,10 +283,9 @@ static int playlist_worker_process(PlaylistWorker* worker, const char* file_name
             subghz_setting_get_preset_data_size(setting, preset_index));
 
         // Load Protocol
-        if(!flipper_format_read_string(fff_data_file, "Protocol", protocol_name)) {
+        if(!flipper_format_read_string(fff_head_copy, "Protocol", protocol_name)) {
             FURI_LOG_E(TAG, "Missing protocol");
-            flipper_format_file_close(fff_data_file);
-            flipper_format_free(fff_data_file);
+            flipper_format_free(fff_head_copy);
 
             furi_string_free(preset_name);
             furi_string_free(protocol_name);
@@ -305,9 +299,18 @@ static int playlist_worker_process(PlaylistWorker* worker, const char* file_name
             subghz_protocol_raw_gen_fff_data(
                 fff_data, file_name, subghz_txrx_radio_device_get_name(worker->txrx));
         } else {
-            stream_copy_full(
-                flipper_format_get_raw_stream(fff_data_file),
-                flipper_format_get_raw_stream(fff_data));
+            // A part of the file must not be sent, and later saved over the whole one
+            if(file_size > KEY_FILE_SIZE_MAX ||
+               stream_load_from_file(fff_data_stream, worker->storage, file_name) != file_size) {
+                FURI_LOG_E(TAG, "Error reading %s, or it is too big", file_name);
+                flipper_format_free(fff_head_copy);
+
+                furi_string_free(preset_name);
+                furi_string_free(protocol_name);
+                furi_string_free(temp_str);
+
+                return -1;
+            }
         }
 
         if(subghz_txrx_load_decoder_by_name_protocol(
@@ -315,8 +318,8 @@ static int playlist_worker_process(PlaylistWorker* worker, const char* file_name
             SubGhzProtocolStatus status = subghz_protocol_decoder_base_deserialize(
                 subghz_txrx_get_decoder(worker->txrx), fff_data);
             if(status != SubGhzProtocolStatusOk) {
-                flipper_format_file_close(fff_data_file);
-                flipper_format_free(fff_data_file);
+                FURI_LOG_E(TAG, "Bad key data");
+                flipper_format_free(fff_head_copy);
 
                 furi_string_free(preset_name);
                 furi_string_free(protocol_name);
@@ -326,8 +329,7 @@ static int playlist_worker_process(PlaylistWorker* worker, const char* file_name
             }
         } else {
             FURI_LOG_E(TAG, "Protocol not found: %s", furi_string_get_cstr(protocol_name));
-            flipper_format_file_close(fff_data_file);
-            flipper_format_free(fff_data_file);
+            flipper_format_free(fff_head_copy);
 
             furi_string_free(preset_name);
             furi_string_free(protocol_name);
@@ -336,16 +338,15 @@ static int playlist_worker_process(PlaylistWorker* worker, const char* file_name
             return -2;
         }
 
-        flipper_format_file_close(fff_data_file);
-        flipper_format_free(fff_data_file);
+        flipper_format_free(fff_head_copy);
 
         FURI_LOG_I(TAG, "Starting TX");
 
         // Send like a single button press in Sub-GHz app: protocols TX as if the button
         // was held for PLAYLIST_TX_HOLD_MS and then finish with their own repeats,
         // RAW is sent once to the end of file
-        subghz_block_generic_global.endless_tx =
-            strcmp(furi_string_get_cstr(protocol_name), "RAW") != 0;
+        const bool is_raw = !strcmp(furi_string_get_cstr(protocol_name), "RAW");
+        subghz_block_generic_global.endless_tx = !is_raw;
         if(subghz_txrx_tx_start(worker->txrx, subghz_txrx_get_fff_data(worker->txrx)) !=
            SubGhzTxRxStartTxStateOk) {
             subghz_block_generic_global.endless_tx = false;
@@ -375,6 +376,12 @@ static int playlist_worker_process(PlaylistWorker* worker, const char* file_name
         subghz_txrx_stop(worker->txrx);
         // Next file may be another remote, reset rolling code state like Sub-GHz app does
         subghz_txrx_reset_dynamic_and_custom_btns(worker->txrx);
+
+        // RAW is read from the card while it is sent, and without a card that looks like its end
+        if(status == PlaylistTxOk && is_raw && !furi_hal_sd_is_present()) {
+            FURI_LOG_E(TAG, "Card removed while sending");
+            status = -6;
+        }
 
     } while(false);
 
@@ -529,9 +536,12 @@ static int32_t playlist_worker_thread(void* ctx) {
 
     FURI_LOG_D(TAG, "Done reading. Read %d data lines.", worker->meta->current_count);
 
-    // stopped by the user: they asked for the overview, not for a result
+    // stopped by the user: show the overview, unless a new rolling code could not be saved
     meta_set_state(
-        worker->meta, worker->ctl_request_exit ? PlaylistStateOverview : PlaylistStateResult);
+        worker->meta,
+        worker->ctl_request_exit && furi_string_empty(worker->meta->unsaved_name) ?
+            PlaylistStateOverview :
+            PlaylistStateResult);
 
     return 0;
 }
@@ -550,6 +560,7 @@ void playlist_meta_reset(DisplayMeta* instance) {
 
     furi_string_reset(instance->file_name);
     furi_string_reset(instance->failed_name);
+    furi_string_reset(instance->unsaved_name);
 }
 
 DisplayMeta* playlist_meta_alloc() {
@@ -557,6 +568,7 @@ DisplayMeta* playlist_meta_alloc() {
     instance->playlist_name = furi_string_alloc();
     instance->file_name = furi_string_alloc();
     instance->failed_name = furi_string_alloc();
+    instance->unsaved_name = furi_string_alloc();
     playlist_meta_reset(instance);
     instance->state = PlaylistStateNone;
     instance->playlist_repetitions = 1;
@@ -567,6 +579,7 @@ void playlist_meta_free(DisplayMeta* instance) {
     furi_string_free(instance->playlist_name);
     furi_string_free(instance->file_name);
     furi_string_free(instance->failed_name);
+    furi_string_free(instance->unsaved_name);
     free(instance);
 }
 
@@ -646,6 +659,7 @@ static void render_callback(Canvas* canvas, void* ctx) {
         .playlist = furi_string_get_cstr(meta->playlist_name),
         .file = furi_string_get_cstr(meta->file_name),
         .failed_file = furi_string_get_cstr(meta->failed_name),
+        .unsaved_file = furi_string_get_cstr(meta->unsaved_name),
         .total = meta->total_count,
         .current = meta->current_count,
         .repetitions = meta->playlist_repetitions,
