@@ -2,6 +2,9 @@
 
 #include <storage/storage.h>
 #include <flipper_format/flipper_format_i.h>
+#include <toolbox/stream/file_stream.h>
+
+#define HEAD_SIZE_MAX 4096
 
 // flipper_format_read_string would wait forever for the end of a file on a card that is gone
 bool playlist_read_item(FlipperFormat* format, FuriString* path) {
@@ -13,6 +16,20 @@ bool playlist_read_item(FlipperFormat* format, FuriString* path) {
         return true;
     }
     return false;
+}
+
+// The keys are read from memory for the same reason
+bool playlist_read_head(Storage* storage, const char* path, FlipperFormat* head, size_t* file_size) {
+    Stream* file = file_stream_alloc(storage);
+    bool read = false;
+    if(file_stream_open(file, path, FSAM_READ, FSOM_OPEN_EXISTING)) {
+        *file_size = stream_size(file);
+        const size_t size = MIN(*file_size, (size_t)HEAD_SIZE_MAX);
+        read = stream_copy(file, flipper_format_get_raw_stream(head), size) == size &&
+               flipper_format_rewind(head);
+    }
+    stream_free(file);
+    return read;
 }
 
 int playlist_count_playlist_items(Storage* storage, const char* file_path) {
