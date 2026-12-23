@@ -1,8 +1,8 @@
 #include "radio_scanner_app.h"
+#include "radio_scanner_draw.h"
 #include <furi.h>
 #include <furi_hal.h>
 #include <furi_hal_gpio.h>
-#include <gui/elements.h>
 #include <furi_hal_speaker.h>
 #include <subghz/devices/devices.h>
 
@@ -11,11 +11,11 @@
 #define RADIO_SCANNER_DEFAULT_FREQ        433920000
 #define RADIO_SCANNER_DEFAULT_RSSI        (-100.0f)
 #define RADIO_SCANNER_DEFAULT_SENSITIVITY (-85.0f)
-#define RADIO_SCANNER_BUFFER_SZ           32
 
 #define SUBGHZ_FREQUENCY_MIN  300000000
 #define SUBGHZ_FREQUENCY_MAX  928000000
 #define SUBGHZ_FREQUENCY_STEP 10000
+#define SCAN_SKIP_STEPS       100 // 1 MHz
 #define SUBGHZ_DEVICE_NAME    "cc1101_int"
 
 static void radio_scanner_draw_callback(Canvas* canvas, void* context) {
@@ -25,26 +25,7 @@ static void radio_scanner_draw_callback(Canvas* canvas, void* context) {
     FURI_LOG_D(TAG, "Enter radio_scanner_draw_callback");
 #endif
     RadioScannerApp* app = (RadioScannerApp*)context;
-    canvas_clear(canvas);
-    canvas_set_font(canvas, FontPrimary);
-    canvas_draw_str_aligned(canvas, 64, 2, AlignCenter, AlignTop, "Radio Scanner");
-
-    canvas_set_font(canvas, FontSecondary);
-    char freq_str[RADIO_SCANNER_BUFFER_SZ + 1] = {0};
-    snprintf(
-        freq_str, RADIO_SCANNER_BUFFER_SZ, "Freq: %.2f MHz", (double)app->frequency / 1000000);
-    canvas_draw_str_aligned(canvas, 64, 18, AlignCenter, AlignTop, freq_str);
-
-    char rssi_str[RADIO_SCANNER_BUFFER_SZ + 1] = {0};
-    snprintf(rssi_str, RADIO_SCANNER_BUFFER_SZ, "RSSI: %.2f", (double)app->rssi);
-    canvas_draw_str_aligned(canvas, 64, 30, AlignCenter, AlignTop, rssi_str);
-
-    char sensitivity_str[RADIO_SCANNER_BUFFER_SZ + 1] = {0};
-    snprintf(sensitivity_str, RADIO_SCANNER_BUFFER_SZ, "Sens: %.2f", (double)app->sensitivity);
-    canvas_draw_str_aligned(canvas, 64, 42, AlignCenter, AlignTop, sensitivity_str);
-
-    canvas_draw_str_aligned(
-        canvas, 64, 54, AlignCenter, AlignTop, app->scanning ? "Scanning..." : "Locked");
+    radio_scanner_draw(canvas, app->frequency, app->rssi, app->sensitivity, app->scanning);
 #ifdef FURI_DEBUG
     FURI_LOG_D(TAG, "Exit radio_scanner_draw_callback");
 #endif
@@ -159,6 +140,12 @@ static void radio_scanner_process_scanning(RadioScannerApp* app) {
     FURI_LOG_D(TAG, "RSSI after update: %f", (double)app->rssi);
 #endif
     bool signal_detected = (app->rssi > app->sensitivity);
+    if(!signal_detected) {
+        app->skip_steps = 0;
+    } else if(app->skip_steps) {
+        app->skip_steps--;
+        signal_detected = false;
+    }
 #ifdef FURI_DEBUG
     FURI_LOG_D(TAG, "Signal detected: %d", signal_detected);
 #endif
@@ -182,8 +169,8 @@ static void radio_scanner_process_scanning(RadioScannerApp* app) {
     if(!app->scanning) {
 #ifdef FURI_DEBUG
         FURI_LOG_D(TAG, "Exit radio_scanner_process_scanning");
-        return;
 #endif
+        return;
     }
     uint32_t new_frequency = (app->scan_direction == ScanDirectionUp) ?
                                  app->frequency + SUBGHZ_FREQUENCY_STEP :
@@ -235,6 +222,12 @@ static void radio_scanner_process_scanning(RadioScannerApp* app) {
 #endif
 }
 
+static void radio_scanner_resume(RadioScannerApp* app) {
+    if(app->scanning) return;
+    app->scanning = true;
+    app->skip_steps = SCAN_SKIP_STEPS;
+}
+
 RadioScannerApp* radio_scanner_app_alloc() {
 #ifdef FURI_DEBUG
     FURI_LOG_D(TAG, "Enter radio_scanner_app_alloc");
@@ -263,6 +256,7 @@ RadioScannerApp* radio_scanner_app_alloc() {
     app->rssi = RADIO_SCANNER_DEFAULT_RSSI;
     app->sensitivity = RADIO_SCANNER_DEFAULT_SENSITIVITY;
     app->scanning = true;
+    app->skip_steps = 0;
     app->scan_direction = ScanDirectionUp;
     app->speaker_acquired = false;
     app->radio_device = NULL;
@@ -391,21 +385,30 @@ int32_t radio_scanner_app(void* p) {
 #ifdef FURI_DEBUG
             FURI_LOG_D(TAG, "Input event received: type=%d, key=%d", event.type, event.key);
 #endif
-            if(event.type == InputTypeShort) {
+            // Hold Up or Down to change the limit faster
+            if(event.type == InputTypeShort ||
+               (event.type == InputTypeRepeat &&
+                (event.key == InputKeyUp || event.key == InputKeyDown))) {
                 if(event.key == InputKeyOk) {
-                    app->scanning = !app->scanning;
+                    if(app->scanning) {
+                        app->scanning = false;
+                    } else {
+                        radio_scanner_resume(app);
+                    }
                     FURI_LOG_I(TAG, "Toggled scanning: %d", app->scanning);
                 } else if(event.key == InputKeyUp) {
-                    app->sensitivity += 1.0f;
+                    app->sensitivity = MIN(app->sensitivity + 1.0f, RADIO_SCANNER_DBM_MAX);
                     FURI_LOG_I(TAG, "Increased sensitivity: %f", (double)app->sensitivity);
                 } else if(event.key == InputKeyDown) {
-                    app->sensitivity -= 1.0f;
+                    app->sensitivity = MAX(app->sensitivity - 1.0f, RADIO_SCANNER_DBM_MIN);
                     FURI_LOG_I(TAG, "Decreased sensitivity: %f", (double)app->sensitivity);
                 } else if(event.key == InputKeyLeft) {
                     app->scan_direction = ScanDirectionDown;
+                    radio_scanner_resume(app);
                     FURI_LOG_I(TAG, "Scan direction set to down");
                 } else if(event.key == InputKeyRight) {
                     app->scan_direction = ScanDirectionUp;
+                    radio_scanner_resume(app);
                     FURI_LOG_I(TAG, "Scan direction set to up");
                 } else if(event.key == InputKeyBack) {
                     app->running = false;

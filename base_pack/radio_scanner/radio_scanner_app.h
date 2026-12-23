@@ -18,6 +18,7 @@ typedef struct {
     float rssi;
     float sensitivity;
     bool scanning;
+    uint8_t skip_steps; // Resumed on a signal: steps left to move past it
     ScanDirection scan_direction;
     const SubGhzDevice* radio_device;
     bool speaker_acquired;
