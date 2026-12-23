@@ -6,7 +6,7 @@ App(
     requires=["gui", "subghz"],
     stack_size=2 * 1024,
     fap_category="Sub-GHz",
-    fap_version="0.2",
+    fap_version="0.3",
     fap_icon_assets="assets",
     fap_author="@RocketGod-git",
     fap_description="Scanner for Flipper",
