@@ -15,6 +15,9 @@
 #include <storage/storage.h>
 #include <dolphin/dolphin.h>
 
+#include <stddef.h>
+#include <string.h>
+
 #include "game_2048_draw.h"
 #include "array_utils.h"
 
@@ -158,6 +161,13 @@ void init_game(GameState* const game_state) {
     game_state->selected_menu_item = 0;
 }
 
+// The save file is this struct, so this must never change
+_Static_assert(sizeof(GameState) == 40, "save file");
+_Static_assert(offsetof(GameState, table) == 5, "save file");
+_Static_assert(offsetof(GameState, score) == 24, "save file");
+_Static_assert(offsetof(GameState, moves) == 28, "save file");
+_Static_assert(offsetof(GameState, top_score) == 36, "save file");
+
 static bool load_game_file(Storage* storage, const char* path, GameState* game_state) {
     File* file = storage_file_alloc(storage);
     uint16_t bytes_readed = 0;
@@ -180,33 +190,46 @@ static bool load_game_file(Storage* storage, const char* path, GameState* game_s
 
 bool load_game(GameState* game_state) {
     Storage* storage = furi_record_open(RECORD_STORAGE);
-    // The temporary file is there if the last save stopped during the rename
+    // The temporary file is the good one if the last save stopped while writing the main file
     bool loaded = load_game_file(storage, SAVING_FILENAME, game_state) ||
                   load_game_file(storage, SAVING_FILENAME_TMP, game_state);
     furi_record_close(RECORD_STORAGE);
 
-    if(loaded) game_state->state = GameStateInProgress;
+    // A bad file may have been read
+    if(!loaded) memset(game_state, 0, sizeof(GameState));
+    game_state->state = GameStateInProgress;
     return loaded;
 }
 
-// Writes a second file first, so that a failed save keeps the last good one
-bool save_game(const GameState* game_state) {
-    Storage* storage = furi_record_open(RECORD_STORAGE);
-
-    if(storage_common_stat(storage, SAVING_DIRECTORY, NULL) == FSE_NOT_EXIST) {
-        storage_simply_mkdir(storage, SAVING_DIRECTORY);
-    }
-
+// Reads the file back: a write error can go unreported
+static bool save_game_file(Storage* storage, const char* path, const GameState* game_state) {
     File* file = storage_file_alloc(storage);
-    bool saved = storage_file_open(file, SAVING_FILENAME_TMP, FSAM_WRITE, FSOM_CREATE_ALWAYS) &&
+    bool saved = storage_file_open(file, path, FSAM_WRITE, FSOM_CREATE_ALWAYS) &&
                  storage_file_write(file, game_state, sizeof(GameState)) == sizeof(GameState);
     saved = storage_file_close(file) && saved;
     storage_file_free(file);
 
-    saved = saved &&
-            storage_common_rename(storage, SAVING_FILENAME_TMP, SAVING_FILENAME) == FSE_OK;
+    GameState check;
+    return saved && load_game_file(storage, path, &check) &&
+           memcmp(&check, game_state, sizeof(GameState)) == 0;
+}
+
+// One of the two files is good at any moment, so a failed save keeps the last good one.
+// No storage_common_rename: it removes the old file before it copies the new one
+bool save_game(const GameState* game_state) {
+    Storage* storage = furi_record_open(RECORD_STORAGE);
+    storage_simply_mkdir(storage, SAVING_DIRECTORY);
+
+    // After a failed save the temporary file can be the only good one, then it is left alone
+    GameState check;
+    const bool keep_tmp = !load_game_file(storage, SAVING_FILENAME, &check) &&
+                          load_game_file(storage, SAVING_FILENAME_TMP, &check);
+    const bool saved = (keep_tmp || save_game_file(storage, SAVING_FILENAME_TMP, game_state)) &&
+                       save_game_file(storage, SAVING_FILENAME, game_state);
+    if(saved) storage_common_remove(storage, SAVING_FILENAME_TMP);
 
     furi_record_close(RECORD_STORAGE);
+    if(!saved) FURI_LOG_E("2048Game", "cannot save the game");
     return saved;
 }
 
@@ -261,7 +284,6 @@ static void move_menu_selection(GameState* game_state, InputKey key, int8_t coun
 int32_t game_2048_app() {
     GameState* game_state = malloc(sizeof(GameState));
     if(!load_game(game_state)) {
-        memset(game_state, 0, sizeof(GameState)); // a bad file may have been read
         init_game(game_state);
     }
 
@@ -383,13 +405,13 @@ int32_t game_2048_app() {
             // Not under the mutex: the card can be slow, and the GUI waits for the mutex
             if(should_save || should_exit) {
                 const bool saved = save_game(game_state);
-                if(should_exit) {
-                    is_finished = saved;
-                    if(!saved) {
-                        furi_mutex_acquire(game_state->mutex, FuriWaitForever);
-                        game_state->state = GameStateSaveFailed;
-                        furi_mutex_release(game_state->mutex);
-                    }
+                is_finished = should_exit && saved;
+                if(should_exit && !saved) {
+                    furi_mutex_acquire(game_state->mutex, FuriWaitForever);
+                    game_state->state = GameStateSaveFailed;
+                    furi_mutex_release(game_state->mutex);
+                    // Keys pressed during the save are not answers to this question
+                    furi_message_queue_reset(event_queue);
                 }
             }
             view_port_update(view_port);

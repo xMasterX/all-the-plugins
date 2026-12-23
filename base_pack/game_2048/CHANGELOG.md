@@ -8,3 +8,4 @@
 - Fixed: the message about a new top score never appeared.
 - Fixed: a new game started from the menu lost a top score you had just reached.
 - Fixed: a damaged save file could make the app read outside its memory. It now starts a new game, with the top score reset.
+- Fixed: merging two 64K tiles did the same. They no longer merge.

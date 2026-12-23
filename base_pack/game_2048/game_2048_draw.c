@@ -13,6 +13,8 @@
 #include <stdio.h>
 #include <string.h>
 
+_Static_assert(COUNT_OF(digits) == CELL_VALUE_MAX, "one picture per value");
+
 #define CELL_INNER_SIZE 14
 #define FRAME_LEFT      10
 #define FRAME_TOP       1
