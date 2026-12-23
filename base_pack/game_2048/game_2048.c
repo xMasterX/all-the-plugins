@@ -180,7 +180,7 @@ static bool load_game_file(Storage* storage, const char* path, GameState* game_s
 
 bool load_game(GameState* game_state) {
     Storage* storage = furi_record_open(RECORD_STORAGE);
-    // The temporary file is there if the last save stopped just before the rename
+    // The temporary file is there if the last save stopped during the rename
     bool loaded = load_game_file(storage, SAVING_FILENAME, game_state) ||
                   load_game_file(storage, SAVING_FILENAME_TMP, game_state);
     furi_record_close(RECORD_STORAGE);
