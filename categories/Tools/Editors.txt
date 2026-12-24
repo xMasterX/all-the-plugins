@@ -3,4 +3,5 @@ flipnote
 hex_editor
 hex_viewer
 iconedit
+text_processor
 text_viewer
