@@ -6,7 +6,7 @@
 
 #define ROW_HEIGHT   9
 #define FOCUS_HEIGHT 10 // На 1 px выше строки, иначе сливается верх цифр
-#define CHAR_WIDTH   6
+#define SYMBOL_WIDTH 6
 #define TEXT_X       2
 
 #define KEYBOARD_X          2
@@ -62,19 +62,19 @@ static void draw_label(
     const uint16_t* symbols,
     bool keep_end) {
     const size_t count = count_symbols(symbols);
-    const size_t room = (width + 1) / CHAR_WIDTH;
+    const size_t room = (width + 1) / SYMBOL_WIDTH;
     canvas_set_font(canvas, FontKeyboard);
     if(count <= room) {
         for(size_t i = 0; i < count; i++) {
-            draw_symbol(canvas, x + i * CHAR_WIDTH, y, symbols[i]);
+            draw_symbol(canvas, x + i * SYMBOL_WIDTH, y, symbols[i]);
         }
         return;
     }
     const size_t shown = room - 2;
     const uint16_t* part = keep_end ? symbols + count - shown : symbols;
-    canvas_draw_str(canvas, keep_end ? x : x + (int32_t)shown * CHAR_WIDTH, y, "..");
+    canvas_draw_str(canvas, keep_end ? x : x + (int32_t)shown * SYMBOL_WIDTH, y, "..");
     for(size_t i = 0; i < shown; i++) {
-        draw_symbol(canvas, x + (i + (keep_end ? 2 : 0)) * CHAR_WIDTH, y, part[i]);
+        draw_symbol(canvas, x + (i + (keep_end ? 2 : 0)) * SYMBOL_WIDTH, y, part[i]);
     }
 }
 
@@ -135,7 +135,7 @@ static void draw_text(Canvas* canvas, const Frame* frame) {
         for(uint8_t column = 0; frame->text[row][column]; column++) {
             draw_symbol(
                 canvas,
-                TEXT_X + column * CHAR_WIDTH,
+                TEXT_X + column * SYMBOL_WIDTH,
                 text_row_y(row) + 8,
                 frame->text[row][column]);
         }
@@ -143,7 +143,7 @@ static void draw_text(Canvas* canvas, const Frame* frame) {
 
     if(frame->mode != VIEWING) {
         // Курсор стоит между символами
-        const int32_t x = TEXT_X - 1 + frame->cursor_column * CHAR_WIDTH;
+        const int32_t x = TEXT_X - 1 + frame->cursor_column * SYMBOL_WIDTH;
         const int32_t y = text_row_y(frame->cursor_row);
         canvas_draw_line(canvas, x, y, x, y + 8);
         canvas_draw_line(canvas, x - 1, y, x + 1, y);
@@ -168,7 +168,7 @@ static void draw_hex(Canvas* canvas, const Frame* frame) {
             snprintf(text, sizeof(text), "%02X", byte);
             canvas_draw_str(canvas, bytes_x + column * byte_width, y, text);
             canvas_draw_glyph(
-                canvas, symbols_x + column * CHAR_WIDTH, y, printable ? (char)byte : '.');
+                canvas, symbols_x + column * SYMBOL_WIDTH, y, printable ? (char)byte : '.');
         }
     }
 
@@ -181,7 +181,7 @@ static void draw_hex(Canvas* canvas, const Frame* frame) {
         }
         if(frame->mode == TYPING) {
             // Выделена только та цифра, которая меняется
-            ink_focus(canvas, x - 1 + frame->nibble * CHAR_WIDTH, y, 7, FOCUS_HEIGHT);
+            ink_focus(canvas, x - 1 + frame->nibble * SYMBOL_WIDTH, y, 7, FOCUS_HEIGHT);
         } else {
             ink_focus(canvas, x - 1, y, 13, FOCUS_HEIGHT);
         }
@@ -214,7 +214,7 @@ static void draw_keyboard(Canvas* canvas, const Frame* frame) {
             naming                   ? u"OK" :
                                        u"RET";
         for(uint8_t i = 0; label[i]; i++) {
-            draw_symbol(canvas, func_x + 1 + i * CHAR_WIDTH, y + 7, label[i]);
+            draw_symbol(canvas, func_x + 1 + i * SYMBOL_WIDTH, y + 7, label[i]);
         }
     }
 
