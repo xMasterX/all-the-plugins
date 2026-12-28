@@ -18,13 +18,15 @@
 // and the new copy are live at once - about 17k at the peak
 #define SUBGHZ_HISTORY_RESERVE_RAW 14336
 
-// Largest single allocation one record makes, which has to come out of one block. For a
+// What the largest allocation of one record needs in one block. For a
 // decoded signal that is the string the protocol serializes itself into, a few hundred
 // bytes. Asking for more than it needs makes a delete free nothing until several freed
 // records happen to merge, which is what made one signal drop a whole run of them. The
-// string is grown by doubling, so the last step asks for as much again as it already holds
+// string grows by half of its size, so the last steps have the old and the new one live at
+// once, next to holes too small for either: up to 7300 bytes for a BinRAW text, and
+// 10000 when the position no longer fits the buffer of the text it is inserted into
 #define SUBGHZ_HISTORY_BLOCK_ITEM 1024
-#define SUBGHZ_HISTORY_BLOCK_RAW 6144
+#define SUBGHZ_HISTORY_BLOCK_RAW  10240
 
 // What the allocator puts in front of a block, rounded up to its alignment. A free block
 // of exactly N bytes cannot serve a request for N, so every size checked here carries this
@@ -56,7 +58,7 @@ typedef struct {
     SubGhzHistoryItemArray_t data;
 } SubGhzHistoryStruct;
 
-static void subghz_wardriving_history_tx_block_refresh(SubGhzHistory* instance);
+static size_t subghz_wardriving_history_tx_block_need(SubGhzHistory* instance);
 
 struct SubGhzHistory {
     uint32_t last_update_timestamp;
@@ -174,7 +176,7 @@ void subghz_wardriving_history_delete_item(SubGhzHistory* instance, uint16_t idx
         instance->last_index_write--;
         // Something real changed, so the next check measures the heap as it is now
         instance->full = false;
-        subghz_wardriving_history_tx_block_refresh(instance);
+        subghz_wardriving_txrx_tx_block_shrink(subghz_wardriving_history_tx_block_need(instance));
     }
 }
 
@@ -225,32 +227,53 @@ FlipperFormat* subghz_wardriving_history_get_raw_data(SubGhzHistory* instance, u
     }
 }
 
-// The held send block only has to cover the widest protocol still in the list, so it is
-// resized whenever that changes. Growing can fail, which is what turns a signal away
-static void subghz_wardriving_history_tx_block_refresh(SubGhzHistory* instance) {
-    size_t need = 0;
-    for(size_t i = 0; i < SubGhzHistoryItemArray_size(instance->history->data); i++) {
-        const uint16_t item_need =
-            SubGhzHistoryItemArray_get(instance->history->data, i)->tx_block;
-        if(item_need > need) need = item_need;
-    }
-    subghz_wardriving_txrx_tx_block_reserve(
-        (need != 0) ? need : SUBGHZ_TX_MIN_FREE_BLOCK_DEFAULT);
-}
-
-// Is there heap left for one more signal of this type, with a send still possible. The
-// slack is what a history that already reads full has to get back before it reads otherwise
-static bool subghz_wardriving_history_has_room_for(uint8_t type, size_t slack) {
-    const bool raw = (type == SubGhzProtocolTypeBinRAW);
-    const size_t reserve =
-        (raw ? SUBGHZ_HISTORY_RESERVE_RAW : SUBGHZ_HISTORY_RESERVE_ITEM) + slack;
-    size_t block = raw ? SUBGHZ_HISTORY_BLOCK_RAW : SUBGHZ_HISTORY_BLOCK_ITEM;
+// Is there a free block for the largest allocation one more signal of this type makes
+static bool subghz_wardriving_history_has_block_for(uint8_t type, size_t slack) {
+    size_t block = (type == SubGhzProtocolTypeBinRAW) ? SUBGHZ_HISTORY_BLOCK_RAW :
+                                                        SUBGHZ_HISTORY_BLOCK_ITEM;
     // Only what the record itself asks for is measured here. Whether a send is still
     // possible is the send block's business and the popup's: a receiver that stops
     // receiving because a send might not fit is the wrong way round, and the block it
     // would be waiting for is one that dropping records cannot produce
     block += slack + SUBGHZ_HISTORY_BLOCK_OVERHEAD;
-    return (memmgr_get_free_heap() >= reserve) && (memmgr_heap_get_max_free_block() >= block);
+    return memmgr_heap_get_max_free_block() >= block;
+}
+
+// Is there heap left for one more signal of this type. The slack is what a history that
+// already reads full has to get back before it reads otherwise
+static bool subghz_wardriving_history_has_room_for(uint8_t type, size_t slack) {
+    const size_t reserve = ((type == SubGhzProtocolTypeBinRAW) ? SUBGHZ_HISTORY_RESERVE_RAW :
+                                                                 SUBGHZ_HISTORY_RESERVE_ITEM) +
+                           slack;
+    return (memmgr_get_free_heap() >= reserve) &&
+           subghz_wardriving_history_has_block_for(type, slack);
+}
+
+// Widen the send block, unless that makes the list read full or takes the room a signal of
+// this type needs
+static void subghz_wardriving_history_tx_block_widen(size_t need, uint8_t type) {
+    const size_t held = subghz_wardriving_txrx_tx_block_size();
+    if((need > held) && subghz_wardriving_txrx_tx_block_reserve(need) &&
+       ((memmgr_get_free_heap() < SUBGHZ_HISTORY_RESERVE_ITEM) ||
+        !subghz_wardriving_history_has_block_for(type, 0))) {
+        if(held != 0) {
+            subghz_wardriving_txrx_tx_block_reserve(held);
+        } else {
+            // Not a reserve of 0: that would also stop the next RX start from trying again
+            subghz_wardriving_txrx_tx_block_drop();
+        }
+    }
+}
+
+// The held send block only has to cover the widest protocol still in the list
+static size_t subghz_wardriving_history_tx_block_need(SubGhzHistory* instance) {
+    size_t need = SUBGHZ_TX_MIN_FREE_BLOCK_DEFAULT;
+    for(size_t i = 0; i < SubGhzHistoryItemArray_size(instance->history->data); i++) {
+        const uint16_t item_need =
+            SubGhzHistoryItemArray_get(instance->history->data, i)->tx_block;
+        if(item_need > need) need = item_need;
+    }
+    return need;
 }
 
 // Is what the history is short of plain heap? Dropping a record always returns some, so
@@ -340,15 +363,15 @@ bool subghz_wardriving_history_add_to_history(
         return false;
     }
 
-    // A signal is only worth keeping if it can still be sent, so the block grows to it
-    // first. Everything narrower fits the block this one needs. A repeat that was just
-    // suppressed never gets here, so it cannot grow the block for a record nobody keeps
-    // Failing is allowed: the record is kept either way and the send says so if it comes to
-    // that, which beats turning away signals over a block no amount of deleting can produce
+    // Widen the held block so this signal stays sendable. A repeat that was just suppressed
+    // never gets here, so it cannot widen it for a record nobody keeps. Failing is allowed:
+    // the record is kept either way and the send says so if it comes to that, which beats
+    // turning away signals over a block no amount of deleting can produce. The next signal
+    // tries again
     const size_t tx_block = subghz_wardriving_txrx_tx_block_need(decoder_base->protocol->name);
-    if(tx_block > subghz_wardriving_txrx_tx_block_size()) {
-        subghz_wardriving_txrx_tx_block_reserve(tx_block);
-    }
+    subghz_wardriving_history_tx_block_widen(
+        subghz_wardriving_history_tx_block_need(instance), decoder_base->protocol->type);
+    subghz_wardriving_history_tx_block_widen(tx_block, decoder_base->protocol->type);
 
     uint16_t repeats = 0;
     SubGhzHistoryItemArray_it_t it;
