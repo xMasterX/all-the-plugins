@@ -124,8 +124,8 @@ bool subghz_scene_save_name_on_event(void* context, SceneManagerEvent event) {
                     //         SubGhzSceneSetType,
                     //         SubGhzCustomEventManagerNoSet);
                     // } else {
-                    // Also reached from Saved, with Back on the "Saved" popup after a rename. The
-                    // list is empty there, the signal is the loaded one
+                    // Also reached from Saved, with a long Back on the "Saved" popup after a
+                    // rename. The list is empty there, the signal is the loaded one
                     subghz_save_protocol_to_file(
                         subghz,
                         scene_manager_has_previous_scene(
