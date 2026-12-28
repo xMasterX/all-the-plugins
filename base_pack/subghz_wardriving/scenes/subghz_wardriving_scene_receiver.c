@@ -253,7 +253,7 @@ static void subghz_scene_add_to_history_callback(
             // The bar is only redrawn after a signal lands, so warn from here too. Every
             // refused signal buzzes, not just the first, so a full history is felt. Still full
             // with old signals being deleted means that did not free enough, but the next
-            // signal may well fit, so RX is left running
+            // signal may well fit, so the LED keeps blinking
             if(!subghz->last_settings->delete_old_signals) {
                 subghz->state_notifications = SubGhzNotificationStateIDLE;
             }
@@ -296,6 +296,7 @@ void subghz_scene_receiver_on_enter(void* context) {
         subghz->tx_power = subghz->last_settings->tx_power;
 
         subghz_wardriving_history_reset(history);
+        subghz->history_full = false;
         subghz_rx_key_state_set(subghz, SubGhzRxKeyStateStart);
         subghz->idx_menu_chosen = 0;
     }

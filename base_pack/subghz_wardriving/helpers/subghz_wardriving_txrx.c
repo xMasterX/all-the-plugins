@@ -57,12 +57,11 @@ void subghz_wardriving_txrx_tx_block_drop(void) {
     subghz_wardriving_txrx_tx_block_held = 0;
 }
 
-// A failed malloc ends in furi_check, so a block has to be known to fit first. The
-// largest free block is reported with the allocator header counted in, and a request
+// The largest free block is reported with the allocator header counted in, and a request
 // spends that header too, so the slack has to be what the header actually costs and
 // no more: asking for more than that fails to take back the very block just freed
-static bool subghz_wardriving_txrx_tx_memory_available(size_t need) {
-    return memmgr_heap_get_max_free_block() >= need + SUBGHZ_TX_BLOCK_OVERHEAD;
+bool subghz_wardriving_txrx_tx_memory_available(size_t need) {
+    return memmgr_heap_get_max_free_block() >= need + 8;
 }
 
 static bool subghz_wardriving_txrx_tx_block_take(size_t need) {

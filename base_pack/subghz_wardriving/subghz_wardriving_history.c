@@ -28,8 +28,8 @@ _Static_assert(
 // string grows by half of its size, so the last steps have the old and the new one live at
 // once, next to holes too small for either: up to 7300 bytes for a BinRAW text, and
 // 10000 when the position no longer fits the buffer of the text it is inserted into. 1024
-// covers about 330 characters. Longer ones take up to 1480, but asking for that would make
-// "Delete old signals" drop more
+// covers about 330 characters before the position is added. Longer ones take up to 1800, but
+// asking for that would make "Delete old signals" drop more
 #define SUBGHZ_HISTORY_BLOCK_ITEM 1024
 #define SUBGHZ_HISTORY_BLOCK_RAW  10240
 
@@ -243,8 +243,7 @@ static bool subghz_wardriving_history_has_block_for(uint8_t type, size_t slack) 
     // possible is the send block's business and the popup's: a receiver that stops
     // receiving because a send might not fit is the wrong way round, and the block it
     // would be waiting for is one that dropping records cannot produce
-    block += slack + SUBGHZ_TX_BLOCK_OVERHEAD;
-    return memmgr_heap_get_max_free_block() >= block;
+    return subghz_wardriving_txrx_tx_memory_available(block + slack);
 }
 
 static size_t subghz_wardriving_history_reserve_for(uint8_t type) {
@@ -266,9 +265,13 @@ static void subghz_wardriving_history_tx_block_widen(size_t need, uint8_t type) 
     if((need > held) && subghz_wardriving_txrx_tx_block_reserve(need) &&
        ((memmgr_get_free_heap() < SUBGHZ_HISTORY_RESERVE_ITEM) ||
         !subghz_wardriving_history_has_block_for(type, 0))) {
-        // With nothing held before, the next RX start does not try either: it measures less than
-        // this, and the next signal comes back here
-        subghz_wardriving_txrx_tx_block_reserve(held);
+        if(held != 0) {
+            subghz_wardriving_txrx_tx_block_reserve(held);
+        } else {
+            // The next RX start tries again without measuring, so only for the default
+            subghz_wardriving_txrx_tx_block_drop();
+            subghz_wardriving_txrx_tx_block_shrink(SUBGHZ_TX_MIN_FREE_BLOCK_DEFAULT);
+        }
     }
 }
 
