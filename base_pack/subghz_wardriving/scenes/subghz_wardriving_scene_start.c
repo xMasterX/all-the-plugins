@@ -18,6 +18,8 @@ void subghz_scene_start_on_enter(void* context) {
     // Nothing on this screen decodes: hand the RX pipeline's heap back so
     // whatever comes next (file browser, an active RPC session) can use it.
     subghz_wardriving_txrx_rx_pipeline_release(subghz->txrx);
+    // Read starts empty anyway, and a send from Saved needs the heap its signals hold
+    subghz_wardriving_history_reset(subghz->history);
 
     submenu_add_item(
         subghz->submenu, "Read", SubmenuIndexRead, subghz_scene_start_submenu_callback, subghz);

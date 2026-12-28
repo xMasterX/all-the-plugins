@@ -8,14 +8,17 @@
 #include <furi.h>
 
 #define SUBGHZ_HISTORY_MAX 15
+_Static_assert(
+    SUBGHZ_HISTORY_MAX <= 16,
+    "The list has to grow then, count that in subghz_wardriving_history_has_block_for()");
 
 // Room a decoded signal needs. The repeater builds an encoder per received signal, so
 // the send block is reserved on top. Every allocation the record makes happens at this
 // margin, so it has to hold the largest of them
 #define SUBGHZ_HISTORY_RESERVE_ITEM 6144
 
-// A BinRAW capture prints up to 2048 bytes as hex text and grows by realloc, so the old
-// and the new copy are live at once
+// A BinRAW capture prints up to 512 bytes as about 2100 characters of text, which grows by
+// realloc, so the old and the new copy are live at once
 #define SUBGHZ_HISTORY_RESERVE_RAW 14336
 
 // What the largest allocation of one record needs in one block. For a
@@ -24,21 +27,17 @@
 // records happen to merge, which is what made one signal drop a whole run of them. The
 // string grows by half of its size, so the last steps have the old and the new one live at
 // once, next to holes too small for either: up to 7300 bytes for a BinRAW text, and
-// 10000 when the position no longer fits the buffer of the text it is inserted into
+// 10000 when the position no longer fits the buffer of the text it is inserted into. 1024
+// covers about 330 characters. Longer ones take up to 1480, but asking for that would make
+// "Delete old signals" drop more
 #define SUBGHZ_HISTORY_BLOCK_ITEM 1024
 #define SUBGHZ_HISTORY_BLOCK_RAW  10240
-
-// What the allocator puts in front of a block, rounded up to its alignment. A free block
-// of exactly N bytes cannot serve a request for N, so every size checked here carries this
-// on top - and no more than this, or a block just freed reads as too small to take back
-#define SUBGHZ_HISTORY_BLOCK_OVERHEAD 8
 
 #define TAG "SubGhzWarDrivingHistory"
 
 typedef struct {
     FuriString* item_str;
     FlipperFormat* flipper_string;
-    uint16_t tx_block;
     uint8_t type;
     SubGhzRadioPreset* preset;
     DateTime datetime;
@@ -57,8 +56,6 @@ ARRAY_DEF(SubGhzHistoryItemArray, SubGhzHistoryItem, M_POD_OPLIST) //-V658
 typedef struct {
     SubGhzHistoryItemArray_t data;
 } SubGhzHistoryStruct;
-
-static size_t subghz_wardriving_history_tx_block_need(SubGhzHistory* instance);
 
 struct SubGhzHistory {
     uint32_t last_update_timestamp;
@@ -162,6 +159,17 @@ void subghz_wardriving_history_reset(SubGhzHistory* instance) {
     instance->code_last_hash_data = 0;
 }
 
+// The held send block only has to cover the widest protocol still in the list
+static size_t subghz_wardriving_history_tx_block_need(SubGhzHistory* instance) {
+    size_t need = SUBGHZ_TX_MIN_FREE_BLOCK_DEFAULT;
+    for(size_t i = 0; i < SubGhzHistoryItemArray_size(instance->history->data); i++) {
+        const size_t item_need = subghz_wardriving_txrx_tx_block_need(
+            SubGhzHistoryItemArray_get(instance->history->data, i)->protocol->name);
+        if(item_need > need) need = item_need;
+    }
+    return need;
+}
+
 void subghz_wardriving_history_delete_item(SubGhzHistory* instance, uint16_t idx) {
     furi_assert(instance);
 
@@ -235,17 +243,19 @@ static bool subghz_wardriving_history_has_block_for(uint8_t type, size_t slack) 
     // possible is the send block's business and the popup's: a receiver that stops
     // receiving because a send might not fit is the wrong way round, and the block it
     // would be waiting for is one that dropping records cannot produce
-    block += slack + SUBGHZ_HISTORY_BLOCK_OVERHEAD;
+    block += slack + SUBGHZ_TX_BLOCK_OVERHEAD;
     return memmgr_heap_get_max_free_block() >= block;
+}
+
+static size_t subghz_wardriving_history_reserve_for(uint8_t type) {
+    return (type == SubGhzProtocolTypeBinRAW) ? SUBGHZ_HISTORY_RESERVE_RAW :
+                                                SUBGHZ_HISTORY_RESERVE_ITEM;
 }
 
 // Is there heap left for one more signal of this type. The slack is what a history that
 // already reads full has to get back before it reads otherwise
 static bool subghz_wardriving_history_has_room_for(uint8_t type, size_t slack) {
-    const size_t reserve = ((type == SubGhzProtocolTypeBinRAW) ? SUBGHZ_HISTORY_RESERVE_RAW :
-                                                                 SUBGHZ_HISTORY_RESERVE_ITEM) +
-                           slack;
-    return (memmgr_get_free_heap() >= reserve) &&
+    return (memmgr_get_free_heap() >= subghz_wardriving_history_reserve_for(type) + slack) &&
            subghz_wardriving_history_has_block_for(type, slack);
 }
 
@@ -256,36 +266,20 @@ static void subghz_wardriving_history_tx_block_widen(size_t need, uint8_t type) 
     if((need > held) && subghz_wardriving_txrx_tx_block_reserve(need) &&
        ((memmgr_get_free_heap() < SUBGHZ_HISTORY_RESERVE_ITEM) ||
         !subghz_wardriving_history_has_block_for(type, 0))) {
-        if(held != 0) {
-            subghz_wardriving_txrx_tx_block_reserve(held);
-        } else {
-            // Not a reserve of 0: that would also stop the next RX start from trying again
-            subghz_wardriving_txrx_tx_block_drop();
-        }
+        // With nothing held before, the next RX start does not try either: it measures less than
+        // this, and the next signal comes back here
+        subghz_wardriving_txrx_tx_block_reserve(held);
     }
-}
-
-// The held send block only has to cover the widest protocol still in the list
-static size_t subghz_wardriving_history_tx_block_need(SubGhzHistory* instance) {
-    size_t need = SUBGHZ_TX_MIN_FREE_BLOCK_DEFAULT;
-    for(size_t i = 0; i < SubGhzHistoryItemArray_size(instance->history->data); i++) {
-        const uint16_t item_need =
-            SubGhzHistoryItemArray_get(instance->history->data, i)->tx_block;
-        if(item_need > need) need = item_need;
-    }
-    return need;
 }
 
 // Is what the history is short of plain heap? Dropping a record always returns some, so
 // while this is true dropping another one gets closer to room. A block wide enough for a
 // big signal is the other case: that only appears if freed records happen to sit next to
-// each other, and a run of small ones never will, so whoever is making room has to stop
-// there instead of emptying the list for a signal that gets turned away anyway
+// each other, and a run of small ones never will, so a reception that is making room has to
+// stop there instead of emptying the list for a signal that gets turned away anyway
 bool subghz_wardriving_history_needs_heap(SubGhzHistory* instance, uint8_t type) {
     furi_assert(instance);
-    const size_t reserve = (type == SubGhzProtocolTypeBinRAW) ? SUBGHZ_HISTORY_RESERVE_RAW :
-                                                                SUBGHZ_HISTORY_RESERVE_ITEM;
-    return memmgr_get_free_heap() < reserve;
+    return memmgr_get_free_heap() < subghz_wardriving_history_reserve_for(type);
 }
 
 bool subghz_wardriving_history_full(SubGhzHistory* instance, uint8_t type) {
@@ -368,10 +362,11 @@ bool subghz_wardriving_history_add_to_history(
     // the record is kept either way and the send says so if it comes to that, which beats
     // turning away signals over a block no amount of deleting can produce. The next signal
     // tries again
-    const size_t tx_block = subghz_wardriving_txrx_tx_block_need(decoder_base->protocol->name);
     subghz_wardriving_history_tx_block_widen(
         subghz_wardriving_history_tx_block_need(instance), decoder_base->protocol->type);
-    subghz_wardriving_history_tx_block_widen(tx_block, decoder_base->protocol->type);
+    subghz_wardriving_history_tx_block_widen(
+        subghz_wardriving_txrx_tx_block_need(decoder_base->protocol->name),
+        decoder_base->protocol->type);
 
     uint16_t repeats = 0;
     SubGhzHistoryItemArray_it_t it;
@@ -391,7 +386,6 @@ bool subghz_wardriving_history_add_to_history(
     SubGhzHistoryItem* item = SubGhzHistoryItemArray_push_raw(instance->history->data);
     item->preset = malloc(sizeof(SubGhzRadioPreset));
     item->type = decoder_base->protocol->type;
-    item->tx_block = (uint16_t)tx_block;
     // if(decoder_base->protocol->filter & SubGhzProtocolFilter_Weather) {
     //     // Other code uses protocol type to check if signal is usable
     //     // so we can't change the actual protocol type, we fake it here

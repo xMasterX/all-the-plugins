@@ -249,12 +249,14 @@ static void subghz_scene_add_to_history_callback(
                 }
             }
             subghz_rx_key_state_set(subghz, SubGhzRxKeyStateAddKey);
-        } else if(
-            !subghz->last_settings->delete_old_signals &&
-            subghz_wardriving_history_full(history, type)) {
+        } else if(subghz_wardriving_history_full(history, type)) {
             // The bar is only redrawn after a signal lands, so warn from here too. Every
-            // refused signal buzzes, not just the first, so a full history is felt
-            subghz->state_notifications = SubGhzNotificationStateIDLE;
+            // refused signal buzzes, not just the first, so a full history is felt. Still full
+            // with old signals being deleted means that did not free enough, but the next
+            // signal may well fit, so RX is left running
+            if(!subghz->last_settings->delete_old_signals) {
+                subghz->state_notifications = SubGhzNotificationStateIDLE;
+            }
             subghz_scene_receiver_update_statusbar(subghz);
             notification_message(subghz->notifications, &sequence_error);
         }

@@ -83,7 +83,7 @@ void subghz_dialog_message_no_memory(SubGhz* subghz) {
 
     dialog_message_set_header(message, "Not enough memory", 64, 3, AlignCenter, AlignTop);
     dialog_message_set_text(
-        message, "Signal can only\nbe saved.\nDelete old signals\nto send it.", 3, 20, AlignLeft,
+        message, "Signal can only\nbe saved.\nDelete signals\nto send it.", 3, 20, AlignLeft,
         AlignTop);
     dialog_message_set_icon(message, &I_WarningDolphinFlip_45x42, 83, 22);
 
