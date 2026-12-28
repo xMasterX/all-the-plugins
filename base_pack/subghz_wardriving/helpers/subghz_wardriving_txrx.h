@@ -29,8 +29,8 @@ size_t subghz_wardriving_txrx_tx_block_need(const char* protocol);
 
 // Hold a send block of this size, growing or shrinking what is already held. The history
 // calls this with the widest need among the signals it keeps, so every one of them stays
-// sendable if there is room, without reserving for protocols that are not there. False when no such block
-// exists, and the previous one is kept
+// sendable if there is room, without reserving for protocols that are not there. False when
+// no such block exists, and the previous one is kept
 bool subghz_wardriving_txrx_tx_block_reserve(size_t need);
 
 // Hold no more than this, now and at the next RX start. Never takes more than is held, so a

@@ -296,7 +296,6 @@ void subghz_scene_receiver_on_enter(void* context) {
         subghz->tx_power = subghz->last_settings->tx_power;
 
         subghz_wardriving_history_reset(history);
-        subghz->history_full = false;
         subghz_rx_key_state_set(subghz, SubGhzRxKeyStateStart);
         subghz->idx_menu_chosen = 0;
     }
@@ -326,12 +325,8 @@ void subghz_scene_receiver_on_enter(void* context) {
     subghz_wardriving_txrx_set_rx_callback(
         subghz->txrx, subghz_scene_add_to_history_callback, subghz);
 
-    // A full history is not receiving, so nothing should blink until it has room
-    if(!subghz->history_full) {
-        subghz->state_notifications = SubGhzNotificationStateRx;
-    } else {
-        subghz->state_notifications = SubGhzNotificationStateIDLE;
-    }
+    // The status bar below measures the history, and only then is it known to be full
+    subghz->state_notifications = SubGhzNotificationStateRx;
 
     // Check if hopping was enabled
     if(subghz->last_settings->enable_hopping) {
@@ -374,6 +369,8 @@ void subghz_scene_receiver_on_enter(void* context) {
         subghz->txrx, SUBGHZ_PROTOCOL_BIN_RAW_NAME));
 
     subghz_scene_receiver_update_statusbar(subghz);
+    // A full history is not receiving, so nothing should blink until it has room
+    if(subghz->history_full) subghz->state_notifications = SubGhzNotificationStateIDLE;
 
     subghz_view_receiver_set_lock(subghz->subghz_receiver, subghz_is_locked(subghz));
 
