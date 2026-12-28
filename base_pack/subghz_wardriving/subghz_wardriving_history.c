@@ -15,7 +15,7 @@
 #define SUBGHZ_HISTORY_RESERVE_ITEM 6144
 
 // A BinRAW capture prints up to 2048 bytes as hex text and grows by realloc, so the old
-// and the new copy are live at once - about 17k at the peak
+// and the new copy are live at once
 #define SUBGHZ_HISTORY_RESERVE_RAW 14336
 
 // What the largest allocation of one record needs in one block. For a
@@ -249,8 +249,8 @@ static bool subghz_wardriving_history_has_room_for(uint8_t type, size_t slack) {
            subghz_wardriving_history_has_block_for(type, slack);
 }
 
-// Widen the send block, unless that makes the list read full or takes the room a signal of
-// this type needs
+// Widen the send block, unless the list would then read full before this signal is stored, or
+// a signal of this type would no longer fit
 static void subghz_wardriving_history_tx_block_widen(size_t need, uint8_t type) {
     const size_t held = subghz_wardriving_txrx_tx_block_size();
     if((need > held) && subghz_wardriving_txrx_tx_block_reserve(need) &&
