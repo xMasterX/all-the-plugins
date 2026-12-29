@@ -7,6 +7,8 @@
 - **ISO15693 / NfcV support** - The app can now detect an ISO15693 tag, show its Info, and
   **clone / wipe / write the UID** of a magic ISO15693 card the same way it handles other magic
   types. **gen1 and gen2 cards only; gen3 is not supported.**
+  - **Write UID takes a UID typed in by hand.** On a gen2 card it also resets the block count and IC
+    reference the card reports.
   - Magic status on ISO15693 can only be confirmed by writing, so the scan shows every ISO15693
     tag as a Magic candidate.
   - **A wipe can brick a gen3 card.** It cannot tell if a card is gen3, and zeroing an

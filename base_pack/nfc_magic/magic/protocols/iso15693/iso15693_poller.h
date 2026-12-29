@@ -86,7 +86,9 @@ void iso15693_poller_start(
     void* context);
 
 // Magic UID write (gen2 attempt). `uid` is ISO15693_3_UID_SIZE bytes, MSB-first (uid[0] must be 0xE0).
-// Writes ONLY the gen2 backdoor sequence -- a harmless custom command on a non-magic tag. Before
+// Writes ONLY the gen2 backdoor sequence -- a harmless custom command on a non-magic tag. On a gen2
+// card that sequence also programs what the card REPORTS, so a card that said anything else goes back
+// to the fixed 64 blocks x 4 bytes, IC reference 8B; its data is untouched. Before
 // the read-back it power-cycles the field, like proxmark's switch_off + getUID. There is no
 // power-up latch on the gen1 chips tested (see ISO15693_MAGIC_BLK_UNLOCK in the .c); it is kept
 // anyway because it restarts the card for a clean read, and a gen2 UID lives in a register
@@ -111,8 +113,8 @@ void iso15693_poller_start_write_uid(
 // caller's consent text need cover only the card in hand. A Write-UID has no payload to follow, so a
 // verified UID is a clean Success.
 // Emits CardDetected, then Success, Fail (the gen1 UID didn't take) or CardLost. The sequence goes out
-// before anything is verified, so a Fail still carries gen1_attempted -- see that field for what the
-// caller then owes the user. Hardware-validated across three chips -- ISO15693_MAGIC_BLK_UNLOCK in
+// before anything is verified, so a Fail still carries gen1_attempted -- except uid_unverifiable, which
+// sends nothing. See that field for what the caller then owes the user. Hardware-validated across three chips -- ISO15693_MAGIC_BLK_UNLOCK in
 // the .c says what that does and does not cover.
 void iso15693_poller_start_write_uid_gen1(
     Iso15693Poller* instance,
@@ -138,8 +140,8 @@ void iso15693_poller_start_clone(
 // therefore reports Partial; one that reaches them with nothing there, or ends before block 56, loses
 // nothing there. A card that cannot do gen1 loses at most those four blocks. Emits CardDetected, then
 // Success, Partial, Fail (the gen1 UID didn't take, the source had no data blocks, or every data
-// block was rejected -- gen1_attempted separates the first, since those four blocks are gone either
-// way) or CardLost. Hardware-validated as above.
+// block was rejected -- gen1_attempted without used_gen1 is the first, and those four blocks may be
+// gone either way) or CardLost. Hardware-validated as above.
 void iso15693_poller_start_clone_gen1(
     Iso15693Poller* instance,
     const Iso15693_3Data* source,
@@ -311,8 +313,8 @@ typedef struct {
     bool uid_changed;
 } Iso15693PollerResult;
 
-// Fill `result` with the outcome of the last clone or wipe. Valid once a terminal event has been
-// reported; the poller resets every field at the start of each run.
+// Fill `result` with the outcome of the last write-mode run. Valid once a terminal event has been
+// reported, and on every WriteProgress for the running counts; the poller resets every field at the start of each run.
 void iso15693_poller_get_result(Iso15693Poller* instance, Iso15693PollerResult* result);
 
 // True if the source stores real data in one of the gen1 registers, which a gen1 fallback would

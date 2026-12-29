@@ -4,7 +4,7 @@
 enum SubmenuIndex {
     SubmenuIndexIso15693Write, // clone a saved .nfc onto the card (like the other magic types)
     SubmenuIndexIso15693Wipe, // zero every data block, 56/57/62/63 included
-    SubmenuIndexIso15693WriteUid, // enter a UID by hand (magic-only bonus)
+    SubmenuIndexIso15693WriteUid, // enter a UID by hand
     SubmenuIndexIso15693Info, // read + show the card in front of you
 };
 

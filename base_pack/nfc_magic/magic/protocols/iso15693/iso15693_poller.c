@@ -103,10 +103,10 @@
 // registers, that makes "how far past the claim does the sweep run" a question -- see the reach rule
 // at the wiped == 0 branch.
 //
-// STILL INFERENCE: what 0x3E and 0x3F actually do. proxmark sends them first and names neither, and
-// doc/magic_cards_notes.md's ISO15693-magic section is a TODO, so "unlock" and "arms" are our reading.
-// The names UNLOCK and COMMIT, wherever this app uses them, are speculation about what those two
-// blocks do. Neither has been observed to accept a write on a gen1 card, in any form. Where 62/63 are
+// STILL INFERENCE: what 0x3E and 0x3F actually do. proxmark sends them first, calls both unlock blocks
+// and says they accept the unlock values once and refuse later writes (doc/magic_cards_notes.md). Our
+// UNLOCK and COMMIT name the same two; "arms" is our reading. We have only seen them refuse: neither
+// has been observed to accept a write on a gen1 card, in any form. Where 62/63 are
 // memory the frames are ordinary writes, and the one gen3 card tested took them as data. Five gen1
 // cards took the write to 56 with neither sent before it -- across all three chips, two of them as a
 // session's first frame -- but their histories are unknown, so that says nothing about a card that
@@ -171,10 +171,8 @@ static bool iso15693_poller_is_uid_block(uint16_t block) {
 // Sized to the SDK's own ISO15693_3_POLLER_MAX_BUFFER_SIZE, not to the 1-4 bytes a conforming tag
 // answers these frames with. iso15693_3_poller_send_frame ends in
 // bit_buffer_copy(caller_rx, instance->rx_buffer), and bit_buffer_copy enforces capacity with a
-// furi_check -- a halt, not an error return. Every in-firmware caller passes instance->rx_buffer
-// as the destination as well, so copy's `buf == other` short-circuit fires first and that check
-// is dead for them; the raw-frame senders below are the first callers to hand it a foreign
-// buffer, which makes it live. At 32 a CRC-valid 33-62 byte answer would halt the Flipper, and
+// furi_check -- a halt, not an error return. A caller passing its own destination, as the
+// senders below do, needs one at least as large as the SDK's. At 32 a CRC-valid 33-62 byte answer would halt the Flipper, and
 // non-conforming tags are what this app exists to talk to.
 #define ISO15693_POLLER_BUF_SIZE (64U)
 
@@ -212,8 +210,8 @@ static bool iso15693_poller_is_uid_block(uint16_t block) {
 // This is a hard safety bound, not a tuning knob. The block loops below run to completion inside a
 // single poller callback on the Nfc worker thread, and a progress event ends up in
 // view_dispatcher_send_custom_event, which blocks with FuriWaitForever on a queue of
-// VIEW_DISPATCHER_QUEUE_LEN (16) entries. A Back press during a write puts the GUI thread inside
-// nfc_poller_stop -> furi_thread_join waiting for this very worker, so it stops draining that queue.
+// VIEW_DISPATCHER_QUEUE_LEN (16) entries. A Back handled just before CardDetected puts the GUI thread
+// inside nfc_poller_stop -> furi_thread_join waiting for this very worker, so it stops draining that queue.
 // Emit more events than the queue can hold and the worker blocks forever, the join never returns,
 // and the device hangs with the write popup on screen.
 //
@@ -274,8 +272,9 @@ static bool iso15693_poller_is_uid_block(uint16_t block) {
 // Not the true worst case: one re-probe of the trailing run follows it, is not deadline-checked (it
 // would have to abandon the run half-classified), and is bounded by the run length.
 //
-// BOTH passes use this, and the shared name is deliberate: the value has to be defensible for the
-// more expensive of the two. Neither dominates. The wipe's extra costs RELATIVE TO THE CLONE are
+// The sweep, the clone pass and the survey that follows a clone each get this budget of their own, so a
+// clone can swallow Back for up to twice it. The shared name is deliberate: the value has to be
+// defensible for the more expensive of the two passes. Neither dominates. The wipe's extra costs RELATIVE TO THE CLONE are
 // driven by absences -- a card-present inventory every ISO15693_POLLER_WIPE_ABSENT_RUN of them,
 // and a re-probe of a tripped run -- so on the very card this bound exists for, which accumulates
 // none, the two cost the same. The clone pays more only when the source's block size exceeds the
@@ -1489,8 +1488,8 @@ static void iso15693_poller_wipe_note_present(
 
 // The wipe's block sweep. Its contract is iso15693_poller_start_wipe's, and the bound it runs to is
 // ISO15693_POLLER_WIPE_MAX_BLOCKS, with the hardware measurement behind it. Decided HERE:
-// We attempt every block rather than pre-skipping the target's locked ones: a magic card often ignores
-// its own lock bits and accepts the write. Each refused write is then classified by a FRESH read-back
+// We attempt every block rather than pre-skipping the target's locked ones: a magic card may ignore
+// its own lock bits and accept the write. Each refused write is then classified by a FRESH read-back
 // (not the copy taken at activation -- see below), which answers a question the write cannot:
 //   read OK, block non-zero -> write-protected and still holding data. A real failure; the wipe's
 //                              promise wasn't kept there. Counted, and named in the bitmap.
@@ -1987,7 +1986,7 @@ static NfcCommand
         memcpy(instance->address_uid, presented->uid, ISO15693_3_UID_SIZE);
 
         // Wipe zeros the card's own blocks and sends no UID command, so it's a single pass with no
-        // backdoor write or field reset.
+        // backdoor write. The field reset comes after it, for the UID check.
         if(instance->mode == Iso15693PollerModeWipe) {
             bool card_lost = false;
             const uint16_t wiped = iso15693_poller_wipe_blocks(instance, iso_poller, &card_lost);

@@ -507,7 +507,7 @@ bool nfc_magic_scene_write_on_event(void* context, SceneManagerEvent event) {
                 NfcMagicIso15693WriteFailReason reason;
                 if(instance->iso15693_result.uid_unverifiable) {
                     // Write UID asked for the UID the card already has, so nothing was sent. Checked
-                    // first: it is the one Fail where the card was never written to at all.
+                    // first.
                     reason = NfcMagicIso15693WriteFailReasonUidUnverifiable;
                 } else if(instance->iso15693_result.uid_unexpected) {
                     // The UID moved, just not to what was asked for. Ahead of every mode-specific
@@ -565,7 +565,7 @@ bool nfc_magic_scene_write_on_event(void* context, SceneManagerEvent event) {
         // changed their mind presses Back.
         //
         // NOT extended to the other four magic protocols, even though the same "Back discards rather
-        // than aborts" argument applies to them, because for them it would be a trap. Swallowing Back
+        // than aborts" argument applies to them, because for some of them it would be a trap. Swallowing Back
         // is only safe where the write is guaranteed to report an outcome.
         //
         // ISO15693 is: once a card is found every callback reaches the write step, whose passes are

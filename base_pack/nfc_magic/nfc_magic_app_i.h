@@ -130,7 +130,9 @@ typedef enum {
         // Defensive fallback only: a card that really isn't magic leaves the UID unchanged, which is
         // NotGen2 rather than Fail, and lands on the gen1 opt-in screen instead of here.
     NfcMagicIso15693WriteFailReasonCardLost, // no card in the field / card removed mid-write
-    NfcMagicIso15693WriteFailReasonPartial, // clone: UID written but some data blocks failed
+    NfcMagicIso15693WriteFailReasonPartial, // clone: UID written but some data blocks failed, the
+        // file held data at a gen1 card's registers, or the AFI/DSFID did not take. wipe: some blocks
+        // would not clear
     // clone OK and nothing lost, but the card carries something the bare Success popup cannot hold.
     // Any of the survey's three findings -- readable blocks above the source still holding data from
     // before the clone, a card answering reads past the count it now reports, or a block count or IC
@@ -151,12 +153,12 @@ typedef enum {
         // A clone's re-read after a pass that reached 56/57 lands here the same way.
         // So does a gen1 sequence that leaves half a UID.
     NfcMagicIso15693WriteFailReasonGen1Failed, // the opt-in gen1 UID didn't verify. The sequence is
-        // sent before anything is checked, so blocks 56/57/62/63 were overwritten regardless -- on what
+        // sent before anything is checked, so blocks 56/57/62/63 may have been overwritten -- on what
         // is most likely an ordinary tag. Naming them is the point of the screen.
     NfcMagicIso15693WriteFailReasonUidUnverifiable, // Write UID: the requested UID is the card's own,
         // so nothing was written -- a read-back against a UID the card already has proves nothing
-    NfcMagicIso15693WriteFailReasonWipeUidChanged, // wipe: the blocks cleared, but the UID read back
-        // afterwards is not the one the card presented before. On gen1 that is the wipe zeroing blocks
+    NfcMagicIso15693WriteFailReasonWipeUidChanged, // wipe: the UID read back
+        // afterwards is not the one the card presented before, whether or not every block cleared. On gen1 that is the wipe zeroing blocks
         // 56/57, which ARE the UID registers (see ISO15693_MAGIC_BLK_UNLOCK in the poller).
     NfcMagicIso15693WriteFailReasonWipeComplete, // wipe: a clean success -- the sweep was not cut and
         // nothing it reached is known to still hold data. NOT "no block refused": a block that refuses
@@ -182,7 +184,8 @@ typedef enum {
 typedef enum {
     NfcMagicIso15693ModeClone, // write a saved .nfc image onto the card
     NfcMagicIso15693ModeWipe, // zero every data block on the card, 56/57/62/63 included
-    NfcMagicIso15693ModeWriteUid, // write a hand-entered UID and nothing else
+    NfcMagicIso15693ModeWriteUid, // write a hand-entered UID, and no data. On gen2 this also resets the
+        // block count, block size and IC reference the card reports
 } NfcMagicIso15693Mode;
 
 struct NfcMagicApp {
@@ -243,7 +246,7 @@ struct NfcMagicApp {
     NfcMagicIso15693Mode iso15693_mode; // which ISO15693 operation the shared write scene is running
     bool iso15693_force_gen1; // ISO15693 clone / Write-UID: run the opt-in gen1 attempt (set by the
         // gen1 opt-in scene, consumed by the write scene it goes straight to)
-    // Outcome of the last ISO15693 clone or wipe, fetched on every WriteProgress event and once per
+    // Outcome of the last ISO15693 clone, wipe or Write UID, fetched on every WriteProgress event and once per
     // terminal event -- mid-run it carries the live progress figures, see blocks_total. See
     // Iso15693PollerResult in iso15693_poller.h for the per-field meaning and its mode dependence.
     Iso15693PollerResult iso15693_result;

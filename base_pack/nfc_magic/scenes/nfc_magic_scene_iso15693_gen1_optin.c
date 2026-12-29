@@ -6,10 +6,9 @@
 // has been written to the card yet, so declining leaves it untouched; accepting re-runs the write in
 // gen1 mode (NfcMagicSceneWrite reads iso15693_force_gen1 and iso15693_mode on enter).
 //
-// Reached from two flows, distinguished by iso15693_mode: a
-// clone, which goes on to write every data block, and a bare Write-UID, which writes only the four
-// gen1 registers. They consent to different things, so the body text differs; both resume in the
-// same write scene.
+// Reached from two flows, distinguished by iso15693_mode: a clone, which goes on to write every data
+// block, and a bare Write-UID, which writes only the four gen1 registers. They consent to different
+// things, so the body text differs; both resume in the same write scene.
 static void nfc_magic_scene_iso15693_gen1_optin_button_callback(
     GuiButtonType result,
     InputType type,
