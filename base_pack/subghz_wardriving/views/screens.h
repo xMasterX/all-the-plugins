@@ -4,7 +4,7 @@
 
 // What each scene shows on the shared view. The comments name the fields of the model it reads
 
-/** The menu of the app, with GPS in the bottom line: gps */
+/** The menu of the app, with GPS in the bottom line: list, gps */
 void subghz_screen_start(Canvas* canvas, const SubGhzPanelModel* model);
 
 /** How GPS is doing: gps, source */
@@ -14,20 +14,20 @@ void subghz_screen_gps(Canvas* canvas, const SubGhzPanelModel* model);
  * modulation, list and count: its place in the list, can_send, can_save, sending */
 void subghz_screen_signal(Canvas* canvas, const SubGhzPanelModel* model);
 
-/** A saved signal: the same, and external */
+/** A saved signal: title, text, info, can_send, sending, external */
 void subghz_screen_emulate(Canvas* canvas, const SubGhzPanelModel* model);
 
 /** The way to where a signal was heard: heard, gps, source, info */
 void subghz_screen_geo(Canvas* canvas, const SubGhzPanelModel* model);
 
-/** The menu of a saved file. title: its name, heard, gps */
+/** The menu of a saved file. title: its name, list, heard, gps */
 void subghz_screen_file(Canvas* canvas, const SubGhzPanelModel* model);
 
 /** title: the protocol, text: the file, info: frequency and modulation */
 void subghz_screen_delete(Canvas* canvas, const SubGhzPanelModel* model);
 
-/** title: what is about to happen, count: signals, unsaved: how many of them are not saved, text:
- * what holding Right does, info: the same as a key, saving */
+/** Signals are about to be lost. leaves: Read, or only its list, count: signals, unsaved: how many
+ * of them are not saved, saving, hold */
 void subghz_screen_lose(Canvas* canvas, const SubGhzPanelModel* model);
 
 /** title, text: two lines, info: frequency and modulation */

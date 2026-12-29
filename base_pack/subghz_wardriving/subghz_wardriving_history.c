@@ -2,6 +2,11 @@
 #include "helpers/subghz_wardriving_txrx.h"
 #include <lib/subghz/receiver.h>
 #include <lib/subghz/blocks/custom_btn.h>
+#include <lib/subghz/protocols/alutech_at_4n.h>
+#include <lib/subghz/protocols/came_twee.h>
+#include <lib/subghz/protocols/hcs362.h>
+#include <lib/subghz/protocols/keeloq.h>
+#include <bit_lib/bit_lib.h>
 #include <flipper_format/flipper_format.h>
 
 #include <furi.h>
@@ -19,22 +24,11 @@ _Static_assert(
 // realloc, so the old and the new copy are live at once
 #define SUBGHZ_HISTORY_RESERVE_RAW 14336
 
-// What the largest allocation of one record needs in one block. For a
-// decoded signal that is the string the protocol serializes itself into, a few hundred
-// bytes. Asking for more than it needs makes a delete free nothing until several freed
-// records happen to merge, which is what made one signal drop a whole run of them. The
-// string grows by half of its size, so the last steps have the old and the new one live at
-// once, next to holes too small for either: up to 7300 bytes for a BinRAW text. 1024
-// covers about 330 characters. Longer ones take up to 1800, but asking for that would make
-// "Delete old signals" drop more
+// The largest block that one signal needs, for its text. A decoded one has up to about 330
+// characters; a few have more and take up to 1800 bytes, but asking for that would make "Delete
+// old signals" drop more. The text of a BinRAW takes up to 7300, next to holes that are too small
 #define SUBGHZ_HISTORY_BLOCK_ITEM 1024
 #define SUBGHZ_HISTORY_BLOCK_RAW  10240
-
-// Their headers are not for apps
-#define PROTOCOL_KEELOQ    "KeeLoq"
-#define PROTOCOL_HCS362    "HCS362"
-#define PROTOCOL_CAME_TWEE "CAME TWEE"
-#define PROTOCOL_ALUTECH   "Alutech AT-4N"
 
 #define TAG "SubGhzWarDrivingHistory"
 
@@ -198,10 +192,8 @@ FlipperFormat* subghz_wardriving_history_get_raw_data(SubGhzHistory* instance, u
 static bool subghz_wardriving_history_has_block_for(uint8_t type, size_t slack) {
     size_t block = (type == SubGhzProtocolTypeBinRAW) ? SUBGHZ_HISTORY_BLOCK_RAW :
                                                         SUBGHZ_HISTORY_BLOCK_ITEM;
-    // Only what the record itself asks for is measured here. Whether a send is still
-    // possible is the send block's business and the popup's: a receiver that stops
-    // receiving because a send might not fit is the wrong way round, and the block it
-    // would be waiting for is one that dropping records cannot produce
+    // Only what the record needs. Room for a send is up to the send block: receiving must not
+    // stop because a send might not fit
     return subghz_wardriving_txrx_tx_memory_available(block + slack);
 }
 
@@ -248,6 +240,8 @@ bool subghz_wardriving_history_needs_heap(SubGhzHistory* instance, uint8_t type)
 bool subghz_wardriving_history_full(SubGhzHistory* instance, uint8_t type) {
     furi_assert(instance);
     if(subghz_wardriving_history_get_count(instance) >= SUBGHZ_HISTORY_MAX) return true;
+    // It needs more than twice as much, so it says nothing about room for the others
+    if(type == SubGhzProtocolTypeBinRAW) return !subghz_wardriving_history_has_room_for(type, 0);
     instance->full = !subghz_wardriving_history_has_room_for(
         type, instance->full ? SUBGHZ_HISTORY_FULL_CLEAR_SLACK : 0);
     return instance->full;
@@ -268,10 +262,6 @@ const char* subghz_wardriving_history_get_row_text(SubGhzHistory* instance, uint
         SubGhzHistoryItemArray_get(instance->history->data, idx)->row_text);
 }
 
-static bool subghz_wardriving_history_is_hex(char c) {
-    return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f');
-}
-
 // Find "<key>[0x]<HEX>" as a word of its own. Skips the likes of "Btn:left" and "Cnt:????"
 static bool subghz_wardriving_history_find_hex(
     const char* text,
@@ -284,10 +274,7 @@ static bool subghz_wardriving_history_find_hex(
         const char* value = p + key_length;
         value += strspn(value, " ");
         if((value[0] == '0') && ((value[1] == 'x') || (value[1] == 'X'))) value += 2;
-        const char* end = value;
-        while(subghz_wardriving_history_is_hex(*end)) {
-            end++;
-        }
+        const char* end = value + strspn(value, "0123456789ABCDEFabcdef");
         // strchr also finds the end of the text
         if((end > value) && strchr(" \r\n", *end)) {
             *start = value;
@@ -314,8 +301,8 @@ static bool
             return false;
         }
         // The first digit of these is the button
-        if((serial_length == 8) &&
-           (!strcmp(protocol, PROTOCOL_KEELOQ) || !strcmp(protocol, PROTOCOL_HCS362))) {
+        if((serial_length == 8) && (!strcmp(protocol, SUBGHZ_PROTOCOL_KEELOQ_NAME) ||
+                                    !strcmp(protocol, SUBGHZ_PROTOCOL_HCS362_NAME))) {
             serial++;
             serial_length--;
         }
@@ -342,7 +329,7 @@ static bool
     furi_string_cat_printf(
         out,
         "%c%.*s",
-        strcmp(protocol, PROTOCOL_ALUTECH) ? '\t' : '\v',
+        strcmp(protocol, SUBGHZ_PROTOCOL_ALUTECH_AT_4N_NAME) ? '\t' : '\v',
         (int)serial_length,
         serial);
     if(button) furi_string_cat_printf(out, "/%.*s", (int)button_length, button);
@@ -382,13 +369,14 @@ static FuriString* subghz_wardriving_history_make_row_text(
 
     // These two are used by many makers, and that name says more
     FuriString* row = furi_string_alloc();
-    const char* hcs_maker = strcmp(protocol, PROTOCOL_HCS362) ? NULL : strstr(line, "MF:");
+    const char* hcs_maker = strcmp(protocol, SUBGHZ_PROTOCOL_HCS362_NAME) ? NULL :
+                                                                            strstr(line, "MF:");
     if(hcs_maker) {
         hcs_maker += strlen("MF:");
         if(!strncmp(hcs_maker, "Unknown", 7)) furi_string_set_str(row, "HCS362 ");
         furi_string_cat_printf(row, "%.*s", (int)strcspn(hcs_maker, "\r\n"), hcs_maker);
     } else if(
-        !strcmp(protocol, PROTOCOL_KEELOQ) && flipper_format_rewind(saved) &&
+        !strcmp(protocol, SUBGHZ_PROTOCOL_KEELOQ_NAME) && flipper_format_rewind(saved) &&
         flipper_format_read_string(saved, "Manufacture", maker)) {
         // HR: the variant with a shorter pulse
         const bool hr = (length > 3) && !strncmp(&line[length - 3], " HR", 3);
@@ -399,7 +387,7 @@ static FuriString* subghz_wardriving_history_make_row_text(
 
     const bool rolling =
         (subghz_protocol_decoder_base_get_type(decoder_base) == SubGhzProtocolTypeDynamic) ||
-        !strcmp(protocol, PROTOCOL_CAME_TWEE);
+        !strcmp(protocol, SUBGHZ_PROTOCOL_CAME_TWEE_NAME);
     if(!(rolling && subghz_wardriving_history_cat_serial(row, protocol, line))) {
         if(key >> 32) {
             furi_string_cat_printf(row, " %lX%08lX", (uint32_t)(key >> 32), (uint32_t)key);
@@ -432,37 +420,37 @@ bool subghz_wardriving_history_is_echo(SubGhzHistory* instance, void* context) {
 
 static uint64_t subghz_wardriving_history_read_key(FlipperFormat* flipper_format) {
     uint8_t data[sizeof(uint64_t)];
-    uint64_t key = 0;
-    if(flipper_format_rewind(flipper_format) &&
-       flipper_format_read_hex(flipper_format, "Key", data, sizeof(data))) {
-        for(size_t i = 0; i < sizeof(data); i++) {
-            key = (key << 8) | data[i];
-        }
-    }
-    return key;
+    return flipper_format_rewind(flipper_format) &&
+                   flipper_format_read_hex(flipper_format, "Key", data, sizeof(data)) ?
+               bit_lib_bytes_to_num_be(data, sizeof(data)) :
+               0;
 }
 
 // The newest record of the same signal, or NULL. The hash is 8 bits, so it only says what is
-// worth comparing: with 15 signals of one protocol two of them share it in one list out of three
+// worth comparing: with 15 signals of one protocol two of them share it in one list out of three.
+// NULL as the key stands for any. Bin RAW has none, so its signals are never taken for the same
 static SubGhzHistoryItem* subghz_wardriving_history_find_same(
     SubGhzHistory* instance,
     const SubGhzProtocol* protocol,
     uint8_t hash_data,
-    uint64_t key) {
+    const uint64_t* key) {
+    if(protocol->type == SubGhzProtocolTypeBinRAW) return NULL;
     for(size_t i = SubGhzHistoryItemArray_size(instance->history->data); i > 0; i--) {
         SubGhzHistoryItem* item = SubGhzHistoryItemArray_get(instance->history->data, i - 1);
-        if((item->protocol == protocol) && (item->hash_data == hash_data) && (item->key == key)) {
+        if((item->protocol == protocol) && (item->hash_data == hash_data) &&
+           (!key || (item->key == *key))) {
             return item;
         }
     }
     return NULL;
 }
 
-// A file without a position is not all there is to save any more. Called before it is set
-static void subghz_wardriving_history_found_place(SubGhzHistoryItem* item) {
+// A file without a position is not all there is to save any more
+static void subghz_wardriving_history_set_point(SubGhzHistoryItem* item, SubGhzGeoPoint point) {
     if((item->save_state == SubGhzSaveStateSaved) && !subghz_geo_is_known(item->point)) {
         item->save_state = SubGhzSaveStateNone;
     }
+    item->point = point;
 }
 
 bool subghz_wardriving_history_merge(
@@ -477,36 +465,22 @@ bool subghz_wardriving_history_merge(
     const SubGhzProtocol* protocol = decoder_base->protocol;
     const uint8_t hash_data = subghz_protocol_decoder_base_get_hash_data(decoder_base);
 
-    bool worth_reading = false;
-    for
-        M_EACH(item, instance->history->data, SubGhzHistoryItemArray_t) {
-            if((item->protocol == protocol) && (item->hash_data == hash_data)) {
-                worth_reading = true;
-                break;
-            }
-        }
-    if(!worth_reading) return false;
+    if(!subghz_wardriving_history_find_same(instance, protocol, hash_data, NULL)) return false;
 
-    uint64_t key = 0;
-    if(protocol->type != SubGhzProtocolTypeBinRAW) {
-        // Read from the text, as only that is the same for all protocols
-        if(!subghz_wardriving_txrx_tx_memory_available(SUBGHZ_HISTORY_BLOCK_ITEM)) return false;
-        FlipperFormat* text = flipper_format_string_alloc();
-        subghz_protocol_decoder_base_serialize(decoder_base, text, preset);
-        key = subghz_wardriving_history_read_key(text);
-        flipper_format_free(text);
-    }
+    // Read from the text, as only that is the same for all protocols
+    if(!subghz_wardriving_txrx_tx_memory_available(SUBGHZ_HISTORY_BLOCK_ITEM)) return false;
+    FlipperFormat* text = flipper_format_string_alloc();
+    subghz_protocol_decoder_base_serialize(decoder_base, text, preset);
+    const uint64_t key = subghz_wardriving_history_read_key(text);
+    flipper_format_free(text);
     SubGhzHistoryItem* item =
-        subghz_wardriving_history_find_same(instance, protocol, hash_data, key);
+        subghz_wardriving_history_find_same(instance, protocol, hash_data, &key);
     if(!item) return false;
 
     furi_hal_rtc_get_datetime(&item->datetime);
     item->repeats++;
     // Heard again without a position: the last known one still says more than none
-    if(subghz_geo_is_known(point)) {
-        subghz_wardriving_history_found_place(item);
-        item->point = point;
-    }
+    if(subghz_geo_is_known(point)) subghz_wardriving_history_set_point(item, point);
 
     // To the end
     const SubGhzHistoryItem moved = *item;
@@ -543,7 +517,7 @@ bool subghz_wardriving_history_add_to_history(
     const uint8_t hash_data = subghz_protocol_decoder_base_get_hash_data(decoder_base);
     const uint64_t key = subghz_wardriving_history_read_key(flipper_string);
     const SubGhzHistoryItem* same =
-        subghz_wardriving_history_find_same(instance, decoder_base->protocol, hash_data, key);
+        subghz_wardriving_history_find_same(instance, decoder_base->protocol, hash_data, &key);
     const uint16_t repeats = same ? same->repeats + 1 : 0;
 
     SubGhzHistoryItem* item = SubGhzHistoryItemArray_push_raw(instance->history->data);
@@ -579,12 +553,11 @@ void subghz_wardriving_history_remove_duplicates(SubGhzHistory* instance) {
         const SubGhzHistoryItem* item =
             SubGhzHistoryItemArray_get(instance->history->data, idx - 1);
         SubGhzHistoryItem* newest = subghz_wardriving_history_find_same(
-            instance, item->protocol, item->hash_data, item->key);
-        if(newest == item) continue;
+            instance, item->protocol, item->hash_data, &item->key);
+        if(!newest || (newest == item)) continue;
         const bool placed = subghz_geo_is_known(item->point);
         if(placed && !subghz_geo_is_known(newest->point)) {
-            subghz_wardriving_history_found_place(newest);
-            newest->point = item->point;
+            subghz_wardriving_history_set_point(newest, item->point);
         }
         // Its file is as good as one of the newest, unless only that one has a position
         if((item->save_state == SubGhzSaveStateSaved) &&

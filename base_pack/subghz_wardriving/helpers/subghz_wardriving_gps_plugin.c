@@ -7,7 +7,7 @@
 #define PLUGIN_APP_ID "subghz_plugin_gps"
 #define PLUGIN_PATH   APP_ASSETS_PATH("plugins/" PLUGIN_APP_ID ".fal")
 
-// The plugin with its stream and its thread. Loading ends the app if a part of it does not fit
+// The plugin with its stream and its thread. An allocation that does not fit reboots the Flipper
 #define PLUGIN_BLOCK (4 * 1024)
 #define PLUGIN_HEAP  (10 * 1024)
 
@@ -25,15 +25,16 @@ SubGhzGPS*
         plugin_manager_free(plugin);
         return NULL;
     }
-    void (*init)(SubGhzGPS*, SubGhzGpsProtocol, uint32_t, SubGhzGpsPins) =
-        plugin_manager_get_ep(plugin, 0);
+    SubGhzGpsInit init = plugin_manager_get_ep(plugin, 0);
 
     SubGhzGPS* subghz_gps = malloc(sizeof(SubGhzGPS));
     subghz_gps->plugin = plugin;
+    subghz_gps->protocol = protocol;
     subghz_gps->baudrate = baudrate;
+    subghz_gps->pins = pins;
     subghz_gps->mutex = furi_mutex_alloc(FuriMutexTypeNormal);
     subghz_gps_facts_reset(&subghz_gps->facts, furi_get_tick());
-    init(subghz_gps, protocol, baudrate, pins);
+    init(subghz_gps);
     return subghz_gps;
 }
 

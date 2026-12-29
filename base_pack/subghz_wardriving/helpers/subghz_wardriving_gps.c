@@ -161,13 +161,7 @@ static void subghz_gps_deinit(SubGhzGPS* subghz_gps) {
     furi_stream_buffer_free(subghz_gps->rx_stream);
 }
 
-static void subghz_gps_init(
-    SubGhzGPS* subghz_gps,
-    SubGhzGpsProtocol protocol,
-    uint32_t baudrate,
-    SubGhzGpsPins pins) {
-    subghz_gps->protocol = protocol;
-    subghz_gps->pins = pins;
+static void subghz_gps_init(SubGhzGPS* subghz_gps) {
     ubox_rx_init(&subghz_gps->ubox);
 
     subghz_gps->rx_stream = furi_stream_buffer_alloc(SUBGHZ_GPS_STREAM_SIZE, 1);
@@ -177,9 +171,9 @@ static void subghz_gps_init(
     furi_thread_start(subghz_gps->thread);
 
     subghz_gps->serial_handle = furi_hal_serial_control_acquire(
-        pins == SubGhzGpsPinsLpuart ? FuriHalSerialIdLpuart : FuriHalSerialIdUsart);
+        subghz_gps->pins == SubGhzGpsPinsLpuart ? FuriHalSerialIdLpuart : FuriHalSerialIdUsart);
     furi_check(subghz_gps->serial_handle);
-    furi_hal_serial_init(subghz_gps->serial_handle, baudrate);
+    furi_hal_serial_init(subghz_gps->serial_handle, subghz_gps->baudrate);
 
     furi_hal_serial_async_rx_start(
         subghz_gps->serial_handle, subghz_gps_uart_on_irq_cb, subghz_gps, false);

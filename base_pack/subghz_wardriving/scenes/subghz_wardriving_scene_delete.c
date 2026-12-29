@@ -10,7 +10,7 @@ void subghz_scene_delete_on_enter(void* context) {
     // The protocol is all that is needed of it
     subghz_panel_set_signal(subghz, model);
     strlcpy(model->text, furi_string_get_cstr(name), sizeof(model->text));
-    subghz_format_radio(&preset, model->info);
+    subghz_panel_set_radio(model, &preset);
     subghz_panel_unlock(subghz->panel);
     furi_string_free(name);
 
@@ -21,7 +21,6 @@ bool subghz_scene_delete_on_event(void* context, SceneManagerEvent event) {
     SubGhz* subghz = context;
     if(event.type == SceneManagerEventTypeCustom) {
         if(event.event == SUBGHZ_PANEL_KEY(InputKeyRight, InputTypeShort)) {
-            furi_string_set(subghz->file_path_tmp, subghz->file_path);
             if(subghz_delete_file(subghz)) {
                 scene_manager_next_scene(subghz->scene_manager, SubGhzSceneDeleteSuccess);
             } else {

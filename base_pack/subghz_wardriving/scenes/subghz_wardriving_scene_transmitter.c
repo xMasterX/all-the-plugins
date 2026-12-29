@@ -4,8 +4,6 @@
 #include <lib/subghz/blocks/custom_btn.h>
 #include <lib/subghz/blocks/generic.h>
 
-#include "../helpers/subghz_wardriving_txrx_i.h"
-
 static bool subghz_scene_transmitter_show(SubGhz* subghz) {
     SubGhzProtocolDecoderBase* decoder = subghz_wardriving_txrx_get_decoder(subghz->txrx);
     if(!decoder || (subghz_protocol_decoder_base_deserialize(
@@ -17,8 +15,8 @@ static bool subghz_scene_transmitter_show(SubGhz* subghz) {
     const SubGhzRadioPreset preset = subghz_wardriving_txrx_get_preset(subghz->txrx);
     SubGhzPanelModel* model = subghz_panel_lock(subghz->panel);
     subghz_panel_set_signal(subghz, model);
-    subghz_format_radio(&preset, model->info);
-    model->can_send = subghz_wardriving_txrx_protocol_is_transmittable(subghz->txrx, false);
+    subghz_panel_set_radio(model, &preset);
+    model->can_send = subghz_wardriving_txrx_protocol_is_transmittable(subghz->txrx);
     model->external = subghz_wardriving_txrx_radio_device_get(subghz->txrx) !=
                       SubGhzRadioDeviceTypeInternal;
     model->sending = subghz->state_notifications == SubGhzNotificationStateTx;
@@ -41,27 +39,13 @@ void subghz_scene_transmitter_on_enter(void* context) {
     }
 }
 
-// key concept: we start endless TX until user release OK button, and after this we send last
-// protocols repeats - this guarantee that one press OK will
-// be guarantee send the required minimum protocol data packets
-// for all of this we use subghz_block_generic_global.endless_tx in protocols _yield function.
-static void subghz_scene_transmitter_start(SubGhz* subghz) {
-    subghz->state_notifications = SubGhzNotificationStateIDLE;
-    subghz_block_generic_global.endless_tx = true;
-    if(subghz_tx_start(subghz, subghz_wardriving_txrx_get_fff_data(subghz->txrx))) {
-        subghz->state_notifications = SubGhzNotificationStateTx;
-        subghz_scene_transmitter_show(subghz);
-        dolphin_deed(DolphinDeedSubGhzSend);
-    } else {
-        subghz_block_generic_global.endless_tx = false;
-    }
-}
-
 static void subghz_scene_transmitter_stop(SubGhz* subghz) {
     if(subghz->state_notifications != SubGhzNotificationStateTx) return;
     subghz->state_notifications = SubGhzNotificationStateIDLE;
-    subghz_block_generic_global.endless_tx = false;
+    subghz_signal_release(subghz);
     subghz_wardriving_txrx_stop(subghz->txrx);
+
+    FlipperFormat* signal = subghz_wardriving_txrx_get_fff_data(subghz->txrx);
     if(subghz_custom_btn_get() != SUBGHZ_CUSTOM_BTN_OK) {
         subghz_custom_btn_set(SUBGHZ_CUSTOM_BTN_OK);
         int32_t tmp_counter = furi_hal_subghz_get_rolling_counter_mult();
@@ -69,16 +53,30 @@ static void subghz_scene_transmitter_stop(SubGhz* subghz) {
         // Calling restore! And a 2nd time special for FAAC SLH!
         // TODO: Find better way to restore after custom button is used!!!
         for(size_t i = 0; i < 2; i++) {
-            subghz_wardriving_txrx_tx_start(
-                subghz->txrx, subghz_wardriving_txrx_get_fff_data(subghz->txrx));
+            subghz_wardriving_txrx_tx_start(subghz->txrx, signal);
             subghz_wardriving_txrx_stop(subghz->txrx);
         }
         furi_hal_subghz_set_rolling_counter_mult(tmp_counter);
     }
-    if(subghz->counter_lost) {
-        subghz->counter_lost = false;
+
+    // The counter has moved on. The position of the file is in its text
+    if((subghz_wardriving_txrx_get_decoder(subghz->txrx)->protocol->type ==
+        SubGhzProtocolTypeDynamic) &&
+       !subghz_save_protocol_to_file(
+           signal, SUBGHZ_GEO_NONE, furi_string_get_cstr(subghz->file_path))) {
         dialog_message_show_storage_error(subghz->dialogs, "Cannot save\nnew counter");
     }
+}
+
+static void subghz_scene_transmitter_start(SubGhz* subghz, uint8_t button) {
+    // The last one may still be going out
+    subghz_scene_transmitter_stop(subghz);
+    if((button == SUBGHZ_CUSTOM_BTN_OK) || subghz_custom_btn_get_original()) {
+        subghz_custom_btn_set(button);
+    }
+    if(!subghz_tx_start(subghz, subghz_wardriving_txrx_get_fff_data(subghz->txrx))) return;
+    subghz_scene_transmitter_show(subghz);
+    dolphin_deed(DolphinDeedSubGhzSend);
 }
 
 static bool subghz_scene_transmitter_key(SubGhz* subghz, uint32_t event) {
@@ -93,18 +91,17 @@ static bool subghz_scene_transmitter_key(SubGhz* subghz, uint32_t event) {
         {InputKeyLeft, SUBGHZ_CUSTOM_BTN_LEFT},
         {InputKeyRight, SUBGHZ_CUSTOM_BTN_RIGHT},
     };
-    if(!subghz_wardriving_txrx_protocol_is_transmittable(subghz->txrx, false)) return false;
+    if(!subghz_wardriving_txrx_protocol_is_transmittable(subghz->txrx)) return false;
 
     for(size_t i = 0; i < COUNT_OF(keys); i++) {
         const bool ok = keys[i].key == InputKeyOk;
         if(!ok && !subghz_custom_btn_is_allowed()) break;
         if(event == SUBGHZ_PANEL_KEY(keys[i].key, InputTypePress)) {
-            if(ok || subghz_custom_btn_get_original()) subghz_custom_btn_set(keys[i].button);
-            subghz_scene_transmitter_start(subghz);
+            subghz_scene_transmitter_start(subghz, keys[i].button);
             return true;
         } else if(event == SUBGHZ_PANEL_KEY(keys[i].key, InputTypeRelease)) {
             // The rest of the packet and its repeats still go out, the tick notices the end
-            subghz_block_generic_global.endless_tx = false;
+            subghz_signal_release(subghz);
             return true;
         }
     }
@@ -117,11 +114,7 @@ bool subghz_scene_transmitter_on_event(void* context, SceneManagerEvent event) {
         return subghz_scene_transmitter_key(subghz, event.event);
     } else if(event.type == SceneManagerEventTypeTick) {
         if(subghz->state_notifications == SubGhzNotificationStateTx) {
-            if(subghz_devices_is_async_complete_tx(subghz->txrx->radio_device)) {
-                subghz_scene_transmitter_stop(subghz);
-            } else {
-                notification_message(subghz->notifications, &sequence_blink_magenta_10);
-            }
+            if(!subghz_tx_is_running(subghz)) subghz_scene_transmitter_stop(subghz);
             SubGhzPanelModel* model = subghz_panel_lock(subghz->panel);
             model->sending = subghz->state_notifications == SubGhzNotificationStateTx;
             subghz_panel_unlock(subghz->panel);

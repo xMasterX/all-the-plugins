@@ -9,7 +9,7 @@ static void subghz_gps_rpc_callback(GpsStatus status, const GpsLocation* locatio
     SubGhzGpsFacts* facts = &subghz_gps->facts;
 
     furi_mutex_acquire(subghz_gps->mutex, FuriWaitForever);
-    subghz_gps->rpc_last_rx = furi_get_tick();
+    facts->message_at = furi_get_tick();
     facts->phone_linked = true;
     facts->phone_status = status;
     if(status == GpsStatusOk && location) {
@@ -32,7 +32,8 @@ static void subghz_gps_rpc_callback(GpsStatus status, const GpsLocation* locatio
 }
 
 static void subghz_gps_rpc_request(SubGhzGPS* subghz_gps) {
-    // Not under the lock: the service waits for the callback, which takes it
+    // Not under the lock: sending can wait for the link, and the screens and the callback need the
+    // lock meanwhile
     const bool linked = gps_request_stream(subghz_gps->rpc, RPC_STREAM_FREQ);
     furi_mutex_acquire(subghz_gps->mutex, FuriWaitForever);
     subghz_gps->facts.phone_linked = linked;
@@ -44,7 +45,7 @@ static void subghz_gps_rpc_request(SubGhzGPS* subghz_gps) {
 static void subghz_gps_rpc_poll(void* context) {
     SubGhzGPS* subghz_gps = context;
     furi_mutex_acquire(subghz_gps->mutex, FuriWaitForever);
-    const uint32_t last_rx = subghz_gps->rpc_last_rx;
+    const uint32_t last_rx = subghz_gps->facts.message_at;
     furi_mutex_release(subghz_gps->mutex);
     if(furi_get_tick() - last_rx >= furi_ms_to_ticks(RPC_STREAM_TIMEOUT_MS)) {
         subghz_gps_rpc_request(subghz_gps);

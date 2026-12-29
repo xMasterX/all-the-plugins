@@ -8,10 +8,6 @@ static const uint32_t rows[] = {
 
 void subghz_scene_start_on_enter(void* context) {
     SubGhz* subghz = context;
-    if(subghz->state_notifications == SubGhzNotificationStateStarting) {
-        subghz->state_notifications = SubGhzNotificationStateIDLE;
-    }
-
     // Nothing on this screen decodes: hand the RX pipeline's heap back so
     // whatever comes next (file browser, an active RPC session) can use it.
     subghz_wardriving_txrx_rx_pipeline_release(subghz->txrx);

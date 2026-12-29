@@ -49,7 +49,7 @@ static const SubGhzGpsAnswer answers[SubGhzGpsStateCount] = {
          "Connect the Flipper",
          "in the qUnleashed app"},
     [SubGhzGpsStatePhoneQuiet] =
-        {InkGlyphNone, true, "Waiting", "Waiting for the phone", "No position from it yet", NULL},
+        {InkGlyphNone, true, "Waiting", "Waiting for the phone", "Open the qUnleashed app", NULL},
     [SubGhzGpsStatePhoneDenied] =
         {InkGlyphCross,
          false,
@@ -100,8 +100,11 @@ void subghz_gps_answer_draw(
     const char* line2 = answer->line2;
     char text1[32];
     char text2[32];
+    const bool ubox = source->protocol == SubGhzGpsProtocolUbox;
+    const unsigned pin = (source->pins == SubGhzGpsPinsLpuart) ? 16 : 14;
 
-    if(report->state == SubGhzGpsStateReady) {
+    switch(report->state) {
+    case SubGhzGpsStateReady:
         snprintf(
             text2,
             sizeof(text2),
@@ -114,24 +117,26 @@ void subghz_gps_answer_draw(
             line1 = text1;
             line2 = text2;
         }
-    } else if((report->state == SubGhzGpsStateWaiting) || (report->state == SubGhzGpsStateNoData)) {
-        const unsigned pin = (source->pins == SubGhzGpsPinsLpuart) ? 16 : 14;
-        const char* format = line2 ? line2 : line1;
-        snprintf(text1, sizeof(text1), format, pin);
-        if(line2) {
-            line2 = text1;
-        } else {
-            line1 = text1;
+        break;
+    case SubGhzGpsStateWaiting:
+        snprintf(text1, sizeof(text1), line1, pin);
+        line1 = text1;
+        break;
+    case SubGhzGpsStateNoData:
+        snprintf(text2, sizeof(text2), line2, pin);
+        line2 = text2;
+        break;
+    case SubGhzGpsStateUnreadable:
+        if(ubox) line2 = "another baud or NMEA";
+        break;
+    case SubGhzGpsStateSearching:
+        if(ubox && (report->satellites < 0)) {
+            title = "No NAV-PVT yet";
+            line1 = "Turn it on in the module";
         }
-    } else if(
-        (report->state == SubGhzGpsStateUnreadable) &&
-        (source->protocol == SubGhzGpsProtocolUbox)) {
-        line2 = "another baud or NMEA";
-    } else if(
-        (report->state == SubGhzGpsStateSearching) &&
-        (source->protocol == SubGhzGpsProtocolUbox) && (report->satellites < 0)) {
-        title = "No NAV-PVT yet";
-        line1 = "Turn it on in the module";
+        break;
+    default:
+        break;
     }
 
     if(answer->waiting) {

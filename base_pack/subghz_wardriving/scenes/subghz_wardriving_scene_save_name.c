@@ -10,27 +10,36 @@ void subghz_scene_save_name_text_input_callback(void* context) {
     view_dispatcher_send_custom_event(subghz->view_dispatcher, SubGhzCustomEventSceneSaveName);
 }
 
-// file_path is the file to rename, or the folder to save the open signal to
+// Or it saves the open signal of the list
+static bool subghz_scene_save_name_renames(SubGhz* subghz) {
+    return scene_manager_has_previous_scene(subghz->scene_manager, SubGhzSceneSavedMenu);
+}
+
 void subghz_scene_save_name_on_enter(void* context) {
     SubGhz* subghz = context;
     TextInput* text_input = subghz->text_input;
-    const bool rename = subghz_path_is_file(subghz->file_path);
-    uint16_t idx;
+    const bool renames = subghz_scene_save_name_renames(subghz);
 
-    if(rename) {
+    // file_path is the folder while the name is typed
+    if(renames) {
         furi_string_set(subghz->file_path_tmp, subghz->file_path);
         FuriString* name = furi_string_alloc();
         path_extract_filename(subghz->file_path, name, true);
         strlcpy(subghz->file_name_tmp, furi_string_get_cstr(name), SUBGHZ_MAX_LEN_NAME);
         furi_string_free(name);
         path_extract_dirname(furi_string_get_cstr(subghz->file_path_tmp), subghz->file_path);
-    } else if(subghz_wardriving_history_find(subghz->history, subghz->open_id, &idx)) {
-        DateTime heard = subghz_wardriving_history_get_datetime(subghz->history, idx);
-        name_generator_make_auto_datetime(
-            subghz->file_name_tmp,
-            SUBGHZ_MAX_LEN_NAME,
-            subghz_file_name_prefix(subghz, idx),
-            &heard);
+    } else {
+        subghz_file_name_clear(subghz);
+        uint16_t idx;
+        if(subghz_wardriving_history_find(subghz->history, subghz->open_id, &idx)) {
+            DateTime heard = subghz_wardriving_history_get_datetime(subghz->history, idx);
+            name_generator_make_auto_datetime(
+                subghz->file_name_tmp,
+                SUBGHZ_MAX_LEN_NAME,
+                subghz_file_name_prefix(subghz, idx),
+                &heard);
+            subghz_file_name_clean(subghz->file_name_tmp);
+        }
     }
 
     text_input_set_header_text(text_input, "Name signal");
@@ -40,7 +49,7 @@ void subghz_scene_save_name_on_enter(void* context) {
         subghz,
         subghz->file_name_tmp,
         SUBGHZ_MAX_LEN_NAME,
-        !rename); // the first key replaces a made up name
+        !renames); // the first key replaces a made up name
 
     ValidatorIsFile* validator_is_file = validator_is_file_alloc_init(
         furi_string_get_cstr(subghz->file_path), SUBGHZ_APP_FILENAME_EXTENSION, "");
@@ -54,7 +63,6 @@ static bool subghz_scene_save_name_save(SubGhz* subghz) {
     uint16_t idx;
     if(!subghz_wardriving_history_find(subghz->history, subghz->open_id, &idx) ||
        !subghz_save_protocol_to_file(
-           subghz,
            subghz_wardriving_history_get_raw_data(subghz->history, idx),
            subghz_wardriving_history_get_point(subghz->history, idx),
            furi_string_get_cstr(subghz->file_path))) {
@@ -67,8 +75,9 @@ static bool subghz_scene_save_name_save(SubGhz* subghz) {
 
 bool subghz_scene_save_name_on_event(void* context, SceneManagerEvent event) {
     SubGhz* subghz = context;
+    const bool renames = subghz_scene_save_name_renames(subghz);
     if(event.type == SceneManagerEventTypeBack) {
-        if(subghz_path_is_file(subghz->file_path_tmp)) {
+        if(renames) {
             // The menu behind it is still about this file
             furi_string_set(subghz->file_path, subghz->file_path_tmp);
         } else {
@@ -83,9 +92,7 @@ bool subghz_scene_save_name_on_event(void* context, SceneManagerEvent event) {
     }
     furi_string_cat_printf(
         subghz->file_path, "/%s%s", subghz->file_name_tmp, SUBGHZ_APP_FILENAME_EXTENSION);
-    const bool done = subghz_path_is_file(subghz->file_path_tmp) ?
-                          subghz_rename_file(subghz) :
-                          subghz_scene_save_name_save(subghz);
+    const bool done = renames ? subghz_rename_file(subghz) : subghz_scene_save_name_save(subghz);
     if(!done) {
         // Another try starts from the folder again
         furi_string_left(subghz->file_path, furi_string_search_rchar(subghz->file_path, '/'));
@@ -95,9 +102,7 @@ bool subghz_scene_save_name_on_event(void* context, SceneManagerEvent event) {
     subghz_file_name_clear(subghz);
     scene_manager_next_scene(subghz->scene_manager, SubGhzSceneSaveSuccess);
     // Do not count editing as saving
-    if(!scene_manager_has_previous_scene(subghz->scene_manager, SubGhzSceneSavedMenu)) {
-        dolphin_deed(DolphinDeedSubGhzSave);
-    }
+    if(!renames) dolphin_deed(DolphinDeedSubGhzSave);
     return true;
 }
 

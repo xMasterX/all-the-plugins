@@ -121,13 +121,13 @@ SubGhzHistoryRoom subghz_wardriving_history_get_room(SubGhzHistory* instance);
 bool subghz_wardriving_history_is_echo(SubGhzHistory* instance, void* context);
 
 /** Instead of adding a signal that is in the list already, count it there, move it to the end and
- * set its time and position. Takes no memory
+ * set its time and position. Keeps no memory, but needs some to compare
  *
  * @param instance - SubGhzHistory instance
  * @param context  - SubGhzProtocolCommon context
  * @param preset   - SubGhzRadioPreset preset
  * @param point    - where it was heard now
- * @return false if it is not in the list
+ * @return false if it is not in the list, or there is no memory to compare it
  */
 bool subghz_wardriving_history_merge(
     SubGhzHistory* instance,
@@ -193,7 +193,7 @@ void subghz_wardriving_history_set_save_state(
     uint16_t idx,
     SubGhzSaveState state);
 
-/** How many are only in the list
+/** How many are not on the SD card yet, those queued for autosave included
  *
  * @param instance - SubGhzHistory instance
  */

@@ -5,7 +5,6 @@
 
 /** SubGhzNotification state */
 typedef enum {
-    SubGhzNotificationStateStarting,
     SubGhzNotificationStateIDLE,
     SubGhzNotificationStateTx,
     SubGhzNotificationStateRx,
@@ -24,7 +23,6 @@ typedef enum {
 typedef enum {
     SubGhzHopperStateOFF,
     SubGhzHopperStateRunning,
-    SubGhzHopperStatePause,
     SubGhzHopperStateRSSITimeOut,
 } SubGhzHopperState;
 
@@ -54,6 +52,8 @@ typedef enum {
     SubGhzLockOff,
     SubGhzLockOn,
 } SubGhzLock;
+
+#define SUBGHZ_TX_POWER_COUNT 9 // 0 is what the preset has
 
 typedef enum {
     SubGhzViewIdReceiver,

@@ -6,16 +6,15 @@
 #include <lib/subghz/subghz_setting.h>
 #include <lib/subghz/receiver.h>
 #include <lib/subghz/transmitter.h>
-#include <lib/subghz/protocols/raw.h>
 #include <lib/subghz/devices/devices.h>
 
 typedef struct SubGhzWarDrivingTxRx SubGhzWarDrivingTxRx;
 
-typedef void (*SubGhzTxRxNeedSaveCallback)(void* context);
-
 typedef enum {
     SubGhzTxRxStartTxStateOk,
     SubGhzTxRxStartTxStateErrorOnlyRx,
+    SubGhzTxRxStartTxStateErrorNoEncoder,
+    SubGhzTxRxStartTxStateErrorNoAnswer, // from the radio module
     SubGhzTxRxStartTxStateErrorParserOthers,
     SubGhzTxRxStartTxStateErrorNoMemory,
 } SubGhzTxRxStartTxState;
@@ -186,20 +185,6 @@ void subghz_wardriving_txrx_hopper_set_state(
     SubGhzHopperState state);
 
 /**
- * Unpause hopper
- * 
- * @param instance Pointer to a SubGhzTxRx
- */
-void subghz_wardriving_txrx_hopper_unpause(SubGhzWarDrivingTxRx* instance);
-
-/**
- * Set pause hopper
- * 
- * @param instance Pointer to a SubGhzTxRx
- */
-void subghz_wardriving_txrx_hopper_pause(SubGhzWarDrivingTxRx* instance);
-
-/**
  * Speaker on
  * 
  * @param instance Pointer to a SubGhzTxRx 
@@ -265,18 +250,6 @@ bool subghz_wardriving_txrx_load_decoder_by_name_protocol(
 SubGhzProtocolDecoderBase* subghz_wardriving_txrx_get_decoder(SubGhzWarDrivingTxRx* instance);
 
 /**
- * Set callback for save data
- * 
- * @param instance Pointer to a SubGhzTxRx
- * @param callback Callback for save data
- * @param context Context for callback
- */
-void subghz_wardriving_txrx_set_need_save_callback(
-    SubGhzWarDrivingTxRx* instance,
-    SubGhzTxRxNeedSaveCallback callback,
-    void* context);
-
-/**
  * Get pointer to a load data key
  * 
  * @param instance Pointer to a SubGhzTxRx
@@ -306,9 +279,7 @@ bool subghz_wardriving_txrx_protocol_is_serializable(SubGhzWarDrivingTxRx* insta
  * @param instance Pointer to a SubGhzTxRx 
  * @return bool True if it is possible to send this protocol
  */
-bool subghz_wardriving_txrx_protocol_is_transmittable(
-    SubGhzWarDrivingTxRx* instance,
-    bool check_type);
+bool subghz_wardriving_txrx_protocol_is_transmittable(SubGhzWarDrivingTxRx* instance);
 
 /**
  * Set filter, what types of decoder to use 
@@ -332,18 +303,6 @@ void subghz_wardriving_txrx_set_rx_callback(
     SubGhzReceiverCallback callback,
     void* context);
 
-/**
- * Set callback for Raw decoder, end of data transfer  
- * 
- * @param instance Pointer to a SubGhzTxRx
- * @param callback Callback for Raw decoder, end of data transfer 
- * @param context Context for callback
- */
-void subghz_wardriving_txrx_set_raw_file_encoder_worker_callback_end(
-    SubGhzWarDrivingTxRx* instance,
-    SubGhzProtocolEncoderRAWCallbackEnd callback,
-    void* context);
-
 /* Checking if an external radio device is connected
 * 
 * @param instance Pointer to a SubGhzTxRx
@@ -353,6 +312,9 @@ void subghz_wardriving_txrx_set_raw_file_encoder_worker_callback_end(
 bool subghz_wardriving_txrx_radio_device_is_external_connected(
     SubGhzWarDrivingTxRx* instance,
     const char* name);
+
+/** The external module receives, or should, but does not answer any more */
+bool subghz_wardriving_txrx_radio_device_is_lost(SubGhzWarDrivingTxRx* instance);
 
 /* Set the selected radio device to use
 *
@@ -378,13 +340,6 @@ SubGhzRadioDeviceType subghz_wardriving_txrx_radio_device_get(SubGhzWarDrivingTx
 */
 float subghz_wardriving_txrx_radio_device_get_rssi(SubGhzWarDrivingTxRx* instance);
 
-/* Get name the selected radio device to use
-*
-* @param instance Pointer to a SubGhzTxRx
-* @return const char* Name of installed radio device
-*/
-const char* subghz_wardriving_txrx_radio_device_get_name(SubGhzWarDrivingTxRx* instance);
-
 /* Get intelligence whether frequency the selected radio device to use
 *
 * @param instance Pointer to a SubGhzTxRx
@@ -393,9 +348,6 @@ const char* subghz_wardriving_txrx_radio_device_get_name(SubGhzWarDrivingTxRx* i
 bool subghz_wardriving_txrx_radio_device_is_frequency_valid(
     SubGhzWarDrivingTxRx* instance,
     uint32_t frequency);
-
-void subghz_wardriving_txrx_set_debug_pin_state(SubGhzWarDrivingTxRx* instance, bool state);
-bool subghz_wardriving_txrx_get_debug_pin_state(SubGhzWarDrivingTxRx* instance);
 
 void subghz_wardriving_txrx_reset_dynamic_and_custom_btns(SubGhzWarDrivingTxRx* instance);
 

@@ -1,9 +1,8 @@
 #include "../subghz_wardriving_i.h"
+#include "../helpers/subghz_wardriving_custom_event.h"
 #include <dolphin/dolphin.h>
 
 // Asked when Read is left, and from Config when the repeater is turned on, which keeps no signals
-
-#define EVENT_SAVE_NEXT (SUBGHZ_PANEL_HELD + 1)
 
 static bool subghz_scene_need_saving_leaves(SubGhz* subghz) {
     return !scene_manager_has_previous_scene(subghz->scene_manager, SubGhzSceneReceiverConfig);
@@ -12,6 +11,7 @@ static bool subghz_scene_need_saving_leaves(SubGhz* subghz) {
 static void subghz_scene_need_saving_go_on(SubGhz* subghz) {
     furi_mutex_acquire(subghz->history_mutex, FuriWaitForever);
     subghz_wardriving_history_reset(subghz->history);
+    subghz->history_full = false; // for the LED, until Read looks again
     furi_mutex_release(subghz->history_mutex);
 
     if(subghz_scene_need_saving_leaves(subghz)) {
@@ -23,10 +23,9 @@ static void subghz_scene_need_saving_go_on(SubGhz* subghz) {
 }
 
 // Called with history_mutex held
-static void subghz_scene_need_saving_count(SubGhz* subghz, SubGhzPanelModel* model, bool saving) {
+static void subghz_scene_need_saving_count(SubGhz* subghz, SubGhzPanelModel* model) {
     model->count = subghz_wardriving_history_get_count(subghz->history);
     model->unsaved = subghz_wardriving_history_get_unsaved(subghz->history);
-    model->saving = saving;
 }
 
 void subghz_scene_need_saving_on_enter(void* context) {
@@ -35,7 +34,7 @@ void subghz_scene_need_saving_on_enter(void* context) {
     SubGhzPanelModel* model = subghz_panel_open(subghz->panel, subghz_screen_lose);
     model->asks_to_hold = true;
     model->leaves = subghz_scene_need_saving_leaves(subghz);
-    subghz_scene_need_saving_count(subghz, model, false);
+    subghz_scene_need_saving_count(subghz, model);
     subghz_panel_unlock(subghz->panel);
     furi_mutex_release(subghz->history_mutex);
 
@@ -55,13 +54,17 @@ static void subghz_scene_need_saving_save_next(SubGhz* subghz) {
         if(found) saved = subghz_save_history_item(subghz, i, SUBGHZ_WARDR_APP_FOLDER);
     }
     const bool saving = found && saved;
-    subghz_scene_need_saving_count(subghz, subghz_panel_lock(subghz->panel), saving);
+    SubGhzPanelModel* model = subghz_panel_lock(subghz->panel);
+    subghz_scene_need_saving_count(subghz, model);
+    model->saving = saving;
+    model->asks_to_hold = !saving;
     subghz_panel_unlock(subghz->panel);
     furi_mutex_release(subghz->history_mutex);
 
     scene_manager_set_scene_state(subghz->scene_manager, SubGhzSceneNeedSaving, saving);
     if(saving) {
-        view_dispatcher_send_custom_event(subghz->view_dispatcher, EVENT_SAVE_NEXT);
+        view_dispatcher_send_custom_event(
+            subghz->view_dispatcher, SubGhzCustomEventSceneNeedSavingNext);
     } else if(!saved) {
         dialog_message_show_storage_error(subghz->dialogs, "Cannot save\nall signals");
     } else {
@@ -76,7 +79,7 @@ bool subghz_scene_need_saving_on_event(void* context, SceneManagerEvent event) {
         scene_manager_previous_scene(subghz->scene_manager);
         return true;
     } else if(event.type == SceneManagerEventTypeCustom) {
-        if(event.event == EVENT_SAVE_NEXT) {
+        if(event.event == SubGhzCustomEventSceneNeedSavingNext) {
             subghz_scene_need_saving_save_next(subghz);
             return true;
         }
@@ -85,7 +88,7 @@ bool subghz_scene_need_saving_on_event(void* context, SceneManagerEvent event) {
             return true;
         }
         if(event.event == SUBGHZ_PANEL_HELD) {
-            subghz_scene_need_saving_go_on(subghz);
+            if(subghz_panel_take_held(subghz->panel)) subghz_scene_need_saving_go_on(subghz);
             return true;
         } else if(event.event == SUBGHZ_PANEL_KEY(InputKeyLeft, InputTypeShort)) {
             scene_manager_previous_scene(subghz->scene_manager);
@@ -96,10 +99,8 @@ bool subghz_scene_need_saving_on_event(void* context, SceneManagerEvent event) {
         }
     } else if(event.type == SceneManagerEventTypeTick) {
         // Behind "Clear list?" new ones still come in
-        const bool saving =
-            scene_manager_get_scene_state(subghz->scene_manager, SubGhzSceneNeedSaving);
         furi_mutex_acquire(subghz->history_mutex, FuriWaitForever);
-        subghz_scene_need_saving_count(subghz, subghz_panel_lock(subghz->panel), saving);
+        subghz_scene_need_saving_count(subghz, subghz_panel_lock(subghz->panel));
         subghz_panel_unlock(subghz->panel);
         furi_mutex_release(subghz->history_mutex);
     }

@@ -57,30 +57,33 @@ static void subghz_scene_gps_settings_set_pins(VariableItem* item) {
 
 void subghz_scene_gps_settings_on_enter(void* context) {
     SubGhz* subghz = context;
-    VariableItemList* list = subghz->variable_item_list;
+    subghz_row_add(
+        subghz,
+        "Source",
+        COUNT_OF(source_text),
+        subghz_scene_gps_settings_set_source,
+        subghz->last_settings->gps_protocol,
+        source_text);
 
-    uint8_t index = subghz->last_settings->gps_protocol;
-    VariableItem* item = variable_item_list_add(
-        list, "Source", COUNT_OF(source_text), subghz_scene_gps_settings_set_source, subghz);
-    variable_item_set_current_value_index(item, index);
-    variable_item_set_current_value_text(item, source_text[index]);
-
-    index = value_index_uint32(
+    const uint8_t baudrate = value_index_uint32(
         subghz->last_settings->gps_baudrate, subghz_gps_baudrates, SUBGHZ_GPS_BAUDRATE_COUNT);
-    item = variable_item_list_add(
-        list,
-        "Baud Rate",
-        SUBGHZ_GPS_BAUDRATE_COUNT,
-        subghz_scene_gps_settings_set_baudrate,
-        subghz);
-    variable_item_set_current_value_index(item, index);
-    subghz_scene_gps_settings_show_baudrate(item, index);
+    subghz_scene_gps_settings_show_baudrate(
+        subghz_row_add(
+            subghz,
+            "Baud Rate",
+            SUBGHZ_GPS_BAUDRATE_COUNT,
+            subghz_scene_gps_settings_set_baudrate,
+            baudrate,
+            NULL),
+        baudrate);
 
-    index = subghz->last_settings->gps_pins;
-    item = variable_item_list_add(
-        list, "Pins", SubGhzGpsPinsCount, subghz_scene_gps_settings_set_pins, subghz);
-    variable_item_set_current_value_index(item, index);
-    variable_item_set_current_value_text(item, pins_text[index]);
+    subghz_row_add(
+        subghz,
+        "Pins",
+        SubGhzGpsPinsCount,
+        subghz_scene_gps_settings_set_pins,
+        subghz->last_settings->gps_pins,
+        pins_text);
 
     subghz_scene_gps_settings_lock_rows(subghz);
     view_dispatcher_switch_to_view(subghz->view_dispatcher, SubGhzViewIdVariableItemList);

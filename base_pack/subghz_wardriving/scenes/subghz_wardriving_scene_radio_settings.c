@@ -14,12 +14,6 @@ const uint32_t radio_device_value[RADIO_DEVICE_COUNT] = {
     SubGhzRadioDeviceTypeExternalCC1101,
 };
 
-#define ON_OFF_COUNT 2
-const char* const on_off_text[ON_OFF_COUNT] = {
-    "OFF",
-    "ON",
-};
-
 #define DEBUG_COUNTER_COUNT 17
 const char* const debug_counter_text[DEBUG_COUNTER_COUNT] = {
     "+1",
@@ -61,8 +55,7 @@ const int32_t debug_counter_val[DEBUG_COUNTER_COUNT] = {
 };
 
 //TX Power
-#define TX_POWER_COUNT 9
-const char* const tx_power_text[TX_POWER_COUNT] = {
+const char* const tx_power_text[SUBGHZ_TX_POWER_COUNT] = {
     "Preset",
     "10dBm +",
     "7dBm",
@@ -95,11 +88,7 @@ static void subghz_scene_radio_settings_set_tx_power(VariableItem* item) {
     //Update the Menu Item on screen
     variable_item_set_current_value_text(item, tx_power_text[index]);
 
-    //Set TX power and remember setting
-    subghz->last_settings->tx_power = subghz->tx_power = index;
-
-    //Save the settings now, this is the convention here!
-    subghz_settings_save(subghz);
+    subghz->last_settings->tx_power = index;
 }
 
 static void subghz_scene_receiver_config_set_debug_counter(VariableItem* item) {
@@ -109,77 +98,48 @@ static void subghz_scene_receiver_config_set_debug_counter(VariableItem* item) {
     furi_hal_subghz_set_rolling_counter_mult(debug_counter_val[index]);
 }
 
-static void subghz_scene_receiver_config_set_protocol_file_names(VariableItem* item) {
-    SubGhz* subghz = variable_item_get_context(item);
-    uint8_t index = variable_item_get_current_value_index(item);
-
-    variable_item_set_current_value_text(item, on_off_text[index]);
-
-    subghz->last_settings->protocol_file_names = (index == 1);
-    subghz_settings_save(subghz);
-}
-
 void subghz_scene_radio_settings_on_enter(void* context) {
     SubGhz* subghz = context;
 
-    VariableItemList* variable_item_list = subghz->variable_item_list;
-    int32_t value_index;
-    VariableItem* item;
-
-    uint8_t value_count_device = RADIO_DEVICE_COUNT;
-    if(subghz_wardriving_txrx_radio_device_get(subghz->txrx) == SubGhzRadioDeviceTypeInternal &&
-       !subghz_wardriving_txrx_radio_device_is_external_connected(
-           subghz->txrx, SUBGHZ_DEVICE_CC1101_EXT_NAME))
-        value_count_device = 1; // Only 1 item if external disconnected
-    item = variable_item_list_add(
-        subghz->variable_item_list,
+    const uint8_t devices =
+        // Only 1 item if external disconnected
+        ((subghz_wardriving_txrx_radio_device_get(subghz->txrx) !=
+          SubGhzRadioDeviceTypeInternal) ||
+         subghz_wardriving_txrx_radio_device_is_external_connected(
+             subghz->txrx, SUBGHZ_DEVICE_CC1101_EXT_NAME)) ?
+            RADIO_DEVICE_COUNT :
+            1;
+    subghz_row_add(
+        subghz,
         "Module",
-        value_count_device,
+        devices,
         subghz_scene_radio_settings_set_device,
-        subghz);
-    value_index = value_index_uint32(
-        subghz_wardriving_txrx_radio_device_get(subghz->txrx),
-        radio_device_value,
-        value_count_device);
-    variable_item_set_current_value_index(item, value_index);
-    variable_item_set_current_value_text(item, radio_device_text[value_index]);
+        value_index_uint32(
+            subghz_wardriving_txrx_radio_device_get(subghz->txrx), radio_device_value, devices),
+        radio_device_text);
 
-    //Add TX Power
-    item = variable_item_list_add(
-        subghz->variable_item_list,
+    subghz_row_add(
+        subghz,
         "TX Power",
-        TX_POWER_COUNT,
+        SUBGHZ_TX_POWER_COUNT,
         subghz_scene_radio_settings_set_tx_power,
-        subghz);
+        subghz->last_settings->tx_power,
+        tx_power_text);
 
-    value_index = subghz->tx_power;
-    variable_item_set_current_value_index(item, value_index);
-    variable_item_set_current_value_text(item, tx_power_text[value_index]);
+    subghz_row_add_switch(subghz, "Protocol Names", &subghz->last_settings->protocol_file_names);
 
-    item = variable_item_list_add(
-        variable_item_list,
-        "Protocol Names",
-        ON_OFF_COUNT,
-        subghz_scene_receiver_config_set_protocol_file_names,
-        subghz);
-    value_index = subghz->last_settings->protocol_file_names;
-    variable_item_set_current_value_index(item, value_index);
-    variable_item_set_current_value_text(item, on_off_text[value_index]);
-
-    item = variable_item_list_add(
-        variable_item_list,
+    const uint8_t counters = furi_hal_rtc_is_flag_set(FuriHalRtcFlagDebug) ? DEBUG_COUNTER_COUNT :
+                                                                             3;
+    const uint8_t counter =
+        value_index_int32(furi_hal_subghz_get_rolling_counter_mult(), debug_counter_val, counters);
+    furi_hal_subghz_set_rolling_counter_mult(debug_counter_val[counter]);
+    subghz_row_add(
+        subghz,
         "Counter Incr.",
-        furi_hal_rtc_is_flag_set(FuriHalRtcFlagDebug) ? DEBUG_COUNTER_COUNT : 3,
+        counters,
         subghz_scene_receiver_config_set_debug_counter,
-        subghz);
-    value_index = value_index_int32(
-        furi_hal_subghz_get_rolling_counter_mult(),
-        debug_counter_val,
-        furi_hal_rtc_is_flag_set(FuriHalRtcFlagDebug) ? DEBUG_COUNTER_COUNT : 3);
-    furi_hal_subghz_set_rolling_counter_mult(debug_counter_val[value_index]);
-
-    variable_item_set_current_value_index(item, value_index);
-    variable_item_set_current_value_text(item, debug_counter_text[value_index]);
+        counter,
+        debug_counter_text);
 
     view_dispatcher_switch_to_view(subghz->view_dispatcher, SubGhzViewIdVariableItemList);
 }
@@ -196,4 +156,5 @@ void subghz_scene_radio_settings_on_exit(void* context) {
     SubGhz* subghz = context;
     variable_item_list_set_selected_item(subghz->variable_item_list, 0);
     variable_item_list_reset(subghz->variable_item_list);
+    subghz_settings_save(subghz);
 }

@@ -23,7 +23,10 @@ static void subghz_panel_hold(SubGhzPanel* panel, bool down) {
     with_view_model(
         panel->view,
         SubGhzPanelModel * model,
-        { ink_hold_set(&model->hold, down, furi_get_tick()); },
+        {
+            ink_hold_set(&model->hold, down, furi_get_tick());
+            model->held = false;
+        },
         true);
     if(down) {
         furi_timer_start(panel->timer, HOLD_FRAME_MS);
@@ -40,7 +43,10 @@ static void subghz_panel_timer(void* context) {
         SubGhzPanelModel * model,
         {
             full = ink_hold_progress(&model->hold, furi_get_tick()) >= 1.0f;
-            if(full) ink_hold_set(&model->hold, false, 0);
+            if(full) {
+                ink_hold_set(&model->hold, false, 0);
+                model->held = true;
+            }
         },
         true);
     if(full) panel->callback(panel->context, SUBGHZ_PANEL_HELD);
@@ -76,7 +82,8 @@ static bool subghz_panel_input(InputEvent* event, void* context) {
     if(moved) return true;
 
     // Any other key lets go as well
-    if(holds && ((event->type == InputTypePress) || (event->type == InputTypeRelease))) {
+    if(holds && ((event->type == InputTypePress) || (event->type == InputTypeShort) ||
+                 (event->type == InputTypeRelease))) {
         subghz_panel_hold(panel, (event->key == InputKeyRight) && (event->type == InputTypePress));
     }
     panel->callback(panel->context, SUBGHZ_PANEL_KEY(event->key, event->type));
@@ -139,4 +146,18 @@ uint16_t subghz_panel_get_selected(SubGhzPanel* panel) {
     with_view_model(
         panel->view, SubGhzPanelModel * model, { selected = model->list.selected; }, false);
     return selected;
+}
+
+bool subghz_panel_take_held(SubGhzPanel* panel) {
+    furi_assert(panel);
+    bool held;
+    with_view_model(
+        panel->view,
+        SubGhzPanelModel * model,
+        {
+            held = model->held;
+            model->held = false;
+        },
+        false);
+    return held;
 }

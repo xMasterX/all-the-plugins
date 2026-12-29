@@ -169,18 +169,13 @@ uint8_t subghz_scene_receiver_config_hopper_value_index(void* context) {
 }
 
 static void subghz_scene_receiver_config_show_frequency(VariableItem* item, uint32_t frequency) {
-    char text_buf[10] = {0};
-    snprintf(
-        text_buf,
-        sizeof(text_buf),
-        "%lu.%02lu",
-        frequency / 1000000,
-        (frequency % 1000000) / 10000);
+    char text_buf[10];
+    subghz_format_frequency(frequency, text_buf, sizeof(text_buf));
     variable_item_set_current_value_text(item, text_buf);
 }
 
-// Receiving goes on behind this screen. What is set for it starts it again, or the next signal
-// would be stored with settings that the radio does not have yet
+// RX goes on behind this screen: restart it, or the next signal is stored with settings that the
+// radio does not use yet
 
 static void subghz_scene_receiver_config_set_frequency(VariableItem* item) {
     SubGhz* subghz = variable_item_get_context(item);
@@ -247,21 +242,26 @@ static void subghz_scene_receiver_config_set_bin_raw(VariableItem* item) {
     uint8_t index = variable_item_get_current_value_index(item);
 
     variable_item_set_current_value_text(item, combobox_text[index]);
-    subghz->filter = bin_raw_value[index];
-    subghz_wardriving_txrx_receiver_set_filter(subghz->txrx, subghz->filter);
+    subghz->last_settings->filter = bin_raw_value[index];
+    subghz_filter_apply(subghz);
+}
 
-    // We can set here, but during subghz_wardriving_last_settings_save filter was changed to ignore BinRAW
-    subghz->last_settings->filter = subghz->filter;
-
-    //If the user changed BinRAW menu, dont reset it with the repeater.
-    subghz->repeater_bin_raw_was_off = false;
+// The repeater needs it on
+static void subghz_scene_receiver_config_show_bin_raw(SubGhz* subghz, VariableItem* item) {
+    const bool on = subghz_bin_raw_is_on(subghz);
+    variable_item_set_current_value_index(item, on);
+    variable_item_set_current_value_text(item, combobox_text[on]);
+    variable_item_set_locked(
+        item,
+        subghz->last_settings->repeater_state != SubGhzRepeaterStateOff,
+        "Turn off\nRepeater\nto do that!");
 }
 
 static void subghz_scene_receiver_config_set_repeater(VariableItem* item) {
     SubGhz* subghz = variable_item_get_context(item);
     uint8_t index = variable_item_get_current_value_index(item);
 
-    if(subghz->repeater == SubGhzRepeaterStateOff) {
+    if(subghz->last_settings->repeater_state == SubGhzRepeaterStateOff) {
         // The repeater keeps no signals. Only ask if that loses any
         furi_mutex_acquire(subghz->history_mutex, FuriWaitForever);
         const bool unsaved = subghz_wardriving_history_get_unsaved(subghz->history) > 0;
@@ -276,40 +276,11 @@ static void subghz_scene_receiver_config_set_repeater(VariableItem* item) {
         }
     }
 
-    //Set menu Text.
     variable_item_set_current_value_text(item, repeater_text[index]);
-
-    //Save state and in last settings.
-    subghz->repeater = repeater_value[index];
     subghz->last_settings->repeater_state = repeater_value[index];
-
-    //Get the BinRAW menu for state change.
-    VariableItem* bin_raw_menu =
-        variable_item_list_get(subghz->variable_item_list, SubGhzSettingIndexBinRAW);
-
-    //Change BinRAW to ON or OFF as required, and remember whether I changed it! (Put back for the user.)
-    if(repeater_value[index] != SubGhzRepeaterStateOff) {
-        if((subghz->filter & SubGhzProtocolFlag_BinRAW) == 0) {
-            //Repeater is on, Binraw is Off.
-            variable_item_set_current_value_index(
-                bin_raw_menu, 1 /*Index of ON in BIN_Raw menu!*/);
-            subghz_scene_receiver_config_set_bin_raw(bin_raw_menu);
-            subghz->repeater_bin_raw_was_off = true;
-        }
-
-        //Lock the BinRAW menu, Flipper doesnt understand everything so BinRAW makes every key send.
-        variable_item_set_locked(bin_raw_menu, true, "Turn off\nRepeater\nto do that!");
-    } else {
-        //Put BinRAW back how it was, if we changed it.
-        if(subghz->repeater_bin_raw_was_off) {
-            variable_item_set_current_value_index(
-                bin_raw_menu, 0 /*Index of OFF in BIN_Raw menu!*/);
-            subghz_scene_receiver_config_set_bin_raw(bin_raw_menu);
-        }
-
-        //Lock the BinRAW menu, Flipper doesnt understand everything so BinRAW makes very key send.
-        variable_item_set_locked(bin_raw_menu, false, NULL);
-    }
+    subghz_filter_apply(subghz);
+    subghz_scene_receiver_config_show_bin_raw(
+        subghz, variable_item_list_get(subghz->variable_item_list, SubGhzSettingIndexBinRAW));
 }
 
 static void subghz_scene_receiver_config_set_raw_threshold_rssi(VariableItem* item) {
@@ -317,8 +288,6 @@ static void subghz_scene_receiver_config_set_raw_threshold_rssi(VariableItem* it
     uint8_t index = variable_item_get_current_value_index(item);
 
     variable_item_set_current_value_text(item, raw_threshold_rssi_text[index]);
-    subghz_threshold_rssi_set(subghz->threshold_rssi, raw_threshold_rssi_value[index]);
-
     subghz->last_settings->rssi = raw_threshold_rssi_value[index];
 }
 
@@ -334,7 +303,7 @@ static void subghz_scene_receiver_config_set_duplicates(VariableItem* item) {
 
     variable_item_set_current_value_text(item, combobox_text[index]);
 
-    subghz->last_settings->remove_duplicates = subghz->remove_duplicates = index;
+    subghz->last_settings->remove_duplicates = index;
     if(index) subghz_scene_receiver_config_remove_duplicates(subghz);
 }
 
@@ -345,24 +314,7 @@ static void subghz_scene_receiver_config_set_delete_old_signals(VariableItem* it
     variable_item_set_current_value_text(item, combobox_text[index]);
 
     subghz->last_settings->delete_old_signals = index == 1;
-}
-
-static void subghz_scene_receiver_config_set_autosave(VariableItem* item) {
-    SubGhz* subghz = variable_item_get_context(item);
-    uint8_t index = variable_item_get_current_value_index(item);
-
-    variable_item_set_current_value_text(item, combobox_text[index]);
-
-    subghz->last_settings->autosave = index == 1;
-}
-
-static void subghz_scene_receiver_config_set_ignore_list(VariableItem* item) {
-    SubGhz* subghz = variable_item_get_context(item);
-    uint8_t index = variable_item_get_current_value_index(item);
-
-    variable_item_set_current_value_text(item, combobox_text[index]);
-
-    subghz->last_settings->ignore_list_on = index == 1;
+    if(index) subghz->history_full = false; // for the LED, until Read looks again
 }
 
 static void subghz_scene_receiver_config_var_list_enter_callback(void* context, uint32_t index) {
@@ -384,18 +336,14 @@ static void subghz_scene_receiver_config_var_list_enter_callback(void* context, 
         subghz->last_settings->preset_index = SUBGHZ_LAST_SETTING_DEFAULT_PRESET;
 
         subghz->last_settings->rssi = raw_threshold_rssi_value[default_index];
-        subghz_threshold_rssi_set(subghz->threshold_rssi, subghz->last_settings->rssi);
-        subghz->filter = bin_raw_value[0];
-        subghz->remove_duplicates = false;
-        subghz_wardriving_txrx_receiver_set_filter(subghz->txrx, subghz->filter);
-        subghz->last_settings->remove_duplicates = subghz->remove_duplicates;
+        subghz->last_settings->remove_duplicates = false;
         subghz->last_settings->ignore_list_on = false;
-        subghz->last_settings->filter = subghz->filter;
+        subghz->last_settings->filter = bin_raw_value[0];
         subghz->last_settings->repeater_state = SubGhzRepeaterStateOff;
-        subghz->repeater = SubGhzRepeaterStateOff;
+        subghz_filter_apply(subghz);
         subghz->last_settings->delete_old_signals = false;
         subghz->last_settings->autosave = false;
-        subghz->last_settings->tx_power = subghz->tx_power = 0;
+        subghz->last_settings->tx_power = 0;
 
         subghz_wardriving_txrx_speaker_set_state(subghz->txrx, speaker_value[default_index]);
         subghz->last_settings->enable_sound = false;
@@ -430,97 +378,65 @@ void subghz_scene_receiver_config_on_enter(void* context) {
     subghz_scene_receiver_config_show_frequency(
         item, subghz_setting_get_frequency(setting, value_index));
 
-    item = variable_item_list_add(
-        subghz->variable_item_list,
+    value_index =
+        subghz_scene_receiver_config_next_preset(furi_string_get_cstr(preset.name), subghz);
+    item = subghz_row_add(
+        subghz,
         "Modulation",
         subghz_setting_get_preset_count(setting),
         subghz_scene_receiver_config_set_preset,
-        subghz);
-    value_index =
-        subghz_scene_receiver_config_next_preset(furi_string_get_cstr(preset.name), subghz);
-    variable_item_set_current_value_index(item, value_index);
+        value_index,
+        NULL);
     variable_item_set_current_value_text(
         item, subghz_setting_get_preset_name(setting, value_index));
 
     // Hopping
     value_index = subghz_scene_receiver_config_hopper_value_index(subghz);
-    item = variable_item_list_add(
-        subghz->variable_item_list,
+    subghz_row_add(
+        subghz,
         value_index ? "Hopping RSSI" : "Hopping",
         HOPPING_MODE_COUNT,
         subghz_scene_receiver_config_set_hopping,
-        subghz);
+        value_index,
+        hopping_mode_text);
 
-    variable_item_set_current_value_index(item, value_index);
-    variable_item_set_current_value_text(item, hopping_mode_text[value_index]);
+    subghz_scene_receiver_config_show_bin_raw(
+        subghz,
+        subghz_row_add(
+            subghz,
+            "Bin RAW",
+            COMBO_BOX_COUNT,
+            subghz_scene_receiver_config_set_bin_raw,
+            0,
+            combobox_text));
 
-    item = variable_item_list_add(
-        subghz->variable_item_list,
-        "Bin RAW",
-        COMBO_BOX_COUNT,
-        subghz_scene_receiver_config_set_bin_raw,
-        subghz);
-
-    value_index = value_index_uint32(subghz->filter, bin_raw_value, COMBO_BOX_COUNT);
-    variable_item_set_current_value_index(item, value_index);
-    variable_item_set_current_value_text(item, combobox_text[value_index]);
-    variable_item_set_locked(
-        item, subghz->repeater != SubGhzRepeaterStateOff, "Turn off\nRepeater\nto do that!");
-
-    item = variable_item_list_add(
-        subghz->variable_item_list,
+    subghz_row_add(
+        subghz,
         "Repeater",
         REPEATER_COUNT,
         subghz_scene_receiver_config_set_repeater,
-        subghz);
+        value_index_uint32(subghz->last_settings->repeater_state, repeater_value, REPEATER_COUNT),
+        repeater_text);
 
-    value_index = value_index_uint32(subghz->repeater, repeater_value, REPEATER_COUNT);
-    variable_item_set_current_value_index(item, value_index);
-    variable_item_set_current_value_text(item, repeater_text[value_index]);
-
-    item = variable_item_list_add(
-        subghz->variable_item_list,
+    subghz_row_add(
+        subghz,
         "Remove Duplicates",
         COMBO_BOX_COUNT,
         subghz_scene_receiver_config_set_duplicates,
-        subghz);
+        subghz->last_settings->remove_duplicates,
+        combobox_text);
 
-    value_index = subghz->remove_duplicates;
-    variable_item_set_current_value_index(item, value_index);
-    variable_item_set_current_value_text(item, combobox_text[value_index]);
-
-    item = variable_item_list_add(
-        subghz->variable_item_list,
+    subghz_row_add(
+        subghz,
         "Delete Old Signals on Full Memory",
         COMBO_BOX_COUNT,
         subghz_scene_receiver_config_set_delete_old_signals,
-        subghz);
+        subghz->last_settings->delete_old_signals,
+        combobox_text);
 
-    value_index = subghz->last_settings->delete_old_signals;
-    variable_item_set_current_value_index(item, value_index);
-    variable_item_set_current_value_text(item, combobox_text[value_index]);
+    subghz_row_add_switch(subghz, "Autosave", &subghz->last_settings->autosave);
 
-    item = variable_item_list_add(
-        subghz->variable_item_list,
-        "Autosave",
-        COMBO_BOX_COUNT,
-        subghz_scene_receiver_config_set_autosave,
-        subghz);
-
-    value_index = subghz->last_settings->autosave;
-    variable_item_set_current_value_index(item, value_index);
-    variable_item_set_current_value_text(item, combobox_text[value_index]);
-
-    item = variable_item_list_add(
-        subghz->variable_item_list,
-        "Ignore List",
-        COMBO_BOX_COUNT,
-        subghz_scene_receiver_config_set_ignore_list,
-        subghz);
-
-    value_index = subghz->last_settings->ignore_list_on;
-    variable_item_set_current_value_index(item, value_index);
-    variable_item_set_current_value_text(item, combobox_text[value_index]);
+    item = subghz_row_add_switch(subghz, "Ignore List", &subghz->last_settings->ignore_list_on);
     variable_item_set_locked(
         item,
         subghz_ignore_list_is_empty(subghz->ignore_list),
@@ -529,38 +445,31 @@ void subghz_scene_receiver_config_on_enter(void* context) {
     variable_item_list_add(subghz->variable_item_list, "GPS", 1, NULL, NULL);
 
     // Enable speaker, will send all incoming noises and signals to speaker so you can listen how your remote sounds like :)
-    item = variable_item_list_add(
-        subghz->variable_item_list,
+    subghz_row_add(
+        subghz,
         "Sound",
         COMBO_BOX_COUNT,
         subghz_scene_receiver_config_set_speaker,
-        subghz);
-    value_index = value_index_uint32(
-        subghz_wardriving_txrx_speaker_get_state(subghz->txrx), speaker_value, COMBO_BOX_COUNT);
-    variable_item_set_current_value_index(item, value_index);
-    variable_item_set_current_value_text(item, combobox_text[value_index]);
+        value_index_uint32(
+            subghz_wardriving_txrx_speaker_get_state(subghz->txrx), speaker_value, COMBO_BOX_COUNT),
+        combobox_text);
 
     // Reset to default
     variable_item_list_add(subghz->variable_item_list, "Reset to Default", 1, NULL, NULL);
 
-    variable_item_list_set_enter_callback(
-        subghz->variable_item_list, subghz_scene_receiver_config_var_list_enter_callback, subghz);
     // Lock keyboard
     variable_item_list_add(subghz->variable_item_list, "Lock Keyboard", 1, NULL, NULL);
     variable_item_list_set_enter_callback(
         subghz->variable_item_list, subghz_scene_receiver_config_var_list_enter_callback, subghz);
-    item = variable_item_list_add(
-        subghz->variable_item_list,
+
+    subghz_row_add(
+        subghz,
         "RSSI Threshold:",
         RAW_THRESHOLD_RSSI_COUNT,
         subghz_scene_receiver_config_set_raw_threshold_rssi,
-        subghz);
-    value_index = value_index_float(
-        subghz_threshold_rssi_get(subghz->threshold_rssi),
-        raw_threshold_rssi_value,
-        RAW_THRESHOLD_RSSI_COUNT);
-    variable_item_set_current_value_index(item, value_index);
-    variable_item_set_current_value_text(item, raw_threshold_rssi_text[value_index]);
+        value_index_float(
+            subghz->last_settings->rssi, raw_threshold_rssi_value, RAW_THRESHOLD_RSSI_COUNT),
+        raw_threshold_rssi_text);
 
     variable_item_list_set_selected_item(
         subghz->variable_item_list,
@@ -601,10 +510,6 @@ bool subghz_scene_receiver_config_on_event(void* context, SceneManagerEvent even
 
 void subghz_scene_receiver_config_on_exit(void* context) {
     SubGhz* subghz = context;
-
-    if(subghz->repeater_bin_raw_was_off) {
-        subghz->last_settings->filter = bin_raw_value[0 /*BinRAW Off*/];
-    }
 
     variable_item_list_set_selected_item(subghz->variable_item_list, 0);
     variable_item_list_reset(subghz->variable_item_list);

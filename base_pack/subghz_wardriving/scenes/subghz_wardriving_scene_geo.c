@@ -1,8 +1,8 @@
 #include "../subghz_wardriving_i.h"
 
-// The scene state tells whether the signal is from a file, and not from the list
 static void subghz_scene_geo_update(SubGhz* subghz, SubGhzPanelModel* model) {
-    if(scene_manager_get_scene_state(subghz->scene_manager, SubGhzSceneGeo)) {
+    // Otherwise it is the open one of the list
+    if(scene_manager_has_previous_scene(subghz->scene_manager, SubGhzSceneSavedMenu)) {
         model->heard = subghz->file_point;
     } else {
         uint16_t idx;

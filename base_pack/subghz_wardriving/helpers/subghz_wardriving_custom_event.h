@@ -4,6 +4,7 @@ typedef enum {
     SubGhzCustomEventSceneDeleteSuccess = 100,
     SubGhzCustomEventSceneSaveName,
     SubGhzCustomEventSceneSaveSuccess,
+    SubGhzCustomEventSceneNeedSavingNext,
     SubGhzCustomEventSceneSettingRepeater,
     SubGhzCustomEventSceneSettingRemoveDuplicates,
     SubGhzCustomEventSceneSettingGps,
@@ -20,6 +21,4 @@ typedef enum {
 
     SubGhzCustomEventViewRepeaterStart,
     SubGhzCustomEventViewRepeaterStop,
-
-    SubGhzCustomEventAutosave, // whatever screen is open
 } SubGhzCustomEvent;

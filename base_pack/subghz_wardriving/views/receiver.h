@@ -45,7 +45,8 @@ void subghz_view_receiver_set_sending(SubGhzViewReceiver* subghz_receiver, bool 
 
 /** Say something for two seconds, from the next redraw on. Both texts have to stay valid
  *
- * @param failure  something went wrong. Other messages give way to it, and to a full list
+ * @param failure  something went wrong. It waits until this view is open, and other messages give way
+ *                 to it. They give way to a full list too
  */
 void subghz_view_receiver_show_message(
     SubGhzViewReceiver* subghz_receiver,
@@ -55,11 +56,15 @@ void subghz_view_receiver_show_message(
 
 void subghz_view_receiver_set_lock(SubGhzViewReceiver* subghz_receiver, bool lock);
 
-/** Show the signals of history. Call it after every change there, both under one lock */
+/** Show the signals of history. Call it after every change there, with history_mutex held or RX
+ * stopped */
 void subghz_view_receiver_set_rows(SubGhzViewReceiver* subghz_receiver, SubGhzHistory* history);
 
 /** Number of the signal that was under the cursor when OK or Right went down, so that one which
  * arrives meanwhile cannot take its place. See subghz_wardriving_history_get_id() */
 uint16_t subghz_view_receiver_get_picked(SubGhzViewReceiver* subghz_receiver);
+
+/** The same as subghz_panel_take_held() */
+bool subghz_view_receiver_take_held(SubGhzViewReceiver* subghz_receiver);
 
 void subghz_view_receiver_set_selected(SubGhzViewReceiver* subghz_receiver, uint16_t id);

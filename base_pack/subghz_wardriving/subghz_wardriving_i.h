@@ -32,8 +32,6 @@
 
 #include <power/power_service/power.h>
 
-#include "helpers/subghz_wardriving_threshold_rssi.h"
-
 #include "helpers/subghz_wardriving_txrx.h"
 #include "helpers/subghz_wardriving_gps.h"
 
@@ -43,8 +41,6 @@
 #define SUBGHZ_RAW_THRESHOLD_MIN (-90.0f)
 
 #define SUBGHZ_WARDR_APP_FOLDER EXT_PATH("subghz/wardriving")
-
-#define SUBGHZ_RADIO_TEXT_SIZE 24
 
 struct SubGhz {
     Gui* gui;
@@ -71,11 +67,8 @@ struct SubGhz {
     // The list of the Sub-GHz app, with a switch of our own in last_settings
     SubGhzIgnoreList* ignore_list;
 
-    SubGhzProtocolFlag filter;
-    bool remove_duplicates;
     SubGhzLock lock;
 
-    SubGhzThresholdRssi* threshold_rssi;
     SubGhzRxKeyState rx_key_state;
 
     // A decoded signal arrives on the radio worker thread, while the app's own thread shows,
@@ -84,34 +77,38 @@ struct SubGhz {
     // for the worker
     FuriMutex* history_mutex;
     SubGhzHistory* history;
-    bool autosave_asked; // one event at a time, a full queue would stop the worker
     // The signal that is open or being sent, 0 for none. New ones never push it out
     uint16_t open_id;
 
-    // Whether the history had room when the status bar was last drawn. The answer moves with the
-    // heap, so asking again for the LED could make it say the opposite of the bar
+    // No room at the last status update. The answer moves with the heap, so asking again for the
+    // LED could contradict the screen
     bool history_full;
     SubGhzGPS* gps;
-    SubGhzRepeaterState repeater;
-    bool repeater_bin_raw_was_off;
 
     // Of the opened file
     SubGhzGeoPoint file_point;
-    bool counter_lost; // sent, but not written back
 
     FuriTimer* timer;
-
-    uint8_t tx_power;
 };
 
-/** Send a signal with the preset that is set. If that fails, the scene that says why opens */
+/** Send a signal with the preset that is set, until subghz_signal_release(). If that fails, the scene
+ * NotSent opens and says why */
 bool subghz_tx_start(SubGhz* subghz, FlipperFormat* flipper_format);
+
+/** Is the radio still sending? Blinks for as long as it does. Call it on every tick */
+bool subghz_tx_is_running(SubGhz* subghz);
+
+/** Why a signal was not sent, a word or two */
+const char* subghz_tx_error_text(SubGhzTxRxStartTxState state);
 
 /** Custom events of the shared view */
 void subghz_panel_callback(void* context, uint32_t event);
 
-/** "433.92 AM" */
-void subghz_format_radio(const SubGhzRadioPreset* preset, char* out);
+/** "433.92" */
+void subghz_format_frequency(uint32_t frequency, char* out, size_t size);
+
+/** The frequency and the modulation as the info of the screen, "433.92 AM" */
+void subghz_panel_set_radio(SubGhzPanelModel* model, const SubGhzRadioPreset* preset);
 
 /** Title and text of a signal, from the decoder it is loaded into */
 void subghz_panel_set_signal(SubGhz* subghz, SubGhzPanelModel* model);
@@ -123,6 +120,9 @@ void subghz_panel_set_gps(SubGhz* subghz, SubGhzPanelModel* model);
  * @param idx  set to its place in the history
  */
 bool subghz_signal_load(SubGhz* subghz, uint16_t* idx);
+
+/** Set the radio to what a signal of the list was received with. Called with RX stopped */
+void subghz_signal_tune(SubGhz* subghz, uint16_t idx);
 
 /** Send the open signal until subghz_signal_release(), on its own frequency and modulation.
  * Receives again if that fails */
@@ -143,25 +143,42 @@ void subghz_signal_stop(SubGhz* subghz);
 /** Receive on the frequency and modulation set for Read, not those of the last opened signal */
 void subghz_rx_restart(SubGhz* subghz);
 
-/** Receiving goes on behind the screens that are opened from Read: the LED and the next frequency.
- * Called on every tick, does nothing on other screens */
-void subghz_rx_tick(SubGhz* subghz);
+/** Go on with the radio inside if the module is gone while it receives: that reads back as a steady
+ * signal level, so nothing else would tell. Called on every tick */
+void subghz_radio_tick(SubGhz* subghz);
 
-/** The LED while receiving. Green: signals get a position, red: they do not, cyan: GPS is off,
- * dark: the list has no room */
-void subghz_rx_blink(SubGhz* subghz);
+/** The LED and the next frequency. Receiving goes on behind the screens that are opened from Read.
+ * Called on every tick, does nothing while the radio is off or sends */
+void subghz_rx_tick(SubGhz* subghz);
 
 SubGhzGpsReport subghz_gps_get_report(SubGhz* subghz);
 
 /** Restart GPS if its settings changed */
 void subghz_gps_reload(SubGhz* subghz);
 
+/** Set by the user, or needed by the repeater: it repeats what no decoder knows as well */
+bool subghz_bin_raw_is_on(SubGhz* subghz);
+
+/** Decode what is set. Call it after a change of Bin RAW or of the repeater */
+void subghz_filter_apply(SubGhz* subghz);
+
+/** A row of settings that shows texts[index]. NULL if the caller sets the text */
+VariableItem* subghz_row_add(
+    SubGhz* subghz,
+    const char* label,
+    uint8_t count,
+    VariableItemChangeCallback callback,
+    uint8_t index,
+    const char* const* texts);
+
+/** A row for one bool, OFF or ON */
+VariableItem* subghz_row_add_switch(SubGhz* subghz, const char* label, bool* value);
+
 /** Write the settings, and say so if that fails */
 void subghz_settings_save(SubGhz* subghz);
 
 bool subghz_key_load(SubGhz* subghz, const char* file_path);
 bool subghz_save_protocol_to_file(
-    SubGhz* subghz,
     FlipperFormat* flipper_format,
     SubGhzGeoPoint point,
     const char* dev_file_name);
@@ -169,12 +186,14 @@ bool subghz_save_protocol_to_file(
 /** What the name of a new file starts with. Called with history_mutex held or RX stopped */
 const char* subghz_file_name_prefix(SubGhz* subghz, uint16_t idx);
 
+/** "Telcoma/Cardin EDGE" would be a file in another folder */
+void subghz_file_name_clean(char* name);
+
 /** Save a signal of the list under a name made from its time. Called with history_mutex held */
 bool subghz_save_history_item(SubGhz* subghz, uint16_t idx, const char* folder);
 
-/** Write the signals that wait for it */
+/** Write the signals that wait for it. Called on every tick */
 void subghz_autosave(SubGhz* subghz);
-void subghz_save_to_file(void* context);
 bool subghz_load_protocol_from_file(SubGhz* subghz);
 bool subghz_rename_file(SubGhz* subghz);
 bool subghz_delete_file(SubGhz* subghz);

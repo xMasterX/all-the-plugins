@@ -71,7 +71,11 @@ static void text_compact(char* line) {
 
 // What fits into one line, up to a space if there is one
 static TextPiece text_piece_cut(Canvas* canvas, char* line) {
-    TextPiece piece = {.start = line, .length = strlen(line)};
+    // Letter by letter first: measuring a long key as a whole for every letter less takes too long
+    TextPiece piece = {.start = line};
+    for(size_t width = 0; line[piece.length] && (width <= TEXT_WIDTH + 2); piece.length++) {
+        width += canvas_glyph_width(canvas, (uint8_t)line[piece.length]);
+    }
     while(text_piece_width(canvas, &piece) > TEXT_WIDTH) {
         piece.length--;
     }
@@ -258,19 +262,20 @@ static void draw_dial(Canvas* canvas, int32_t x, int32_t y, SubGhzGeoDirection d
     }
 }
 
-// Two words or one: the direction is unknown when standing on the spot
-static SubGhzGeoWay
-    format_way(const SubGhzPanelModel* model, char* distance, size_t size, char* unit) {
+typedef struct {
+    SubGhzGeoDirection direction;
+    char distance[8];
+    char unit[8]; // and the direction, which is unknown when standing on the spot
+} WayText;
+
+static WayText format_way(const SubGhzPanelModel* model) {
     const SubGhzGeoWay way = subghz_geo_way(model->gps.here, model->heard);
     const char* name = subghz_geo_direction_name(way.direction);
-    snprintf(
-        unit,
-        8,
-        "%s%s%s",
-        subghz_geo_format_distance(distance, size, way.meters),
-        *name ? " " : "",
-        name);
-    return way;
+    WayText text = {.direction = way.direction};
+    const char* unit =
+        subghz_geo_format_distance(text.distance, sizeof(text.distance), way.meters);
+    snprintf(text.unit, sizeof(text.unit), "%s%s%s", unit, *name ? " " : "", name);
+    return text;
 }
 
 void subghz_screen_geo(Canvas* canvas, const SubGhzPanelModel* model) {
@@ -281,12 +286,10 @@ void subghz_screen_geo(Canvas* canvas, const SubGhzPanelModel* model) {
     }
 
     if(model->gps.state == SubGhzGpsStateReady) {
-        char distance[8];
-        char unit[8];
-        const SubGhzGeoWay way = format_way(model, distance, sizeof(distance), unit);
+        const WayText way = format_way(model);
         // Five digits need its place
-        if(strlen(distance) < 5) draw_dial(canvas, 15, 32, way.direction);
-        ink_reading(canvas, 34, distance, unit);
+        if(strlen(way.distance) < 5) draw_dial(canvas, 15, 32, way.direction);
+        ink_reading(canvas, 34, way.distance, way.unit);
         canvas_set_font(canvas, FontSecondary);
         canvas_draw_str_aligned(canvas, 76, 46, AlignCenter, AlignBottom, "to where you heard it");
     } else if(model->gps.state == SubGhzGpsStateOff) {
@@ -329,10 +332,8 @@ void subghz_screen_file(Canvas* canvas, const SubGhzPanelModel* model) {
     static const char* const rows[] = {"Emulate", "Rename", "Delete", "Geo"};
     char value[16] = "";
     if((model->gps.state == SubGhzGpsStateReady) && subghz_geo_is_known(model->heard)) {
-        char distance[8];
-        char unit[8];
-        format_way(model, distance, sizeof(distance), unit);
-        snprintf(value, sizeof(value), "%s %s", distance, unit);
+        const WayText way = format_way(model);
+        snprintf(value, sizeof(value), "%s %s", way.distance, way.unit);
     }
 
     draw_file_header(canvas, model->title);

@@ -8,10 +8,10 @@
 
 // Bytes on their way to the worker, and the line it puts together. NMEA lines have up to 82
 #define SUBGHZ_GPS_STREAM_SIZE 1024
-#define SUBGHZ_GPS_LINE_SIZE   256
+#define SUBGHZ_GPS_LINE_SIZE   128
 
 // The app and the plugin share the structs below: raise it whenever one of them changes
-#define SUBGHZ_GPS_PLUGIN_VERSION 5
+#define SUBGHZ_GPS_PLUGIN_VERSION 6
 
 // Order matches the config menu.
 typedef enum {
@@ -68,8 +68,9 @@ typedef struct {
 
     int16_t satellites; // -1 until told
 
-    // A module
     uint32_t message_at;
+
+    // A module
     bool message_seen;
     volatile uint32_t byte_at; // these two are written in the UART interrupt
     volatile uint32_t bytes_unread; // since the last message
@@ -103,13 +104,15 @@ struct SubGhzGPS {
     // inline RPC transport (RECORD_GPS), unused by the UART plugin
     Gps* rpc;
     FuriTimer* rpc_timer;
-    uint32_t rpc_last_rx;
 
-    FuriMutex* mutex; // guards the facts
+    FuriMutex* mutex; // guards the facts, except the two that the interrupt writes
     SubGhzGpsFacts facts;
 
     void (*deinit)(SubGhzGPS* subghz_gps);
 };
+
+/** The entry point of the plugin. protocol, baudrate and pins are set */
+typedef void (*SubGhzGpsInit)(SubGhzGPS* subghz_gps);
 
 /** The one answer to "how is GPS doing", for a source started from @p protocol.
  *

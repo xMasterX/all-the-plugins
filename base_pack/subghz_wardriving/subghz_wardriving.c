@@ -3,7 +3,6 @@
 #include <furi/core/log.h>
 #include <subghz/types.h>
 #include <lib/toolbox/path.h>
-#include <float_tools.h>
 #include "subghz_wardriving_i.h"
 
 #include <expansion/expansion.h>
@@ -13,10 +12,6 @@
 bool subghz_custom_event_callback(void* context, uint32_t event) {
     furi_assert(context);
     SubGhz* subghz = context;
-    if(event == SubGhzCustomEventAutosave) {
-        subghz_autosave(subghz);
-        return true;
-    }
     return scene_manager_handle_custom_event(subghz->scene_manager, event);
 }
 
@@ -29,8 +24,10 @@ bool subghz_back_event_callback(void* context) {
 void subghz_tick_event_callback(void* context) {
     furi_assert(context);
     SubGhz* subghz = context;
-    scene_manager_handle_tick_event(subghz->scene_manager);
+    subghz_radio_tick(subghz);
     subghz_rx_tick(subghz);
+    subghz_autosave(subghz);
+    scene_manager_handle_tick_event(subghz->scene_manager);
 }
 
 SubGhz* subghz_alloc() {
@@ -43,6 +40,7 @@ SubGhz* subghz_alloc() {
     subghz->file_path_tmp = furi_string_alloc();
 
     Storage* storage = furi_record_open(RECORD_STORAGE);
+    storage_simply_mkdir(storage, EXT_PATH("subghz"));
     storage_simply_mkdir(storage, SUBGHZ_WARDR_APP_FOLDER);
     storage_simply_mkdir(storage, SUBGHZ_WARDR_APP_FOLDER "/autosaved");
     furi_record_close(RECORD_STORAGE);
@@ -99,9 +97,6 @@ SubGhz* subghz_alloc() {
         SubGhzViewIdVariableItemList,
         variable_item_list_get_view(subghz->variable_item_list));
 
-    //init threshold rssi
-    subghz->threshold_rssi = subghz_threshold_rssi_alloc();
-
     //init TxRx & Protocol & History & KeyBoard
     subghz_unlock(subghz);
 
@@ -137,25 +132,14 @@ SubGhz* subghz_alloc() {
         subghz->txrx,
         subghz->last_settings->frequency,
         subghz->last_settings->preset_index,
-        subghz->tx_power);
+        subghz->last_settings->tx_power);
     subghz->history = subghz_wardriving_history_alloc();
     subghz->history_mutex = furi_mutex_alloc(FuriMutexTypeNormal);
 
     subghz_rx_key_state_set(subghz, SubGhzRxKeyStateIDLE);
 
-    subghz->remove_duplicates = subghz->last_settings->remove_duplicates;
     subghz->ignore_list = subghz_ignore_list_alloc();
-    subghz->filter = subghz->last_settings->filter;
-    subghz->tx_power = subghz->last_settings->tx_power;
 
-    subghz_wardriving_txrx_receiver_set_filter(subghz->txrx, subghz->filter);
-    subghz_wardriving_txrx_set_need_save_callback(subghz->txrx, subghz_save_to_file, subghz);
-
-    if(!float_is_equal(subghz->last_settings->rssi, 0)) {
-        subghz_threshold_rssi_set(subghz->threshold_rssi, subghz->last_settings->rssi);
-    } else {
-        subghz->last_settings->rssi = (-93.0f);
-    }
 #if SUBGHZ_MEASURE_LOADING
     load_ticks = furi_get_tick() - load_ticks;
     FURI_LOG_I(TAG, "Loaded: %ld ms.", load_ticks);
@@ -204,9 +188,6 @@ void subghz_free(SubGhz* subghz) {
     furi_record_close(RECORD_GUI);
     subghz->gui = NULL;
 
-    // threshold rssi
-    subghz_threshold_rssi_free(subghz->threshold_rssi);
-
     subghz_wardriving_history_free(subghz->history);
     furi_mutex_free(subghz->history_mutex);
 
@@ -250,6 +231,8 @@ int32_t subghz_app() {
     furi_hal_power_suppress_charge_enter();
 
     view_dispatcher_run(subghz->view_dispatcher);
+    // Closed over USB: the open scene still has a send to end or settings to save
+    scene_manager_stop(subghz->scene_manager);
 
     if(subghz->timer) {
         furi_timer_stop(subghz->timer);

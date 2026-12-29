@@ -1,5 +1,6 @@
 #include "subghz_wardriving_last_settings.h"
 #include "subghz_wardriving_i.h"
+#include <float_tools.h>
 #include <lib/toolbox/value_index.h>
 
 #define TAG "SubGhzWarDrivingLastSettings"
@@ -22,27 +23,34 @@ typedef struct {
     uint8_t offset;
 } Field;
 
-#define FIELD(key, type, name) {key, type, offsetof(SubGhzLastSettings, name)}
+#define FIELD(key, name)                 \
+    {key,                                \
+     _Generic(                           \
+         ((SubGhzLastSettings*)0)->name, \
+         bool: FieldTypeBool,            \
+         uint32_t: FieldTypeUint32,      \
+         float: FieldTypeFloat),         \
+     offsetof(SubGhzLastSettings, name)}
 
 // In the order of the file. New ones go to the end
 static const Field fields[] = {
-    FIELD("Frequency", FieldTypeUint32, frequency),
-    FIELD("Preset", FieldTypeUint32, preset_index), // AKA Modulation
-    FIELD("ProtocolNames", FieldTypeBool, protocol_file_names),
-    FIELD("Hopping", FieldTypeBool, enable_hopping),
-    FIELD("IgnoreList", FieldTypeBool, ignore_list_on),
-    FIELD("Filter", FieldTypeUint32, filter),
-    FIELD("RSSI", FieldTypeFloat, rssi),
-    FIELD("DelOldSignals", FieldTypeBool, delete_old_signals),
-    FIELD("GpsBaudrate", FieldTypeUint32, gps_baudrate),
-    FIELD("RemoveDuplicates", FieldTypeBool, remove_duplicates),
-    FIELD("Repeater", FieldTypeUint32, repeater_state),
-    FIELD("Sound", FieldTypeBool, enable_sound),
-    FIELD("Autosave", FieldTypeBool, autosave),
-    FIELD("HoppingThreshold", FieldTypeFloat, hopping_threshold),
-    FIELD("TXPower", FieldTypeUint32, tx_power),
-    FIELD("GpsProtocol", FieldTypeUint32, gps_protocol),
-    FIELD("GpsPins", FieldTypeUint32, gps_pins),
+    FIELD("Frequency", frequency),
+    FIELD("Preset", preset_index), // AKA Modulation
+    FIELD("ProtocolNames", protocol_file_names),
+    FIELD("Hopping", enable_hopping),
+    FIELD("IgnoreList", ignore_list_on),
+    FIELD("Filter", filter),
+    FIELD("RSSI", rssi),
+    FIELD("DelOldSignals", delete_old_signals),
+    FIELD("GpsBaudrate", gps_baudrate),
+    FIELD("RemoveDuplicates", remove_duplicates),
+    FIELD("Repeater", repeater_state),
+    FIELD("Sound", enable_sound),
+    FIELD("Autosave", autosave),
+    FIELD("HoppingThreshold", hopping_threshold),
+    FIELD("TXPower", tx_power),
+    FIELD("GpsProtocol", gps_protocol),
+    FIELD("GpsPins", gps_pins),
 };
 
 static bool field_read(FlipperFormat* file, const Field* field, SubGhzLastSettings* instance) {
@@ -146,9 +154,12 @@ void subghz_wardriving_last_settings_load(SubGhzLastSettings* instance, size_t p
     if(instance->gps_pins >= SubGhzGpsPinsCount) {
         instance->gps_pins = SubGhzGpsPinsUsart;
     }
+    if(instance->tx_power >= SUBGHZ_TX_POWER_COUNT) instance->tx_power = 0;
     if(instance->repeater_state > SubGhzRepeaterStateOnShort) {
         instance->repeater_state = SubGhzRepeaterStateOff;
     }
+
+    if(float_is_equal(instance->rssi, 0)) instance->rssi = SUBGHZ_RAW_THRESHOLD_MIN;
 
     if(instance->preset_index > (uint32_t)preset_count - 1) {
         instance->preset_index = SUBGHZ_LAST_SETTING_DEFAULT_PRESET;

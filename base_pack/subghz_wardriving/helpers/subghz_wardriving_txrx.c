@@ -179,7 +179,6 @@ SubGhzWarDrivingTxRx* subghz_wardriving_txrx_alloc(void) {
 
     subghz_wardriving_txrx_hopper_set_state(instance, SubGhzHopperStateOFF);
     subghz_wardriving_txrx_speaker_set_state(instance, SubGhzSpeakerStateDisable);
-    subghz_wardriving_txrx_set_debug_pin_state(instance, false);
 
     instance->fff_data = flipper_format_string_alloc();
 
@@ -418,16 +417,10 @@ SubGhzTxRxStartTxState
     subghz_wardriving_txrx_rx_pipeline_alloc(instance);
     subghz_wardriving_txrx_stop(instance);
 
-    //Only a transmission of our own fff_data corresponds to subghz->file_path
-    //and may be saved back after TX. History/RX signals (passed as a separate
-    //flipper_format) must never trigger the save-back
-    instance->tx_from_internal_fff = (flipper_format == instance->fff_data);
-
     SubGhzTxRxStartTxState ret = SubGhzTxRxStartTxStateErrorParserOthers;
     FuriString* temp_str = furi_string_alloc();
     do {
         if(!flipper_format_rewind(flipper_format)) {
-            FURI_LOG_E(TAG, "Rewind error");
             break;
         }
         if(!flipper_format_read_string(flipper_format, "Protocol", temp_str)) {
@@ -471,8 +464,11 @@ SubGhzTxRxStartTxState
                             instance->setting, furi_string_get_cstr(preset->name)));
                     if(preset->frequency) {
                         if(!subghz_wardriving_txrx_tx(instance, preset->frequency)) {
-                            FURI_LOG_E(TAG, "Only Rx");
-                            ret = SubGhzTxRxStartTxStateErrorOnlyRx;
+                            FURI_LOG_E(TAG, "TX does not start");
+                            // The frequency was checked above, and a module sends on any
+                            ret = (instance->radio_device_type == SubGhzRadioDeviceTypeInternal) ?
+                                      SubGhzTxRxStartTxStateErrorOnlyRx :
+                                      SubGhzTxRxStartTxStateErrorNoAnswer;
                         }
                     } else {
                         ret = SubGhzTxRxStartTxStateErrorParserOthers;
@@ -493,7 +489,7 @@ SubGhzTxRxStartTxState
                 ret = SubGhzTxRxStartTxStateErrorParserOthers;
             }
         } else {
-            ret = SubGhzTxRxStartTxStateErrorParserOthers;
+            ret = SubGhzTxRxStartTxStateErrorNoEncoder;
         }
         if(ret != SubGhzTxRxStartTxStateOk) {
             if(instance->transmitter) {
@@ -526,15 +522,6 @@ void subghz_wardriving_txrx_rx_start(SubGhzWarDrivingTxRx* instance) {
     subghz_wardriving_txrx_rx(instance, instance->preset->frequency);
 }
 
-void subghz_wardriving_txrx_set_need_save_callback(
-    SubGhzWarDrivingTxRx* instance,
-    SubGhzTxRxNeedSaveCallback callback,
-    void* context) {
-    furi_assert(instance);
-    instance->need_save_callback = callback;
-    instance->need_save_context = context;
-}
-
 static void subghz_wardriving_txrx_tx_stop(SubGhzWarDrivingTxRx* instance) {
     furi_assert(instance);
     furi_assert(instance->txrx_state == SubGhzTxRxStateTx);
@@ -545,15 +532,6 @@ static void subghz_wardriving_txrx_tx_stop(SubGhzWarDrivingTxRx* instance) {
     instance->transmitter = NULL;
     subghz_wardriving_txrx_tx_block_take(subghz_wardriving_txrx_tx_block_wanted);
 
-    //if protocol dynamic then we save the last upload
-    //but only when we transmitted our own fff_data (bound to file_path)
-    //never for history/RX signals, which would overwrite an unrelated file
-    if(instance->tx_from_internal_fff && instance->decoder_result &&
-       instance->decoder_result->protocol->type == SubGhzProtocolTypeDynamic) {
-        if(instance->need_save_callback) {
-            instance->need_save_callback(instance->need_save_context);
-        }
-    }
     subghz_wardriving_txrx_idle(instance);
     subghz_wardriving_txrx_speaker_off(instance);
 }
@@ -589,9 +567,9 @@ void subghz_wardriving_txrx_stop(SubGhzWarDrivingTxRx* instance) {
 void subghz_wardriving_txrx_hopper_update(SubGhzWarDrivingTxRx* instance, float stay_threshold) {
     furi_assert(instance);
 
+    if(instance->txrx_state != SubGhzTxRxStateRx) return;
     switch(instance->hopper_state) {
     case SubGhzHopperStateOFF:
-    case SubGhzHopperStatePause:
         return;
     case SubGhzHopperStateRSSITimeOut:
         if(instance->hopper_timeout != 0) {
@@ -648,79 +626,38 @@ void subghz_wardriving_txrx_hopper_set_state(
     instance->hopper_state = state;
 }
 
-void subghz_wardriving_txrx_hopper_unpause(SubGhzWarDrivingTxRx* instance) {
-    furi_assert(instance);
-    if(instance->hopper_state == SubGhzHopperStatePause) {
-        instance->hopper_state = SubGhzHopperStateRunning;
-    }
-}
-
-void subghz_wardriving_txrx_hopper_pause(SubGhzWarDrivingTxRx* instance) {
-    furi_assert(instance);
-    if(instance->hopper_state == SubGhzHopperStateRunning) {
-        instance->hopper_state = SubGhzHopperStatePause;
-    }
-}
-
 void subghz_wardriving_txrx_speaker_on(SubGhzWarDrivingTxRx* instance) {
     furi_assert(instance);
-    if(instance->debug_pin_state) {
-        subghz_devices_set_async_mirror_pin(instance->radio_device, &gpio_ibutton);
-    }
-
-    if(instance->speaker_state == SubGhzSpeakerStateEnable) {
-        if(furi_hal_speaker_acquire(30)) {
-            if(!instance->debug_pin_state) {
-                subghz_devices_set_async_mirror_pin(instance->radio_device, &gpio_speaker);
-            }
-        } else {
-            instance->speaker_state = SubGhzSpeakerStateDisable;
-        }
+    if(instance->speaker_state != SubGhzSpeakerStateEnable) return;
+    if(furi_hal_speaker_acquire(30)) {
+        subghz_devices_set_async_mirror_pin(instance->radio_device, &gpio_speaker);
+    } else {
+        instance->speaker_state = SubGhzSpeakerStateDisable;
     }
 }
 
 void subghz_wardriving_txrx_speaker_off(SubGhzWarDrivingTxRx* instance) {
     furi_assert(instance);
-    if(instance->debug_pin_state) {
-        subghz_devices_set_async_mirror_pin(instance->radio_device, NULL);
+    if((instance->speaker_state == SubGhzSpeakerStateDisable) || !furi_hal_speaker_is_mine()) {
+        return;
     }
-    if(instance->speaker_state != SubGhzSpeakerStateDisable) {
-        if(furi_hal_speaker_is_mine()) {
-            if(!instance->debug_pin_state) {
-                subghz_devices_set_async_mirror_pin(instance->radio_device, NULL);
-            }
-            furi_hal_speaker_release();
-            if(instance->speaker_state == SubGhzSpeakerStateShutdown)
-                instance->speaker_state = SubGhzSpeakerStateDisable;
-        }
-    }
+    subghz_devices_set_async_mirror_pin(instance->radio_device, NULL);
+    furi_hal_speaker_release();
+    if(instance->speaker_state == SubGhzSpeakerStateShutdown)
+        instance->speaker_state = SubGhzSpeakerStateDisable;
 }
 
 void subghz_wardriving_txrx_speaker_mute(SubGhzWarDrivingTxRx* instance) {
     furi_assert(instance);
-    if(instance->debug_pin_state) {
+    if((instance->speaker_state == SubGhzSpeakerStateEnable) && furi_hal_speaker_is_mine()) {
         subghz_devices_set_async_mirror_pin(instance->radio_device, NULL);
-    }
-    if(instance->speaker_state == SubGhzSpeakerStateEnable) {
-        if(furi_hal_speaker_is_mine()) {
-            if(!instance->debug_pin_state) {
-                subghz_devices_set_async_mirror_pin(instance->radio_device, NULL);
-            }
-        }
     }
 }
 
 void subghz_wardriving_txrx_speaker_unmute(SubGhzWarDrivingTxRx* instance) {
     furi_assert(instance);
-    if(instance->debug_pin_state) {
-        subghz_devices_set_async_mirror_pin(instance->radio_device, &gpio_ibutton);
-    }
-    if(instance->speaker_state == SubGhzSpeakerStateEnable) {
-        if(furi_hal_speaker_is_mine()) {
-            if(!instance->debug_pin_state) {
-                subghz_devices_set_async_mirror_pin(instance->radio_device, &gpio_speaker);
-            }
-        }
+    if((instance->speaker_state == SubGhzSpeakerStateEnable) && furi_hal_speaker_is_mine()) {
+        subghz_devices_set_async_mirror_pin(instance->radio_device, &gpio_speaker);
     }
 }
 
@@ -763,16 +700,10 @@ bool subghz_wardriving_txrx_protocol_is_serializable(SubGhzWarDrivingTxRx* insta
            SubGhzProtocolFlag_Save;
 }
 
-bool subghz_wardriving_txrx_protocol_is_transmittable(
-    SubGhzWarDrivingTxRx* instance,
-    bool check_type) {
+bool subghz_wardriving_txrx_protocol_is_transmittable(SubGhzWarDrivingTxRx* instance) {
     furi_assert(instance);
     if(!instance->decoder_result) return false;
     const SubGhzProtocol* protocol = instance->decoder_result->protocol;
-    if(check_type) {
-        return ((protocol->flag & SubGhzProtocolFlag_Send) == SubGhzProtocolFlag_Send) &&
-               protocol->encoder->deserialize && protocol->type == SubGhzProtocolTypeStatic;
-    }
     return ((protocol->flag & SubGhzProtocolFlag_Send) == SubGhzProtocolFlag_Send) &&
            protocol->encoder->deserialize;
 }
@@ -793,16 +724,6 @@ void subghz_wardriving_txrx_set_rx_callback(
     instance->rx_callback = callback;
     instance->rx_callback_context = context;
     if(instance->receiver) subghz_receiver_set_rx_callback(instance->receiver, callback, context);
-}
-
-void subghz_wardriving_txrx_set_raw_file_encoder_worker_callback_end(
-    SubGhzWarDrivingTxRx* instance,
-    SubGhzProtocolEncoderRAWCallbackEnd callback,
-    void* context) {
-    subghz_protocol_raw_file_encoder_worker_set_callback_end(
-        (SubGhzProtocolEncoderRAW*)subghz_transmitter_get_protocol_instance(instance->transmitter),
-        callback,
-        context);
 }
 
 bool subghz_wardriving_txrx_radio_device_is_external_connected(
@@ -826,6 +747,13 @@ bool subghz_wardriving_txrx_radio_device_is_external_connected(
         subghz_wardriving_txrx_radio_device_power_off(instance);
     }
     return is_connect;
+}
+
+bool subghz_wardriving_txrx_radio_device_is_lost(SubGhzWarDrivingTxRx* instance) {
+    furi_assert(instance);
+    return (instance->txrx_state == SubGhzTxRxStateRx) &&
+           (instance->radio_device_type == SubGhzRadioDeviceTypeExternalCC1101) &&
+           !subghz_devices_is_connect(instance->radio_device);
 }
 
 SubGhzRadioDeviceType subghz_wardriving_txrx_radio_device_set(
@@ -862,26 +790,11 @@ float subghz_wardriving_txrx_radio_device_get_rssi(SubGhzWarDrivingTxRx* instanc
     return subghz_devices_get_rssi(instance->radio_device);
 }
 
-const char* subghz_wardriving_txrx_radio_device_get_name(SubGhzWarDrivingTxRx* instance) {
-    furi_assert(instance);
-    return subghz_devices_get_name(instance->radio_device);
-}
-
 bool subghz_wardriving_txrx_radio_device_is_frequency_valid(
     SubGhzWarDrivingTxRx* instance,
     uint32_t frequency) {
     furi_assert(instance);
     return subghz_devices_is_frequency_valid(instance->radio_device, frequency);
-}
-
-void subghz_wardriving_txrx_set_debug_pin_state(SubGhzWarDrivingTxRx* instance, bool state) {
-    furi_assert(instance);
-    instance->debug_pin_state = state;
-}
-
-bool subghz_wardriving_txrx_get_debug_pin_state(SubGhzWarDrivingTxRx* instance) {
-    furi_assert(instance);
-    return instance->debug_pin_state;
 }
 
 void subghz_wardriving_txrx_reset_dynamic_and_custom_btns(SubGhzWarDrivingTxRx* instance) {

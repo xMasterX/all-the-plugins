@@ -5,19 +5,22 @@ New screens, made with [Ink](https://github.com/DarkFlippers/flipper-ink). The s
 - The app says what GPS is doing and what is wrong with it: on the start menu, in the list, in `Geo` and on a new `GPS` screen (Right in the start menu, or `Config` > `GPS`). Its settings moved there from `Radio Settings` and work at once. If the data of a module cannot be read, `Next baud` tries the next speed.
 - The list shows the serial number of each remote, or its code if it has none, and how far you are from where you heard it.
 - `Geo` shows how far it is to where you heard a signal, with an arrow. North is up: the arrow does not turn with the Flipper.
-- Hold Right to delete a signal from the list: it is deleted when the bar is full.
-- When you leave `Read`, OK saves all signals, and holding Right leaves without saving. If everything is saved already, the app does not ask.
+- Holding Right in the list fills a bar, and the signal is deleted when it is full. Let go earlier to keep it.
+- The keys changed when you leave `Read` with unsaved signals: Left cancels, OK saves all, and holding Right leaves without saving. If everything is saved already, the app does not ask.
 - Up and Down go through the signals while one is open.
 - The list shows when a signal was ignored or could not be autosaved, and why the repeater did not send.
-- The app says when it cannot save its settings, and why it cannot open a file. Files with a receive-only frequency open now.
+- The app says when it cannot save its settings, why it cannot open a file and why it did not send. Files with a receive-only frequency open now.
+- If the external radio module comes loose, the app says so and goes on with the internal radio.
 
 Fixed in the list and in saving:
 
 - Saving a signal closed `Read` and lost the rest of the list.
 - While a signal was open, a new one could take its place, so `Send`, `Save` and `Geo` used the wrong signal.
-- `Remove Duplicates` could take two different remotes of one protocol for the same one and delete a signal. A repeat without a position also erased the known one.
-- Autosave called a signal saved before it was written, so a full or missing SD card went unnoticed. A failed save could also leave half a file.
+- `Remove Duplicates` could take two different remotes of one protocol, or two different `BinRAW` signals, for the same one and delete a signal. A repeat without a position also erased the known one.
+- Autosave did not notice when a signal could not be written, for example on a full SD card. A failed save could also leave half a file.
 - If the new counter could not be saved after `Emulate`, the saved file was deleted.
+- A rolling code that you send from the list counts as unsaved again, because its file has the old counter.
+- Signals of protocols with a `/` in their name could not be saved.
 - Holding Back in `Read` left it without asking about unsaved signals.
 
 Fixed in sending and receiving:
@@ -25,6 +28,7 @@ Fixed in sending and receiving:
 - Holding OK in the list sent only a few repeats, and with hopping possibly on the wrong frequency.
 - The app went on sending after you left the screen with OK still held.
 - Signals heard while `Config` was open were stored with the wrong frequency and modulation after you changed them there.
+- With the repeater on, many signals in a short time could hang the app, and with hopping it could repeat on the wrong frequency.
 - The repeater could not be turned on in `Config` once there were signals in the list. `Normal` sent for as long as `Short`, and `Short` for as long as `Long`.
 
 Fixed in GPS:

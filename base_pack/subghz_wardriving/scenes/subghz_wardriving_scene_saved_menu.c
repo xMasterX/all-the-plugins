@@ -31,7 +31,6 @@ bool subghz_scene_saved_menu_on_event(void* context, SceneManagerEvent event) {
     if(event.type == SceneManagerEventTypeCustom) {
         if(event.event == SUBGHZ_PANEL_KEY(InputKeyOk, InputTypeShort)) {
             const uint16_t row = subghz_panel_get_selected(subghz->panel);
-            scene_manager_set_scene_state(subghz->scene_manager, SubGhzSceneGeo, true);
             scene_manager_next_scene(subghz->scene_manager, rows[row]);
             return true;
         }

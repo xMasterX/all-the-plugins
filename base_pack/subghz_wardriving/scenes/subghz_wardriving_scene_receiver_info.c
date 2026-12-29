@@ -13,11 +13,11 @@ static void subghz_scene_receiver_info_show(SubGhz* subghz) {
     uint16_t idx;
     if(subghz_signal_load(subghz, &idx)) {
         subghz_panel_set_signal(subghz, model);
-        // Its own ones, Read goes on with those it is set to
-        subghz_format_radio(
-            subghz_wardriving_history_get_radio_preset(subghz->history, idx), model->info);
+        // Those of the signal, not the ones set for Read
+        subghz_panel_set_radio(
+            model, subghz_wardriving_history_get_radio_preset(subghz->history, idx));
         model->can_save = subghz_wardriving_txrx_protocol_is_serializable(subghz->txrx);
-        model->can_send = subghz_wardriving_txrx_protocol_is_transmittable(subghz->txrx, false);
+        model->can_send = subghz_wardriving_txrx_protocol_is_transmittable(subghz->txrx);
         subghz_scene_receiver_info_show_place(subghz, model, idx);
     } else {
         strlcpy(model->title, "Can't show it", sizeof(model->title));
@@ -63,12 +63,10 @@ static bool subghz_scene_receiver_info_can(SubGhz* subghz, bool save) {
 
 static void subghz_scene_receiver_info_save(SubGhz* subghz) {
     // The list stays as it is while the name is typed. Back from there receives again
-    subghz_signal_stop(subghz);
-    subghz_wardriving_txrx_hopper_pause(subghz->txrx);
+    subghz_signal_release(subghz);
     subghz_wardriving_txrx_stop(subghz->txrx);
     subghz->state_notifications = SubGhzNotificationStateIDLE;
 
-    subghz_file_name_clear(subghz);
     scene_manager_next_scene(subghz->scene_manager, SubGhzSceneSaveName);
 }
 
@@ -104,7 +102,6 @@ bool subghz_scene_receiver_info_on_event(void* context, SceneManagerEvent event)
             }
             return true;
         case SUBGHZ_PANEL_KEY(InputKeyLeft, InputTypeShort):
-            scene_manager_set_scene_state(subghz->scene_manager, SubGhzSceneGeo, false);
             scene_manager_next_scene(subghz->scene_manager, SubGhzSceneGeo);
             return true;
         default:
