@@ -3,7 +3,7 @@
 #include "../magic/protocols/iso15693/iso15693_info.h"
 
 // The per-block "which blocks didn't write/clear" list for an ISO15693 partial clone/wipe, reached
-// via "Details" on the partial summary -- mirrors the Gen2 / USCUID-UL partial-details screens.
+// via "Details" on the result. The other families' is the PartialDetails scene.
 
 // Opens one entry on the page: a blank line first unless it is the first thing there, then its
 // bullet. The block list's label and every note open this way, so the page's format is one rule.
@@ -63,7 +63,7 @@ void nfc_magic_scene_iso15693_partial_details_on_enter(void* context) {
 
     FuriString* message = furi_string_alloc();
     // Empty top blocks are past the card's physical capacity and lost nothing, so they are labelled
-    // as not fitting rather than as failures. ("Card too small" is reserved for the partial screen,
+    // as not fitting rather than as failures. ("The card is too small" is reserved for the partial screen,
     // where data IS lost.)
     if(has_block_list) {
         nfc_magic_scene_iso15693_partial_details_begin_note(message);
@@ -182,7 +182,11 @@ void nfc_magic_scene_iso15693_partial_details_on_enter(void* context) {
         // Only where the file reached those blocks; see gen1_blocks_skipped.
         nfc_magic_scene_iso15693_partial_details_begin_note(message);
         furi_string_cat_str(
-            message, "gen1: 56/57/62/63 are the UID / backdoor registers, not file data.");
+            message,
+            instance->iso15693_result.gen1_data_lost ?
+                "gen1: 56/57/62/63 are the UID / backdoor registers, so what the file has in those "
+                "blocks is not on the card." :
+                "gen1: 56/57/62/63 are the UID / backdoor registers, not file data.");
     }
     if(instance->iso15693_result.residue_found) {
         nfc_magic_scene_iso15693_partial_details_begin_note(message);

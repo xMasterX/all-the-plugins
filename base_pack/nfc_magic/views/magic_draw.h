@@ -52,7 +52,8 @@ typedef struct {
     const char* title;
     char info[MAGIC_TEXT_SIZE]; // a short fact at the right of the title
 
-    // The keys that are drawn are the keys that work: the view reports no other. NULL leaves one out.
+    // The keys that are drawn are the keys that work, and in a list OK, which picks the row. NULL leaves
+    // one out.
     const char* left;
     const char* ok;
     const char* right;
@@ -117,7 +118,8 @@ void magic_model_set_message(
 
 void magic_model_add_item(MagicModel* model, uint8_t id, const char* label, const char* value);
 
-/** Puts the cursor on the item with this id, or leaves it on the first one. */
+/** Puts the cursor on the item with this id, or leaves it on the first one. Last, since how many rows
+ *  fit depends on the title and the keys. */
 void magic_model_select_item(MagicModel* model, uint32_t id);
 
 #ifdef __cplusplus

@@ -26,6 +26,19 @@ static const NfcMagicFailText nfc_magic_fail_texts[NfcMagicFailReasonNum] = {
             .line1 = "Nothing was written.",
             .line2 = "Put it back, then retry",
         },
+    [NfcMagicFailReasonWriteNoKeys] =
+        {
+            .title = "Not written",
+            .head = "No keys found",
+            .line1 = "Nothing was changed",
+        },
+    [NfcMagicFailReasonWriteNoBlocks] =
+        {
+            .title = "Not written",
+            .head = "No open block",
+            .line1 = "Each block is locked,",
+            .line2 = "has no key or no data",
+        },
     // One that stopped partway can leave the UID and a BCC out of step. Writing it again to the same
     // card puts both right.
     [NfcMagicFailReasonWriteUid] =
@@ -35,12 +48,12 @@ static const NfcMagicFailText nfc_magic_fail_texts[NfcMagicFailReasonNum] = {
             .line1 = "Hold the same card",
             .line2 = "to the back, then retry",
         },
-    [NfcMagicFailReasonWriteUidCardLost] =
+    [NfcMagicFailReasonWriteUidMaybeNotMagic] =
         {
             .title = "UID not written",
-            .head = "Card removed",
-            .line1 = "Nothing was written.",
-            .line2 = "Put it back, then retry",
+            .head = "Not a magic card?",
+            .line1 = "Or it moved. Retry with",
+            .line2 = "the same card",
         },
     [NfcMagicFailReasonUidNotRead] =
         {
@@ -83,6 +96,13 @@ static const NfcMagicFailText nfc_magic_fail_texts[NfcMagicFailReasonNum] = {
             .head = "No keys found",
             .line1 = "Nothing was changed",
         },
+    [NfcMagicFailReasonWipeNoBlocks] =
+        {
+            .title = "Not wiped",
+            .head = "No open block",
+            .line1 = "Each block is locked",
+            .line2 = "or has no key",
+        },
     [NfcMagicFailReasonDump] =
         {
             .title = "Not read",
@@ -115,10 +135,10 @@ static const NfcMagicFailText nfc_magic_fail_texts[NfcMagicFailReasonNum] = {
     // The way on is the menu, where the password can be typed again.
     [NfcMagicFailReasonUnlock] =
         {
-            .title = "Not written",
-            .head = "Not unlocked",
-            .line1 = "Wrong password, or the",
-            .line2 = "card moved. No change",
+            .title = "Not unlocked",
+            .head = "Wrong password?",
+            .line1 = "Or the card moved.",
+            .line2 = "Nothing was changed",
             .no_retry = true,
         },
     [NfcMagicFailReasonNoNfcV] =
@@ -146,6 +166,12 @@ void nfc_magic_scene_fail_on_enter(void* context) {
     MagicModel* model = nfc_magic_app_open_screen(
         instance, MagicScreenMessage, text->title, nfc_magic_app_get_card_name(instance));
     magic_model_set_message(model, InkGlyphCross, text->head, text->line1, text->line2);
+    if(instance->gen2_card_changed &&
+       (text == &nfc_magic_fail_texts[NfcMagicFailReasonWriteCardLost] ||
+        text == &nfc_magic_fail_texts[NfcMagicFailReasonWipeCardLost])) {
+        // No block took its data, but a locked sector had its access bits reset for that
+        strlcpy(model->message.line1, "Access bits changed.", MAGIC_TEXT_SIZE);
+    }
     model->left = "Back";
     if(!text->no_retry) model->ok = "Retry";
     nfc_magic_app_show_screen(instance);

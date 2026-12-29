@@ -13,7 +13,7 @@ static void nfc_magic_scene_success_set_write(NfcMagicApp* instance, MagicModel*
         MAGIC_TEXT_SIZE,
         "All %u %s",
         count,
-        nfc_magic_app_get_source_unit(instance));
+        nfc_magic_text_unit(nfc_magic_app_is_source_in_pages(instance), count));
 
     size_t uid_len = 0;
     const uint8_t* uid = nfc_device_get_uid(instance->source_dev, &uid_len);
@@ -63,7 +63,8 @@ static void nfc_magic_scene_success_set_wipe(NfcMagicApp* instance, MagicModel* 
         MAGIC_TEXT_SIZE,
         "All %u %s",
         instance->write_progress_total,
-        (instance->protocol == NfcMagicProtocolUscuidUl) ? "pages" : "blocks");
+        nfc_magic_text_unit(
+            instance->protocol == NfcMagicProtocolUscuidUl, instance->write_progress_total));
 }
 
 static void nfc_magic_scene_success_set_dump(NfcMagicApp* instance, MagicModel* model) {
@@ -147,8 +148,6 @@ void nfc_magic_scene_success_on_enter(void* context) {
         nfc_magic_scene_success_set_dump(instance, model);
         break;
     case NfcMagicSuccessGen4:
-        // A reset comes without a scan, so protocol may be another card's
-        strlcpy(model->info, "Gen 4", sizeof(model->info));
         nfc_magic_scene_success_set_gen4(instance, model);
         break;
     }

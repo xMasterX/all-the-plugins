@@ -17,7 +17,7 @@
 // SetTag15693Uid / SetTag15693Uid_v2 (armsrc/iso15693.c). Frames are sent to hidden backdoor blocks;
 // the CRC is appended by iso15693_3_poller_send_frame. Two card generations are handled here -- a
 // third, gen3, is neither detected nor supported, and a wipe can destroy one (see the hazard note in
-// nfc_magic_scene_write_confirm.c). The write always tries gen2 first, and offers gen1 -- which is
+// nfc_magic_scene_wipe_confirm.c). The write always tries gen2 first, and offers gen1 -- which is
 // destructive on a non-magic tag -- only as an explicit user opt-in after gen2 leaves the UID
 // unchanged.
 //
@@ -346,7 +346,7 @@ struct Iso15693Poller {
     BitBuffer* frame_tx;
     BitBuffer* frame_rx;
     Iso15693WriteState write_state;
-    // This run is the opt-in gen1 attempt, entered from the "not gen2 magic" screen: Start sends the
+    // This run is the opt-in gen1 attempt, entered from the "Not a gen2 card" screen: Start sends the
     // gen1 sequence instead of the gen2 one, and VerifyGen1 rather than VerifyGen2 does the checking.
     bool attempt_gen1;
     uint32_t activation_errors; // failures to activate a first card -> timeout
@@ -1351,12 +1351,12 @@ static bool iso15693_poller_write_source_blocks(
         // something else -- a transient that outlasted every retry, or a block the card genuinely
         // refuses -- and calling that the card's capacity edge would be a fabricated claim about
         // the user's hardware. Without this, a transient near the end of the pass produces a
-        // perfect contiguous empty tail and the app reports "All data written. Holds 60/64 blocks."
+        // perfect contiguous empty tail and the app reports "Fits 60 of 64 blocks"
         // about a card that holds 64.
         //
         // Paid on EVERY persistent failure, not only the empty ones: emptiness decides which BUCKET a
         // failure lands in, but a run containing ANY block that answers is not a capacity edge whatever
-        // its shape or contents, and "Card too small" is the strongest claim this feature makes about
+        // its shape or contents, and "The card is too small" is the strongest claim this feature makes about
         // the user's hardware.
         uint8_t probe[ISO15693_MAX_BLOCK_SIZE] = {0};
         const bool block_absent =
@@ -1414,7 +1414,7 @@ static bool iso15693_poller_write_source_blocks(
 
     // A card lifted mid-loop makes every remaining block fail, which is EXACTLY the shape of the card's
     // physical capacity ending there -- and if the source's tail happens to be empty it would be
-    // classified as over-capacity and reported as a clean "All data written." So before making any
+    // classified as over-capacity and reported as a clean "Written". So before making any
     // capacity claim, check the card is still there. Only on the failure path, so a clean write pays
     // nothing. (Bail before classifying: the caller reports CardLost and ignores these counters.)
     if(any_failure && !iso15693_poller_card_still_present(iso_poller)) return false;
@@ -1424,13 +1424,13 @@ static bool iso15693_poller_write_source_blocks(
     //
     // And only if they were ASKED. A pass the clock cut records its unreached blocks as failures, which
     // is the same top-tail shape with none of the meaning -- those blocks refused nothing, they were
-    // never attempted. Left in, a slow-but-healthy card gets "Card too small", which is the fabricated
+    // never attempted. Left in, a slow-but-healthy card gets "The card is too small", which is the fabricated
     // hardware claim the read-probe above exists to prevent, reached from the other direction.
     //
     // KNOWN OVERLAP, and deliberate. A genuinely-too-small card presents one long run of failing
     // blocks, and failing blocks cost an estimated 40-70ms each, so a source ~150+ blocks larger
     // than the target spends ISO15693_POLLER_PASS_MAX_MS inside that run, truncates, and loses the
-    // "Card too small" line to this guard. Retrying is cut in the same place, so nothing ever
+    // "The card is too small" line to this guard. Retrying is cut in the same place, so nothing ever
     // names the cause.
     //
     // Left as it is because of the direction of the error: dropping the guard would let a cut claim
@@ -1545,8 +1545,8 @@ static uint16_t iso15693_poller_wipe_blocks(
     }
 
     // The advertised count, as a LIVE denominator for the progress screen: the scene reads blocks_total
-    // on every WriteProgress event, so leaving it 0 until the sweep ends renders "Wiping 33 / 0" for the
-    // whole pass. Overwritten at the end with what the card actually proved it holds, before any terminal
+    // on every WriteProgress event, so leaving it 0 until the sweep ends would show a bar without numbers for
+    // the whole pass. Overwritten at the end with what the card actually proved it holds, before any terminal
     // event -- so the screen counts against the claim and the result reports against the measurement.
     //
     // Below the geometry guard, because a card that returns there leaves this unoverwritten and the
@@ -1843,7 +1843,7 @@ static Iso15693PollerEvent iso15693_poller_success_or_partial(Iso15693Poller* in
                                  (instance->clone_afi_failed || instance->clone_dsfid_failed);
     // Terminal guard, the clone-side counterpart of the wipe's "did anything accept a write": a clone
     // whose UID took but whose every data block was rejected has written no data at all. Calling that
-    // Partial would put a Finish button under "Cloned 0/28 blocks", and the card would be carrying the
+    // Partial would head the screen with "0 of 28 blocks" and a reason for some of them, and the card would be carrying the
     // source's UID with none of its data -- which reads correct to a UID-only reader and fails anything
     // that reads memory. That is a failure, not a qualified success. Wipe is unaffected: it reaches
     // here only when at least one block accepted, and its failed/accepted sets are disjoint.
@@ -1855,7 +1855,7 @@ static Iso15693PollerEvent iso15693_poller_success_or_partial(Iso15693Poller* in
     // addressed -- the same fabrication the truncation flag exists to prevent, one branch earlier in
     // this same function, and on the outcome with the MOST blocks above the cut. The guard's own
     // purpose survives: a cut run falls through to Partial, which names the clock and offers Retry
-    // rather than a Finish button under "Cloned 0/N".
+    // rather than "Only the UID".
     if(clone && !instance->pass_truncated && instance->clone_blocks_total > 0 &&
        instance->clone_failed_count >= instance->clone_blocks_total) {
         return Iso15693PollerEventFail;
@@ -1934,7 +1934,7 @@ static void iso15693_poller_finish_progress(Iso15693Poller* instance) {
 // The wipe's own UID check got no answer, but the sweep may already know: after a write to 56/57 it
 // re-reads the UID to stay addressed to the card, and a move seen there is as much an observation as
 // one made after the power-cycle. address_uid is the last UID the sweep took as the card's; if the
-// read after block 57 was missed it holds only the half block 56 moved, hence "Last read" on screen.
+// read after block 57 was missed it holds only the half block 56 moved, so the screen calls it "UID", without "now".
 static void iso15693_poller_note_wipe_moved_uid(Iso15693Poller* instance) {
     if(!instance->uid_moved_by_write) return;
     instance->uid_verified = true;
@@ -2043,7 +2043,7 @@ static NfcCommand
             // read never accumulates a run, so it walks past 56/57 whatever it claims. Staying short
             // of 56 takes A < 49 AND claim < 57 together.
             //
-            // So on a gen1 card this path can move the UID, report "Wipe failed", never run the check
+            // So on a gen1 card this path can move the UID, report "Not wiped", never run the check
             // and never say the check did not run -- the one path where the mitigation #255 describes
             // does not run at all. The short-circuit is left as it is.
             if(wiped == 0) {
@@ -2091,7 +2091,7 @@ static NfcCommand
         }
 
         if(instance->attempt_gen1) {
-            // Opt-in gen1 run (the user accepted it on the "not gen2 magic" screen) -- a clone or a
+            // Opt-in gen1 run (the user accepted it on the "Not a gen2 card" screen) -- a clone or a
             // bare Write-UID; both re-enter here with attempt_gen1 set. Mirror the gen2 flow: write
             // ONLY the gen1 UID sequence now, verify it in VerifyGen1, and write the data blocks there
             // only if the UID took -- so a non-magic tag that can't do gen1 loses at most the four
@@ -2167,7 +2167,7 @@ static NfcCommand
         }
         // gen2 changed the UID but not to the target: stop rather than compound it with gen1. Record
         // what came back. This proves the card is magic -- an inert tag cannot change its UID at
-        // all -- so it must not fall through to "not a magic tag", and the UID the card is now
+        // all -- so it must not fall through to "Not a magic card", and the UID the card is now
         // answering with is the only way the user can find it again.
         instance->uid_unexpected = true;
         memcpy(instance->uid_readback, readback, ISO15693_3_UID_SIZE);
@@ -2223,7 +2223,7 @@ static NfcCommand
             // gen1 UID sequence itself already went out as four ordinary WRITE BLOCKs into 56/57/62/63,
             // which any writable tag accepts. So on the tag this most likely is -- an ordinary one --
             // four blocks of user data are now gone. gen1_attempted carries that to the result screen;
-            // reporting only "not a magic tag" here would hide the damage the user consented to.
+            // reporting only "Not a magic card" here would hide the damage the user consented to.
             //
             // Unless the UID MOVED, just not to the target -- one half written and not the other, if a
             // frame was lost or the re-address between 56 and 57 missed. That card is gen1, and the
@@ -2315,7 +2315,7 @@ static NfcCommand iso15693_poller_nfc_callback(NfcGenericEvent event, void* cont
     }
 
     // On the FIRST activation of any write mode (write_state still Start, before any write step), tell
-    // the scene a card was detected so its screen switches from "apply the card" to "writing". Fires
+    // the scene a card was detected so its screen switches from "Hold a card" to "Writing". Fires
     // once, because write_step advances the state.
     // No Info-mode test needed: Info returns unconditionally above, which is what guarantees the
     // "Not sent in Info mode" half of CardDetected's contract.

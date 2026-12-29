@@ -6,7 +6,7 @@
 static void nfc_magic_scene_wipe_confirm_set_mf_classic(NfcMagicApp* instance, MagicModel* model) {
     const MfClassicData* target = nfc_device_get_data(instance->target_dev, NfcProtocolMfClassic);
     const MfcWritePlan plan = mfc_write_plan_make(target, NULL);
-    const uint16_t kept = plan.blocks_no_key + plan.blocks_locked;
+    const uint16_t kept = mfc_write_plan_get_kept(&plan);
     // Whether block 0 can be written shows only afterwards, except on a card that proved to be Gen 2
     const bool wipes_uid = (instance->protocol == NfcMagicProtocolGen2) &&
                            (mfc_write_plan_get_block(target, NULL, 0) == MfcBlockOk);

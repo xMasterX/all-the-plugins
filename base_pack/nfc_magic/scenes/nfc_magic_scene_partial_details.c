@@ -12,11 +12,12 @@ void nfc_magic_scene_partial_details_on_enter(void* context) {
     MagicModel* model = nfc_magic_app_open_screen(
         instance, MagicScreenText, partial.is_wipe ? "Not wiped" : "Not written", NULL);
     const uint16_t kept = partial.failed + partial.not_in_file;
-    if(kept == 1) {
-        strlcpy(model->info, partial.is_pages ? "1 page" : "1 block", sizeof(model->info));
-    } else {
-        snprintf(model->info, sizeof(model->info), "%u %s", kept, partial.unit);
-    }
+    snprintf(
+        model->info,
+        sizeof(model->info),
+        "%u %s",
+        kept,
+        nfc_magic_text_unit(partial.is_pages, kept));
     model->left = "Back";
     nfc_magic_partial_cat_details(instance, &partial, magic_view_get_text(instance->magic_view));
     nfc_magic_app_show_screen(instance);

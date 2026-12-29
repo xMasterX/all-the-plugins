@@ -4,9 +4,8 @@
 #include <stdint.h>
 
 // Append the indices of the set bits in `bitmap` (scanned over [0, count)) to `out`, ascending, as
-// space-separated decimals -- e.g. "5 6 7 ". Bit N is index N. These bitmaps mark which block/page
-// failed to write, and this list is shown on the Gen2, USCUID-UL and ISO15693 partial-result
-// screens.
+// space-separated decimals -- e.g. "5 6 7 ". Bit N is index N. The bitmap marks which blocks failed to
+// write, and the list is shown on the ISO15693 details screen.
 void nfc_magic_partial_details_append_indices(
     FuriString* out,
     const uint8_t* bitmap,

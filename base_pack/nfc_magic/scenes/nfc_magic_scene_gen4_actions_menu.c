@@ -26,6 +26,8 @@ bool nfc_magic_scene_gen4_actions_menu_on_event(void* context, SceneManagerEvent
         if(event.event == ItemIndexUnlock || event.event == ItemIndexReset) {
             scene_manager_set_scene_state(
                 instance->scene_manager, NfcMagicSceneGen4ActionsMenu, event.event);
+            // These come without a scan, so it may still be the last scanned card's
+            instance->protocol = NfcMagicProtocolGen4;
             consumed = true;
         }
         if(event.event == ItemIndexUnlock) {

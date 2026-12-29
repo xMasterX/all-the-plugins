@@ -11,8 +11,7 @@ extern "C" {
 // Shows one MagicModel at a time and turns the keys it draws into events. Up and Down move through a
 // list or a text without one, and Back is left to the navigation callback.
 
-// All below 100, where the app's own events start. A picked list item is its id instead, so an id
-// has to stay below these.
+// A picked list item is its id instead, so an id has to stay below these.
 typedef enum {
     MagicViewEventLeft = 90,
     MagicViewEventOk,
@@ -20,6 +19,8 @@ typedef enum {
     MagicViewEventHeld, // the bar of a hold is full
 } MagicViewEvent;
 
+// The event comes tagged with the screen it belongs to, see magic_view_take_event. The callback runs on
+// the input's thread or, for MagicViewEventHeld, on the timer's.
 typedef void (*MagicViewCallback)(void* context, uint32_t event);
 
 typedef struct MagicView MagicView;
@@ -29,6 +30,14 @@ MagicView* magic_view_alloc(MagicViewCallback callback, void* context);
 void magic_view_free(MagicView* instance);
 
 View* magic_view_get_view(MagicView* instance);
+
+/** True for an event of this view's callback. It is larger than any of an app's own. */
+bool magic_view_is_event(uint32_t event);
+
+/** Turns the callback's event into a MagicViewEvent or an item's id. False when the screen it was
+ *  pressed on is gone: an event waits in a queue, and by its turn another screen can be up, where the
+ *  same key means something else. */
+bool magic_view_take_event(MagicView* instance, uint32_t* event);
 
 /** Starts a new screen: the model comes back locked and empty but for these, so fill it in and call
  *  magic_view_commit without delay. info may be NULL. */

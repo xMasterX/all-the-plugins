@@ -11,6 +11,7 @@ MfcBlockPlan mfc_write_plan_get_block(
     furi_assert(target);
 
     if(source && !mf_classic_is_block_read(source, block_num)) return MfcBlockNotInFile;
+    if(block_num >= mf_classic_get_total_block_num(target->type)) return MfcBlockNotOnCard;
 
     switch(gen2_poller_check_block(target, block_num)) {
     case Gen2PollerBlockAccessNoKey:
@@ -46,7 +47,17 @@ MfcWritePlan mfc_write_plan_make(const MfClassicData* target, const MfClassicDat
         case MfcBlockNotInFile:
             plan.blocks_not_in_file++;
             break;
+        case MfcBlockNotOnCard:
+            plan.blocks_not_on_card++;
+            break;
         }
     }
     return plan;
+}
+
+uint16_t mfc_write_plan_get_kept(const MfcWritePlan* plan) {
+    furi_assert(plan);
+
+    return plan->blocks_no_key + plan->blocks_locked + plan->blocks_not_in_file +
+           plan->blocks_not_on_card;
 }

@@ -76,9 +76,7 @@ typedef struct {
 } UscuidUlPollerEventDataWriteProgress;
 
 typedef struct {
-    uint16_t pages_written; // pages successfully written before the failure
-    uint16_t pages_total; // pages that were to be written
-    bool card_lost; // the card was removed
+    bool card_lost; // the card was removed. Only the direct engine can tell, the backdoor one can't
 } UscuidUlPollerEventDataFail;
 
 // Soft-failure result: some pages were written and one or more were not. failed_bitmap lists the

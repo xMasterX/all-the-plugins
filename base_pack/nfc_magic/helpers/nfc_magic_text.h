@@ -2,6 +2,7 @@
 
 #include "../magic/protocols/gen4/gen4.h"
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -21,6 +22,9 @@ void nfc_magic_text_uid_short(char* out, size_t size, const uint8_t* uid, size_t
 // The same with the start of a 7-byte one left out, for beside a title: "..9A071180". The end is what
 // tells cards apart, the first byte is just the maker.
 void nfc_magic_text_uid_end(char* out, size_t size, const uint8_t* uid, size_t uid_len);
+
+// "blocks", or "block" for one of them, or the same of the pages of an Ultralight.
+const char* nfc_magic_text_unit(bool is_pages, uint16_t count);
 
 // The mode as the menus name it.
 const char* nfc_magic_text_shadow_mode(Gen4ShadowMode mode);

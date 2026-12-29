@@ -59,13 +59,12 @@ NfcCommand nfc_magic_scene_write_gen2_poller_callback(Gen2PollerEvent event, voi
             instance->view_dispatcher, NfcMagicCustomEventWorkerSuccess);
         command = NfcCommandStop;
     } else if(event.type == Gen2PollerEventTypePartial) {
-        instance->gen2_partial_blocks_total = event.data->partial.blocks_total;
-        instance->gen2_partial_failed_count = event.data->partial.failed_count;
+        instance->write_failed_count = event.data->partial.failed_count;
         instance->card_lost = event.data->partial.card_lost;
         memcpy(
-            instance->gen2_partial_failed_bitmap,
+            instance->write_failed_bitmap,
             event.data->partial.failed_bitmap,
-            sizeof(instance->gen2_partial_failed_bitmap));
+            sizeof(event.data->partial.failed_bitmap));
         view_dispatcher_send_custom_event(
             instance->view_dispatcher, NfcMagicCustomEventWorkerPartial);
         command = NfcCommandStop;
@@ -145,13 +144,11 @@ NfcCommand
         memcpy(
             instance->write_failed_bitmap,
             event.data->partial.failed_bitmap,
-            sizeof(instance->write_failed_bitmap));
+            sizeof(event.data->partial.failed_bitmap));
         view_dispatcher_send_custom_event(
             instance->view_dispatcher, NfcMagicCustomEventWorkerPartial);
         command = NfcCommandStop;
     } else if(event.type == UscuidUlPollerEventTypeFail) {
-        instance->write_progress_current = event.data->fail.pages_written;
-        instance->write_progress_total = event.data->fail.pages_total;
         instance->card_lost = event.data->fail.card_lost;
         view_dispatcher_send_custom_event(
             instance->view_dispatcher, NfcMagicCustomEventWorkerFail);
@@ -239,26 +236,26 @@ static void nfc_magic_scene_write_show_success(NfcMagicApp* instance) {
         nfc_magic_app_show_success(instance, NfcMagicSuccessWriteUid);
     } else if(nfc_magic_scene_write_is_wiping(instance)) {
         nfc_magic_app_show_success(instance, NfcMagicSuccessWipe);
-    } else if(nfc_magic_app_get_missing_blocks(instance, NULL) == 0) {
+    } else if(nfc_magic_app_get_source_gaps(instance) == 0) {
         nfc_magic_app_show_success(instance, NfcMagicSuccessWrite);
     } else {
-        instance->gen2_partial_blocks_total = nfc_magic_app_get_source_size(instance);
-        instance->gen2_partial_failed_count = 0;
-        memset(
-            instance->gen2_partial_failed_bitmap, 0, sizeof(instance->gen2_partial_failed_bitmap));
         scene_manager_next_scene(instance->scene_manager, NfcMagicScenePartial);
     }
 }
 
 static void nfc_magic_scene_write_show_fail(NfcMagicApp* instance) {
-    const bool card_lost = instance->card_lost;
     NfcMagicFailReason reason;
     if(nfc_magic_scene_write_is_writing_uid(instance)) {
-        reason = card_lost ? NfcMagicFailReasonWriteUidCardLost : NfcMagicFailReasonWriteUid;
+        // A card that was removed looks the same here as one that refused. Where the scan could not
+        // tell whether the card is magic, both are likely.
+        reason = (instance->protocol == NfcMagicProtocolClassic ||
+                  instance->protocol == NfcMagicProtocolUscuidUlNotDetected) ?
+                     NfcMagicFailReasonWriteUidMaybeNotMagic :
+                     NfcMagicFailReasonWriteUid;
     } else if(nfc_magic_scene_write_is_wiping(instance)) {
-        reason = card_lost ? NfcMagicFailReasonWipeCardLost : NfcMagicFailReasonWipe;
+        reason = instance->card_lost ? NfcMagicFailReasonWipeCardLost : NfcMagicFailReasonWipe;
     } else {
-        reason = card_lost ? NfcMagicFailReasonWriteCardLost : NfcMagicFailReasonWrite;
+        reason = instance->card_lost ? NfcMagicFailReasonWriteCardLost : NfcMagicFailReasonWrite;
     }
     nfc_magic_app_show_fail(instance, reason);
 }
@@ -277,7 +274,7 @@ static void nfc_magic_scene_write_show_progress(NfcMagicApp* instance) {
             instance,
             "Writing",
             furi_string_get_cstr(instance->file_name),
-            nfc_magic_app_get_source_unit(instance));
+            nfc_magic_app_is_source_in_pages(instance) ? "pages" : "blocks");
     }
 }
 
@@ -311,7 +308,13 @@ void nfc_magic_scene_write_on_enter(void* context) {
                                  instance->protocol == NfcMagicProtocolGen4);
     instance->write_progress_current = 0;
     instance->write_progress_total = is_total_known ? nfc_magic_app_get_source_size(instance) : 0;
+    if(nfc_magic_app_is_source_in_pages(instance) && is_total_known) {
+        // Of the gaps in a dump, a MIFARE Classic's are passed over and counted, while an Ultralight
+        // write ends where they begin
+        instance->write_progress_total -= nfc_magic_app_get_source_gaps(instance);
+    }
     instance->write_failed_count = 0;
+    memset(instance->write_failed_bitmap, 0, sizeof(instance->write_failed_bitmap));
     instance->card_lost = false;
     instance->gen2_card_changed = false;
     // This scene never runs a MIFARE Classic wipe, and the partial screen it leads to reads the flag.
@@ -319,7 +322,7 @@ void nfc_magic_scene_write_on_enter(void* context) {
 
     scene_manager_set_scene_state(
         instance->scene_manager, NfcMagicSceneWrite, NfcMagicSceneWriteStateCardSearch);
-    // A Write UID by hand doesn't need the card that was scanned
+    // An NfcV Write UID doesn't need the card that was scanned
     nfc_magic_app_show_card_search(
         instance,
         instance->protocol != NfcMagicProtocolIso15693 ||
@@ -403,7 +406,7 @@ void nfc_magic_scene_write_on_enter(void* context) {
                 instance);
         } else {
             // Clone the loaded ISO15693 image onto the magic card. The gen2 attempt runs first;
-            // if the user opted into the destructive gen1 retry on the "not gen2 magic" screen
+            // if the user opted into the destructive gen1 retry on the "Not a gen2 card" screen
             // (iso15693_force_gen1), run that instead.
             const Iso15693_3Data* source =
                 nfc_device_get_data(instance->source_dev, NfcProtocolIso15693_3);
@@ -543,7 +546,7 @@ bool nfc_magic_scene_write_on_event(void* context, SceneManagerEvent event) {
                 } else if(instance->iso15693_result.uid_unexpected) {
                     // The UID moved, just not to what was asked for. Ahead of every mode-specific
                     // reason below, because it is the one Fail that proves the card IS magic and
-                    // "Not a magic tag" would be exactly backwards.
+                    // "Not a magic card" would be exactly backwards.
                     reason = NfcMagicIso15693WriteFailReasonUidUnexpected;
                 } else if(
                     instance->iso15693_result.gen1_attempted &&
@@ -635,6 +638,10 @@ bool nfc_magic_scene_write_on_event(void* context, SceneManagerEvent event) {
             instance->protocol == NfcMagicProtocolClassic) {
             // The scene below can be the key search, which would start over and, with the card still
             // there, come right back here to write from block 0 again (#253).
+            nfc_magic_app_switch_to_card_menu(instance);
+            consumed = true;
+        } else if(nfc_magic_scene_write_is_wiping(instance)) {
+            // As the wipes that have a scene of their own do
             nfc_magic_app_switch_to_card_menu(instance);
             consumed = true;
         }

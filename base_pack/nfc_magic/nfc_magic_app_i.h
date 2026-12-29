@@ -106,9 +106,11 @@ typedef enum {
 // What the Fail scene reports, passed in its scene state. The text for each is in that scene.
 typedef enum {
     NfcMagicFailReasonWrite, // stopped partway
-    NfcMagicFailReasonWriteCardLost, // the card was removed before anything was written
+    NfcMagicFailReasonWriteCardLost, // the card was removed before a block was written
+    NfcMagicFailReasonWriteNoKeys, // no sector keys found, so the write never started
+    NfcMagicFailReasonWriteNoBlocks, // not one block can be written, so it never started either
     NfcMagicFailReasonWriteUid, // stopped partway
-    NfcMagicFailReasonWriteUidCardLost,
+    NfcMagicFailReasonWriteUidMaybeNotMagic, // or an ordinary card refused it
     // The next three come from the MIFARE Classic UID write (Gen2 and plain Classic), after the key
     // search.
     NfcMagicFailReasonUidNotRead, // sector 0's trailer wasn't read with the keys found
@@ -119,6 +121,7 @@ typedef enum {
     NfcMagicFailReasonWipe, // stopped partway
     NfcMagicFailReasonWipeCardLost, // the card was removed before a block was wiped
     NfcMagicFailReasonWipeNoKeys, // no sector keys found, so the wipe never started
+    NfcMagicFailReasonWipeNoBlocks,
     NfcMagicFailReasonDump,
     NfcMagicFailReasonSave, // the dump could not be saved to the SD card
     NfcMagicFailReasonGen4, // no answer to a Gen 4 command
@@ -166,7 +169,7 @@ typedef enum {
         // the card carries the source's UID and none of its data
     NfcMagicIso15693WriteFailReasonUidUnexpected, // the gen2 backdoor moved the UID, but to neither the
         // original nor the target. The card IS magic -- an inert tag cannot change its UID -- so it
-        // must not share the "not a magic tag" screen. The UID it answers with is in the result.
+        // must not share the "Not a magic card" screen. The UID it answers with is in the result.
         // A clone's re-read after a pass that reached 56/57 lands here the same way.
         // So does a gen1 sequence that leaves half a UID.
     NfcMagicIso15693WriteFailReasonGen1Failed, // the opt-in gen1 UID didn't verify. The sequence is
@@ -232,8 +235,9 @@ struct NfcMagicApp {
     // Of the write, wipe or dump that runs or ran last. In blocks, or pages for an Ultralight.
     uint16_t write_progress_current;
     uint16_t write_progress_total; // 0 while unknown, and for a UID write
-    uint16_t write_failed_count; // USCUID-UL: pages that didn't take (partial clone)
-    uint8_t write_failed_bitmap[USCUID_UL_FAILED_BITMAP_SIZE]; // bit N set = page N failed
+    // Not for ISO15693, which has iso15693_result
+    uint16_t write_failed_count; // no key, locked or refused. What the dump lacks isn't among them
+    uint8_t write_failed_bitmap[GEN2_POLLER_BLOCK_BITMAP_SIZE]; // bit N = block or page N failed
     uint8_t uscuid_ul_password[USCUID_UL_PWD_SIZE]; // PWD-AUTH password (direct/ATS tags)
     bool uscuid_ul_password_set; // auth before writes is armed
     bool uscuid_ul_is_wipe_mode; // Wipe = write a synthesized factory-default dump
@@ -250,10 +254,6 @@ struct NfcMagicApp {
     Gen2Poller* gen2_poller;
     bool gen2_poller_is_wipe_mode;
     bool gen2_card_changed; // the last failed run wrote something: search the keys again on a retry
-    // Gen2 wipe/clone partial, or a Gen1/Gen4 clone of a dump that lacks blocks
-    uint16_t gen2_partial_blocks_total; // blocks on the card/dump
-    uint16_t gen2_partial_failed_count; // blocks that couldn't be written (no key / read-only)
-    uint8_t gen2_partial_failed_bitmap[GEN2_POLLER_BLOCK_BITMAP_SIZE]; // bit N = block N not written
 
     Gen4Poller* gen4_poller;
     UscuidUlPoller* uscuid_ul_poller;
@@ -301,6 +301,10 @@ typedef enum {
     NfcMagicAppViewWidget,
 } NfcMagicAppView;
 
+_Static_assert(
+    sizeof(((NfcMagicApp*)0)->write_failed_bitmap) >= USCUID_UL_FAILED_BITMAP_SIZE,
+    "write_failed_bitmap must hold every page of a USCUID-UL");
+
 void nfc_magic_app_blink_start(NfcMagicApp* nfc_magic);
 
 void nfc_magic_app_blink_stop(NfcMagicApp* nfc_magic);
@@ -309,13 +313,24 @@ void nfc_magic_app_show_loading_popup(void* context, bool show);
 
 bool nfc_magic_load_from_file_select(NfcMagicApp* instance);
 
-// Counts the blocks a loaded MIFARE Classic dump lacks: the NFC app saves a card whose keys it did
-// not find all the same. A write leaves them alone on every card. bitmap, when not NULL, gets bit N
-// set for block N and holds GEN2_POLLER_BLOCK_BITMAP_SIZE bytes. 0 for a dump of another protocol.
-uint16_t nfc_magic_app_get_missing_blocks(const NfcMagicApp* instance, uint8_t* bitmap);
+// What the loaded dump holds is counted in blocks, or in pages for an Ultralight.
+bool nfc_magic_app_is_source_in_pages(const NfcMagicApp* instance);
 
-// True for a loaded MIFARE Classic dump without a single block, saved by the NFC app when no key was
-// found. There is nothing to write, and a Gen4 card would still get the dump's type and UID length.
+// The size of the card in the loaded dump, a MIFARE Classic or an Ultralight. 0 for any other.
+uint16_t nfc_magic_app_get_source_size(const NfcMagicApp* instance);
+
+// The NFC app also saves a card that it could not read in full. What the dump lacks is left alone by a
+// write, on every card.
+bool nfc_magic_app_is_in_source(const NfcMagicApp* instance, uint16_t index);
+
+uint16_t nfc_magic_app_get_source_gaps(const NfcMagicApp* instance);
+
+// True when the gap is just the pages with the password or the key, which a card never gives away. That
+// is how nearly every NTAG is saved, so it is no reason to warn.
+bool nfc_magic_app_is_only_password_missing(const NfcMagicApp* instance);
+
+// True for a dump with nothing in it but the UID. There is nothing to write, and a Gen4 card would still
+// get the dump's type and UID length.
 bool nfc_magic_app_is_source_empty(const NfcMagicApp* instance);
 
 // Leaves an operation for the menu it was started from. Its own scenes stay out of the way back:
@@ -362,12 +377,6 @@ MagicModel* nfc_magic_app_open_card_menu(NfcMagicApp* instance);
 
 // The scanned card in a word or two, for the headers.
 const char* nfc_magic_app_get_card_name(const NfcMagicApp* instance);
-
-// What the loaded file is counted in: "pages" for an Ultralight, else "blocks".
-const char* nfc_magic_app_get_source_unit(const NfcMagicApp* instance);
-
-// How many of them a Write goes through.
-uint16_t nfc_magic_app_get_source_size(const NfcMagicApp* instance);
 
 // The UID length Write UID would keep on the scanned tag: 4 or 7. 0 when the feature is not
 // offered for it: a Gen1 whose length is unknown, a Gen4 configured for a 10-byte UID, and any

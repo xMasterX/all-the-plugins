@@ -5,7 +5,7 @@
 // NfcMagicIso15693WriteFailReason. A verdict has a head and two short lines, so this shows the one thing
 // that matters most. Details has the rest.
 
-// How many blocks succeeded, saturating at zero. Three of the screens need that figure and all three
+// How many blocks succeeded, saturating at zero. Four of the screens need that figure and all of them
 // take it as a subtraction, so the reason it cannot be a bare one lives here.
 //
 // The total and the deduction are counted independently, whichever pair a caller passes.
@@ -15,7 +15,7 @@
 //
 // So the two are not halves of one count, and they can disagree: the tail-drop's keep branch can count
 // a proven-present block as failed while blocks_total stops at the highest block the card proved,
-// rendering "0 of 20 clear, 44 not" -- the example that branch carries in its own comment. That
+// rendering "0 of 20 clear, 44 not" -- the example that branch describes in its own comment. That
 // is guarded where it happens, in the sweep; this is what reaches the user if the guard fails. The
 // counts are unsigned, so an inversion would otherwise print near 65535.
 static uint16_t nfc_magic_iso15693_blocks_ok(uint16_t total, uint16_t bad) {
@@ -102,6 +102,7 @@ static bool
     case NfcMagicIso15693WriteFailReasonPartial:
     case NfcMagicIso15693WriteFailReasonNothingCloned:
     case NfcMagicIso15693WriteFailReasonWipeUidChanged:
+    case NfcMagicIso15693WriteFailReasonUidUnexpected:
         return true;
     default:
         return false;
@@ -219,20 +220,28 @@ static void nfc_magic_scene_iso15693_write_fail_set_partial(
     }
 
     char* line2 = model->message.line2;
-    if(result->pass_truncated) {
+    if(!bad && result->used_gen1 && result->gen1_data_lost) {
+        // No block failed, but the four that a gen1 card has no room for were not empty in the file.
+        // blocks_total leaves them out, so "60 of 60" would say that nothing is missing.
+        snprintf(model->message.head, MAGIC_TEXT_SIZE, "%u blocks written", total);
+        strlcpy(model->message.line1, "No room for the data of", MAGIC_TEXT_SIZE);
+        strlcpy(line2, "blocks 56, 57, 62, 63", MAGIC_TEXT_SIZE);
+    } else if(result->pass_truncated) {
         // A cut clone. First, since most of the count above is then blocks that nothing was sent to
         snprintf(line2, MAGIC_TEXT_SIZE, "Out of time at block %u", result->cut_block);
     } else if(result->capacity_confirmed && result->failed_count > 0) {
         // An unbroken run at the top of the card: it is smaller than the file
         strlcpy(line2, "The card is too small", MAGIC_TEXT_SIZE);
     } else if(result->used_gen1 && result->gen1_data_lost) {
-        strlcpy(line2, "56, 57, 62, 63 differ", MAGIC_TEXT_SIZE);
+        snprintf(model->message.line1, MAGIC_TEXT_SIZE, "%u not written,", bad);
+        strlcpy(line2, "nor 56, 57, 62, 63", MAGIC_TEXT_SIZE);
     } else if(result->identity_failed) {
         strlcpy(line2, "AFI, DSFID not set", MAGIC_TEXT_SIZE);
     }
 }
 
-// Not one block took a zero, so nothing about the card can have changed
+// Not one block acknowledged a zero. A gen1 card can still have moved its UID without a word, and no one
+// checks that here, see the wiped == 0 exit in iso15693_poller_write_step.
 static void nfc_magic_scene_iso15693_write_fail_set_nothing_wiped(
     const Iso15693PollerResult* result,
     MagicModel* model) {
@@ -320,20 +329,27 @@ void nfc_magic_scene_iso15693_write_fail_on_enter(void* context) {
     case NfcMagicIso15693WriteFailReasonWipeUidChanged:
         // In practice a gen1 card, whose 56/57 are its UID (#255). Without the UID it answers to now
         // the card is as good as lost. Blocks can be left uncleared too, so the counts come first.
-        model->title = "Wiped";
+        model->title = (result->failed_count || result->pass_truncated) ? "Partly wiped" : "Wiped";
         magic_model_set_message(model, InkGlyphUnknown, "The UID changed", NULL, NULL);
         snprintf(
             model->message.line1,
             MAGIC_TEXT_SIZE,
-            "%u of %u clear. It is now",
+            "%u of %u clear. UID:",
             nfc_magic_iso15693_blocks_ok(result->blocks_total, result->failed_count),
             result->blocks_total);
         nfc_magic_scene_iso15693_write_fail_set_uid(model, result->uid_readback);
         break;
     case NfcMagicIso15693WriteFailReasonUidUnexpected:
-        // It did respond to a magic command, so it is magic, see uid_unexpected
+        // It did respond to a magic command, so it is magic, see uid_unexpected. A clone can find this
+        // out after its data was written, so the title can't say that nothing was.
+        model->title = "Wrong UID";
         magic_model_set_message(
-            model, InkGlyphUnknown, "Not the UID you set", "It is magic, but now", NULL);
+            model,
+            InkGlyphUnknown,
+            (instance->iso15693_mode == NfcMagicIso15693ModeWriteUid) ? "Not the one you set" :
+                                                                        "Not the file's UID",
+            "It is magic, but now",
+            NULL);
         nfc_magic_scene_iso15693_write_fail_set_uid(model, result->uid_readback);
         break;
     case NfcMagicIso15693WriteFailReasonGen1Failed:

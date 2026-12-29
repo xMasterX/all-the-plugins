@@ -62,7 +62,7 @@ typedef enum {
         // indistinguishable from the card's capacity ending there: both loops re-check that the card
         // is present before making any capacity claim, and report this instead of a write result.
     Iso15693PollerEventCardDetected, // first activation of any write mode -- clone, wipe AND Write
-        // UID. Flips the shared write screen off "apply the card" onto "Writing" -- or "Wiping", which
+        // UID. Flips the shared write screen off "Hold a card" onto "Writing" -- or "Wiping", which
         // is the same screen picking its verb. Not sent in Info mode.
     Iso15693PollerEventWriteProgress, // some blocks done; read the result for the running counts.
         // Emitted a bounded number of times per pass, NOT per block -- see
@@ -212,7 +212,7 @@ typedef struct {
     // failures that weren't a clean top-of-card tail. -> Partial. In wipe mode this is every block the
     // report holds against the card, which is more than the ones that still held data: interior blocks
     // that answered nothing are folded in too (they cannot be shown clear, so they fail closed), as are
-    // blocks proven present by the activation cache. It prints to the user as "Not cleared: %u" and
+    // blocks proven present by the activation cache. It prints to the user as "%u not cleared" and
     // names indices in Details, so it has to be the whole set.
     uint16_t failed_count;
     // Empty blocks that failed and form a contiguous run at the top of the card (past physical
@@ -266,7 +266,7 @@ typedef struct {
     // genuinely larger than the card's physical capacity. False for a scattered or anomalous failure,
     // which is reported generically with no capacity claim -- and false for ANY cut run, however
     // tail-shaped its failures look, since a cut cannot establish that memory stops rather than that
-    // time did. That costs a real "Card too small" on a card so much smaller than its source that the
+    // time did. That costs a real "The card is too small" on a card so much smaller than its source that the
     // failure run alone spends the budget; the .c argues the trade at failures_are_top_tail.
     bool capacity_confirmed;
     // The source reported an AFI / DSFID, but after the write GET SYSTEM INFO did not read that field
@@ -280,7 +280,7 @@ typedef struct {
     // blocks_total gives.
     uint16_t blocks_done;
     // Fail: the gen2 backdoor moved the UID to neither the original nor the target. That PROVES the
-    // card is magic -- an inert tag cannot change its UID -- so it is not "not a magic tag".
+    // card is magic -- an inert tag cannot change its UID -- so it is not "Not a magic card".
     // uid_readback holds what the card answered with, which is the only way back to it.
     // A clone's re-read after a pass that reached 56/57 sets it too, on a UID other than the target.
     // So does a gen1 sequence that leaves half a UID.

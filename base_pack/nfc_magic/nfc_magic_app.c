@@ -5,6 +5,9 @@ bool nfc_magic_app_custom_event_callback(void* context, uint32_t event) {
     furi_assert(context);
     NfcMagicApp* instance = context;
 
+    if(magic_view_is_event(event) && !magic_view_take_event(instance->magic_view, &event)) {
+        return true; // a key that was pressed on a screen that is gone
+    }
     return scene_manager_handle_custom_event(instance->scene_manager, event);
 }
 
@@ -244,6 +247,32 @@ static bool nfc_magic_has_shadow_file_internal(NfcMagicApp* instance, FuriString
     return has_shadow_file;
 }
 
+// The firmware loads a MIFARE Classic dump of an old format, before "Data format version: 2", but marks
+// none of its blocks as read: that format had no way to tell. A sector that was never read is all zeros
+// in it, and zeros are not valid access bits, so those tell. Without this such a file looks empty.
+static void nfc_magic_app_restore_read_blocks(NfcDevice* device) {
+    if(nfc_device_get_protocol(device) != NfcProtocolMfClassic) return;
+
+    MfClassicData* data = mf_classic_alloc();
+    mf_classic_copy(data, nfc_device_get_data(device, NfcProtocolMfClassic));
+    const uint16_t blocks_total = mf_classic_get_total_block_num(data->type);
+
+    bool is_marked = false;
+    for(uint16_t i = 0; i < blocks_total && !is_marked; i++) {
+        is_marked = mf_classic_is_block_read(data, i);
+    }
+    if(!is_marked) {
+        for(uint16_t i = 0; i < blocks_total; i++) {
+            const MfClassicSectorTrailer* trailer =
+                mf_classic_get_sector_trailer_by_sector(data, mf_classic_get_sector_by_block(i));
+            const uint8_t* bits = trailer->access_bits.data;
+            if(bits[0] || bits[1] || bits[2]) FURI_BIT_SET(data->block_read_mask[i / 32], i % 32);
+        }
+        nfc_device_set_data(device, NfcProtocolMfClassic, data);
+    }
+    mf_classic_free(data);
+}
+
 bool nfc_magic_load_file(NfcMagicApp* instance, FuriString* path, bool show_dialog) {
     furi_assert(instance);
     furi_assert(path);
@@ -263,6 +292,7 @@ bool nfc_magic_load_file(NfcMagicApp* instance, FuriString* path, bool show_dial
     result = nfc_device_load(instance->source_dev, furi_string_get_cstr(load_path));
 
     if(result) {
+        nfc_magic_app_restore_read_blocks(instance->source_dev);
         path_extract_filename(load_path, instance->file_name, true);
     }
 
@@ -318,32 +348,65 @@ uint8_t nfc_magic_app_get_write_uid_len(const NfcMagicApp* instance) {
     }
 }
 
-uint16_t nfc_magic_app_get_missing_blocks(const NfcMagicApp* instance, uint8_t* bitmap) {
+bool nfc_magic_app_is_source_in_pages(const NfcMagicApp* instance) {
     furi_assert(instance);
 
-    if(bitmap) memset(bitmap, 0, GEN2_POLLER_BLOCK_BITMAP_SIZE);
-    if(nfc_device_get_protocol(instance->source_dev) != NfcProtocolMfClassic) return 0;
+    return nfc_device_get_protocol(instance->source_dev) == NfcProtocolMfUltralight;
+}
 
-    const MfClassicData* mfc_data =
-        nfc_device_get_data(instance->source_dev, NfcProtocolMfClassic);
-    const uint16_t total_blocks = mf_classic_get_total_block_num(mfc_data->type);
-    uint16_t missing = 0;
-    for(uint16_t i = 0; i < total_blocks; i++) {
-        if(mf_classic_is_block_read(mfc_data, i)) continue;
-        if(bitmap) bitmap[i >> 3] |= (1u << (i & 7u));
-        missing++;
+uint16_t nfc_magic_app_get_source_size(const NfcMagicApp* instance) {
+    furi_assert(instance);
+
+    const NfcProtocol protocol = nfc_device_get_protocol(instance->source_dev);
+    if(protocol == NfcProtocolMfClassic) {
+        const MfClassicData* data = nfc_device_get_data(instance->source_dev, protocol);
+        return mf_classic_get_total_block_num(data->type);
     }
-    return missing;
+    if(protocol == NfcProtocolMfUltralight) {
+        const MfUltralightData* data = nfc_device_get_data(instance->source_dev, protocol);
+        return MAX(data->pages_total, data->pages_read);
+    }
+    return 0;
+}
+
+bool nfc_magic_app_is_in_source(const NfcMagicApp* instance, uint16_t index) {
+    furi_assert(instance);
+
+    const NfcProtocol protocol = nfc_device_get_protocol(instance->source_dev);
+    if(protocol == NfcProtocolMfClassic) {
+        return mf_classic_is_block_read(
+            nfc_device_get_data(instance->source_dev, protocol), index);
+    }
+    if(protocol == NfcProtocolMfUltralight) {
+        const MfUltralightData* data = nfc_device_get_data(instance->source_dev, protocol);
+        return index < data->pages_read;
+    }
+    return true;
+}
+
+uint16_t nfc_magic_app_get_source_gaps(const NfcMagicApp* instance) {
+    const uint16_t size = nfc_magic_app_get_source_size(instance);
+    uint16_t gaps = 0;
+    for(uint16_t i = 0; i < size; i++) {
+        if(!nfc_magic_app_is_in_source(instance, i)) gaps++;
+    }
+    return gaps;
+}
+
+bool nfc_magic_app_is_only_password_missing(const NfcMagicApp* instance) {
+    furi_assert(instance);
+
+    if(!nfc_magic_app_is_source_in_pages(instance)) return false;
+    const MfUltralightData* data =
+        nfc_device_get_data(instance->source_dev, NfcProtocolMfUltralight);
+    if(data->type == MfUltralightTypeMfulC) return !mf_ultralight_3des_key_valid(data);
+    const uint8_t password_page = mf_ultralight_get_pwd_page_num(data->type);
+    return password_page && data->pages_read == password_page;
 }
 
 bool nfc_magic_app_is_source_empty(const NfcMagicApp* instance) {
-    furi_assert(instance);
-
-    if(nfc_device_get_protocol(instance->source_dev) != NfcProtocolMfClassic) return false;
-    const MfClassicData* mfc_data =
-        nfc_device_get_data(instance->source_dev, NfcProtocolMfClassic);
-    return nfc_magic_app_get_missing_blocks(instance, NULL) ==
-           mf_classic_get_total_block_num(mfc_data->type);
+    const uint16_t size = nfc_magic_app_get_source_size(instance);
+    return size && nfc_magic_app_get_source_gaps(instance) == size;
 }
 
 void nfc_magic_app_switch_to_card_menu(NfcMagicApp* instance) {
@@ -477,28 +540,6 @@ const char* nfc_magic_app_get_card_name(const NfcMagicApp* instance) {
     default:
         return nfc_magic_protocols_get_name(instance->protocol);
     }
-}
-
-const char* nfc_magic_app_get_source_unit(const NfcMagicApp* instance) {
-    furi_assert(instance);
-
-    return (nfc_device_get_protocol(instance->source_dev) == NfcProtocolMfUltralight) ? "pages" :
-                                                                                        "blocks";
-}
-
-uint16_t nfc_magic_app_get_source_size(const NfcMagicApp* instance) {
-    furi_assert(instance);
-
-    const NfcProtocol protocol = nfc_device_get_protocol(instance->source_dev);
-    if(protocol == NfcProtocolMfClassic) {
-        const MfClassicData* data = nfc_device_get_data(instance->source_dev, protocol);
-        return mf_classic_get_total_block_num(data->type);
-    }
-    if(protocol == NfcProtocolMfUltralight) {
-        const MfUltralightData* data = nfc_device_get_data(instance->source_dev, protocol);
-        return data->pages_read;
-    }
-    return 0;
 }
 
 void nfc_magic_app_start_write_uid(NfcMagicApp* instance) {

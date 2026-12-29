@@ -10,6 +10,7 @@ void nfc_magic_scene_partial_on_enter(void* context) {
     NfcMagicPartial partial;
     nfc_magic_partial_get(instance, &partial);
     const uint16_t kept = partial.failed + partial.not_in_file;
+    const char* unit = nfc_magic_text_unit(partial.is_pages, partial.total);
 
     MagicModel* model = nfc_magic_app_open_screen(
         instance, MagicScreenMessage, NULL, nfc_magic_app_get_card_name(instance));
@@ -25,7 +26,7 @@ void nfc_magic_scene_partial_on_enter(void* context) {
             "%u of %u %s,",
             partial.total - kept,
             partial.total,
-            partial.unit);
+            unit);
         snprintf(
             model->message.line2,
             MAGIC_TEXT_SIZE,
@@ -41,7 +42,7 @@ void nfc_magic_scene_partial_on_enter(void* context) {
             "%u of %u %s",
             partial.total - kept,
             partial.total,
-            partial.unit);
+            unit);
         snprintf(
             model->message.line1,
             MAGIC_TEXT_SIZE,

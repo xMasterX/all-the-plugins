@@ -5,6 +5,10 @@
 #define FRAME_HOLD_MS (50)
 #define FRAME_BUSY_MS (100)
 
+// An event is the tag of its screen above the event itself
+#define EVENT_BITS (8)
+#define EVENT_MASK ((1u << EVENT_BITS) - 1)
+
 struct MagicView {
     View* view;
     FuriTimer* timer;
@@ -12,6 +16,7 @@ struct MagicView {
     MagicViewCallback callback;
     void* context;
     uint8_t pressed; // a bit for each key that went down on this screen
+    uint16_t tag; // of the screen that is shown, never 0
 };
 
 static void magic_view_draw_callback(Canvas* canvas, void* model) {
@@ -22,16 +27,18 @@ static void magic_view_draw_callback(Canvas* canvas, void* model) {
 static void magic_view_timer_callback(void* context) {
     MagicView* instance = context;
     bool held = false;
+    uint32_t tag = 0;
     with_view_model(
         instance->view,
         MagicModel * model,
         {
+            tag = instance->tag;
             model->phase++;
             held = ink_hold_progress(&model->hold, furi_get_tick()) >= 1.f;
             if(held) ink_hold_set(&model->hold, false, 0);
         },
         true);
-    if(held) instance->callback(instance->context, MagicViewEventHeld);
+    if(held) instance->callback(instance->context, (tag << EVENT_BITS) | MagicViewEventHeld);
 }
 
 static void magic_view_set_hold(MagicView* instance, bool down) {
@@ -45,6 +52,14 @@ static void magic_view_set_hold(MagicView* instance, bool down) {
     } else {
         furi_timer_stop(instance->timer);
     }
+}
+
+// Not for a screen without a hold: the timer moves its busy bar
+static void magic_view_stop_hold(MagicView* instance) {
+    bool holds = false;
+    with_view_model(
+        instance->view, MagicModel * model, { holds = model->hold_action != NULL; }, false);
+    if(holds) magic_view_set_hold(instance, false);
 }
 
 // Up and Down. True when there is something on the screen for them to move.
@@ -87,7 +102,11 @@ static bool magic_view_get_event(const MagicModel* model, InputKey key, uint32_t
 
 static bool magic_view_input_callback(InputEvent* input, void* context) {
     MagicView* instance = context;
-    if(input->key == InputKeyBack) return false;
+    if(input->key == InputKeyBack) {
+        // It leaves once it is let go, so the hold has to end before that
+        if(input->type == InputTypePress) magic_view_stop_hold(instance);
+        return false;
+    }
 
     // The rest of a press that began on the screen before says nothing here
     const uint8_t key = 1u << input->key;
@@ -119,7 +138,9 @@ static bool magic_view_input_callback(InputEvent* input, void* context) {
     if(holds && (input->type == InputTypePress || input->type == InputTypeRelease)) {
         magic_view_set_hold(instance, hold_key && input->type == InputTypePress);
     }
-    if(named) instance->callback(instance->context, event);
+    if(named) {
+        instance->callback(instance->context, ((uint32_t)instance->tag << EVENT_BITS) | event);
+    }
     return true;
 }
 
@@ -141,6 +162,14 @@ static void magic_view_enter_callback(void* context) {
 static void magic_view_exit_callback(void* context) {
     MagicView* instance = context;
     instance->pressed = 0;
+    with_view_model(
+        instance->view,
+        MagicModel * model,
+        {
+            UNUSED(model);
+            if(++instance->tag == 0) instance->tag = 1;
+        },
+        false);
     magic_view_set_hold(instance, false);
 }
 
@@ -150,6 +179,7 @@ MagicView* magic_view_alloc(MagicViewCallback callback, void* context) {
     MagicView* instance = malloc(sizeof(MagicView));
     instance->callback = callback;
     instance->context = context;
+    instance->tag = 1;
     instance->text = furi_string_alloc();
     instance->timer = furi_timer_alloc(magic_view_timer_callback, FuriTimerTypePeriodic, instance);
     instance->view = view_alloc();
@@ -174,6 +204,19 @@ void magic_view_free(MagicView* instance) {
 View* magic_view_get_view(MagicView* instance) {
     furi_assert(instance);
     return instance->view;
+}
+
+bool magic_view_is_event(uint32_t event) {
+    return event > EVENT_MASK;
+}
+
+bool magic_view_take_event(MagicView* instance, uint32_t* event) {
+    furi_assert(instance);
+    furi_assert(event);
+
+    const uint32_t tag = *event >> EVENT_BITS;
+    *event &= EVENT_MASK;
+    return tag == instance->tag;
 }
 
 MagicModel*

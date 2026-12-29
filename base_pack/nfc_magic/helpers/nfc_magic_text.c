@@ -30,6 +30,11 @@ void nfc_magic_text_uid_end(char* out, size_t size, const uint8_t* uid, size_t u
     nfc_magic_text_hex(out + 2, size - 2, uid + 3, 4, 4);
 }
 
+const char* nfc_magic_text_unit(bool is_pages, uint16_t count) {
+    if(is_pages) return (count == 1) ? "page" : "pages";
+    return (count == 1) ? "block" : "blocks";
+}
+
 const char* nfc_magic_text_shadow_mode(Gen4ShadowMode mode) {
     switch(mode) {
     case Gen4ShadowModePreWrite:

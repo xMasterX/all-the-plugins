@@ -7,16 +7,18 @@
 - **New look.** The menus, scan, questions, progress and results are drawn with the
   [Ink](https://github.com/DarkFlippers/flipper-ink) UI kit. The keyboard, the byte editor, the file
   list and the long info pages stay as they were.
-- **A result stays until you leave it.** It names the card, the file and the UID, and **Finish** goes to
-  the start menu. After a failure OK is **Retry**, and Back goes to the card's menu.
+- **A result stays until you leave it.** After a full write it names the card, the file and the UID, and
+  **Finish** goes to the start menu. After a failure Back goes to the card's menu, and OK is **Retry**
+  where another try can help.
 - **What can't be undone has to be held.** Hold Right to wipe a card, to reset a Gen 4 card, to set its
   password, to use a password on an Ultralight, or to try gen1 on an NfcV card. A wipe of a
-  Gen 1, Gen 2 or Gen 4 card used to start without a question. A plain write still takes one press.
+  Gen 1, Gen 2 or Gen 4 card could start without a question. A plain write still takes one press.
 - **All warnings before a write are on one screen**, with the number of blocks that keep their old data.
   Hold OK to write anyway.
 - **Write, Wipe and Dump count the blocks** on every type of card.
 - **A partial write or wipe says how many blocks are left and why.** Details lists them by sector: no
-  key, locked, refused by the card, or not in the file.
+  key, locked, refused by the card, not in the file, or not on the card.
+- **The Gen 4 menu shows the shadow mode, the direct write mode and whether a password is set.**
 
 ### Fixed
 
@@ -27,7 +29,14 @@
 - **Blocks that a file lacks are left alone.** The NFC app also saves a MIFARE Classic card whose keys it
   did not all find. Gen 1 and Gen 4 wrote those blocks as zeros, keys and access bits included, which
   leaves a sector that no reader can open. The app now counts them before and after the write, and
-  refuses a file without a single block.
+  refuses a file without a single block. An Ultralight or NTAG file that was not read to the end is
+  counted the same way.
+- **A Gen 2 or MIFARE Classic card that keeps its old UID is reported.** Some cards confirm the write to
+  block 0 and ignore it. The app now reads the block back.
+- **A dump of a Gen 1 card with a 7-byte UID has the right UID, SAK and ATQA.** It was saved as a card
+  with a 4-byte UID.
+- **A Gen 4 wipe that stops partway can be tried again on a card with a password.** The wipe resets the
+  password first, and the app went on using the old one.
 
 ## 2.5
 

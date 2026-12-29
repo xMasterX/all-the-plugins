@@ -18,9 +18,8 @@ typedef enum {
 } DictAttackState;
 
 // The dict attack owns exactly one key source at a time: a KeysDict for a dictionary phase, a
-// MfcKeyCache for the key cache phase. Freeing through here and dropping the pointer keeps every
-// exit path -- the phase chain, the scene's on_exit, from freeing the
-// same one twice.
+// MfcKeyCache for the key cache phase. Freeing through here and dropping the pointer keeps the phase
+// chain and the scene's on_exit from freeing the same one twice.
 static void nfc_dict_attack_free_keys(NfcMagicApp* instance) {
     furi_assert(instance);
 
@@ -368,37 +367,40 @@ static void nfc_magic_scene_mf_classic_dict_attack_proceed_to_write_uid(NfcMagic
     }
 }
 
-// A Gen2 card that takes the whole file needs no question. A plain MIFARE Classic one always gets
-// it, since nothing so far has told whether its block 0 can be written.
-static bool nfc_magic_scene_mf_classic_dict_attack_needs_confirm(const NfcMagicApp* instance) {
-    if(instance->protocol != NfcMagicProtocolGen2) return true;
-
-    const MfcWritePlan plan = mfc_write_plan_make(
-        nfc_device_get_data(instance->target_dev, NfcProtocolMfClassic),
-        nfc_device_get_data(instance->source_dev, NfcProtocolMfClassic));
-    return plan.blocks_no_key || plan.blocks_locked || plan.blocks_not_in_file;
-}
-
 static void nfc_magic_scene_mf_classic_dict_attack_proceed_to_write(NfcMagicApp* instance) {
     if(instance->write_uid_mode) {
         nfc_magic_scene_mf_classic_dict_attack_proceed_to_write_uid(instance);
         return;
     }
 
-    // A wipe authenticates each sector with a found key; with none found it can only fail. Skip the
-    // question (which implies a workable "proceed") and report the real reason directly -- ahead of
-    // the read-success cue/deed below, which would otherwise chirp success on a dead wipe.
-    if(instance->gen2_poller_is_wipe_mode && instance->nfc_dict_context.keys_found == 0) {
-        nfc_magic_app_show_fail(instance, NfcMagicFailReasonWipeNoKeys);
+    const bool is_wipe = instance->gen2_poller_is_wipe_mode;
+    const MfcWritePlan plan = mfc_write_plan_make(
+        nfc_device_get_data(instance->target_dev, NfcProtocolMfClassic),
+        is_wipe ? NULL : nfc_device_get_data(instance->source_dev, NfcProtocolMfClassic));
+    const uint16_t kept = mfc_write_plan_get_kept(&plan);
+
+    // Every block needs a key, so without one that opens it the run can only fail. Skip the question
+    // (which implies a workable "proceed") and report the real reason directly -- ahead of the
+    // read-success cue/deed below, which would otherwise chirp success on a dead run.
+    if(instance->nfc_dict_context.keys_found == 0) {
+        nfc_magic_app_show_fail(
+            instance, is_wipe ? NfcMagicFailReasonWipeNoKeys : NfcMagicFailReasonWriteNoKeys);
+        return;
+    }
+    if(kept == plan.blocks_total) {
+        nfc_magic_app_show_fail(
+            instance, is_wipe ? NfcMagicFailReasonWipeNoBlocks : NfcMagicFailReasonWriteNoBlocks);
         return;
     }
 
     nfc_magic_scene_mf_classic_dict_attack_notify_read(instance);
     dolphin_deed(DolphinDeedNfcReadSuccess);
 
-    if(instance->gen2_poller_is_wipe_mode) {
+    if(is_wipe) {
         scene_manager_next_scene(instance->scene_manager, NfcMagicSceneWipeConfirm);
-    } else if(nfc_magic_scene_mf_classic_dict_attack_needs_confirm(instance)) {
+    } else if(kept || instance->protocol != NfcMagicProtocolGen2) {
+        // A plain MIFARE Classic card is always asked about: nothing so far has told whether its
+        // block 0 can be written
         scene_manager_next_scene(instance->scene_manager, NfcMagicSceneWriteConfirm);
     } else {
         scene_manager_next_scene(instance->scene_manager, NfcMagicSceneWrite);

@@ -504,8 +504,6 @@ static NfcCommand uscuid_ul_poller_auth_failed_handler(UscuidUlPoller* instance)
 
 static NfcCommand uscuid_ul_poller_fail_handler(UscuidUlPoller* instance) {
     instance->event.type = UscuidUlPollerEventTypeFail;
-    instance->event_data.fail.pages_written = instance->written;
-    instance->event_data.fail.pages_total = instance->pages_total;
     instance->event_data.fail.card_lost = instance->card_lost;
     NfcCommand command = instance->callback(instance->event, instance->context);
     instance->state = UscuidUlPollerStateIdle;

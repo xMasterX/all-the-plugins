@@ -67,7 +67,7 @@ void nfc_magic_scene_magic_info_on_enter(void* context) {
             model,
             InkGlyphUnknown,
             "MIFARE Classic",
-            "Sector 0 key unknown:",
+            "Maybe an ordinary card:",
             "only a write can tell");
         break;
     case NfcMagicProtocolUscuidUlNotDetected:

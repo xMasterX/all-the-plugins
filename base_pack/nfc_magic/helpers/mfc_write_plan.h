@@ -15,6 +15,7 @@ typedef enum {
     MfcBlockNoKey, // no key was found for its sector
     MfcBlockLocked, // the access bits let none of the found keys write it, nor reset them
     MfcBlockNotInFile, // the dump lacks it, so the card keeps what it has
+    MfcBlockNotOnCard, // the dump is of a larger card
 } MfcBlockPlan;
 
 typedef struct {
@@ -22,6 +23,7 @@ typedef struct {
     uint16_t blocks_no_key;
     uint16_t blocks_locked;
     uint16_t blocks_not_in_file;
+    uint16_t blocks_not_on_card;
     uint8_t sectors_no_key;
 } MfcWritePlan;
 
@@ -32,6 +34,9 @@ MfcBlockPlan mfc_write_plan_get_block(
     uint16_t block_num);
 
 MfcWritePlan mfc_write_plan_make(const MfClassicData* target, const MfClassicData* source);
+
+// The blocks that won't be written, whatever the reason.
+uint16_t mfc_write_plan_get_kept(const MfcWritePlan* plan);
 
 #ifdef __cplusplus
 }

@@ -49,13 +49,12 @@ NfcCommand nfc_magic_scene_wipe_gen2_poller_callback(Gen2PollerEvent event, void
             instance->view_dispatcher, NfcMagicCustomEventWorkerSuccess);
         command = NfcCommandStop;
     } else if(event.type == Gen2PollerEventTypePartial) {
-        instance->gen2_partial_blocks_total = event.data->partial.blocks_total;
-        instance->gen2_partial_failed_count = event.data->partial.failed_count;
+        instance->write_failed_count = event.data->partial.failed_count;
         instance->card_lost = event.data->partial.card_lost;
         memcpy(
-            instance->gen2_partial_failed_bitmap,
+            instance->write_failed_bitmap,
             event.data->partial.failed_bitmap,
-            sizeof(instance->gen2_partial_failed_bitmap));
+            sizeof(event.data->partial.failed_bitmap));
         view_dispatcher_send_custom_event(
             instance->view_dispatcher, NfcMagicCustomEventWorkerPartial);
         command = NfcCommandStop;
@@ -114,6 +113,8 @@ void nfc_magic_scene_wipe_on_enter(void* context) {
     nfc_magic_app_blink_start(instance);
 
     instance->write_progress_current = 0;
+    instance->write_failed_count = 0;
+    memset(instance->write_failed_bitmap, 0, sizeof(instance->write_failed_bitmap));
     instance->card_lost = false;
     instance->gen2_card_changed = false;
 
@@ -191,6 +192,9 @@ void nfc_magic_scene_wipe_on_exit(void* context) {
         gen2_poller_free(instance->gen2_poller);
     } else if(instance->protocol == NfcMagicProtocolGen4) {
         gen4_poller_stop(instance->gen4_poller);
+        // The wipe starts with the default config, password included. When it stops after that, the
+        // card's menu and a retry need the password that the card has now.
+        instance->gen4_password = gen4_poller_get_password(instance->gen4_poller);
         gen4_poller_free(instance->gen4_poller);
     }
     scene_manager_set_scene_state(
