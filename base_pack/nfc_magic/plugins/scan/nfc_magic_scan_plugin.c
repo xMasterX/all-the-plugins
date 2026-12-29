@@ -35,7 +35,6 @@ static void nfc_magic_scan_start(NfcMagicApp* instance) {
 static void nfc_magic_scan_stop(NfcMagicApp* instance) {
     nfc_magic_scanner_stop(instance->scanner);
     nfc_magic_scanner_free(instance->scanner);
-    instance->scanner = NULL;
 }
 
 static const NfcMagicPlugin nfc_magic_scan_plugin = {

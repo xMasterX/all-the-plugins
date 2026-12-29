@@ -2,7 +2,6 @@
 
 #include "uscuid_ul.h"
 #include <nfc/nfc.h>
-#include <nfc/protocols/mf_ultralight/mf_ultralight.h>
 
 #ifdef __cplusplus
 extern "C" {

@@ -29,7 +29,7 @@ typedef enum {
 typedef enum {
     NfcMagicPluginErrorNone,
     NfcMagicPluginErrorMemory,
-    NfcMagicPluginErrorFile, // missing, or not of this version of the app
+    NfcMagicPluginErrorFile, // missing, damaged, or not for this app or firmware
 } NfcMagicPluginError;
 
 typedef struct {
@@ -43,11 +43,10 @@ typedef struct {
     const NfcMagicPluginScene* scenes;
     size_t scenes_count;
 
-    // The work of a scene that is not in the plugin: the scan, or the write or wipe that most cards share.
-    // See nfc_magic_app_start_work. NULL when the plugin has nothing of the kind.
+    // The jobs, see nfc_magic_app_start_job. NULL when the plugin has none.
     void (*start)(NfcMagicApp* instance);
     void (*stop)(NfcMagicApp* instance);
-    // The blocks done so far. NULL when the work keeps write_progress_current up to date itself.
+    // The blocks done so far. NULL when the job keeps write_progress_current up to date itself.
     uint16_t (*get_progress)(const NfcMagicApp* instance);
 } NfcMagicPlugin;
 

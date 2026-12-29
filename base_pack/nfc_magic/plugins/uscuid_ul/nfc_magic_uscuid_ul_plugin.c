@@ -15,7 +15,7 @@ static NfcCommand nfc_magic_uscuid_ul_callback(UscuidUlPollerEvent event, void* 
     } else if(event.type == UscuidUlPollerEventTypeRequestMode) {
         if(instance->write_uid_mode) {
             event.data->poller_mode.mode = UscuidUlPollerModeWriteUid;
-        } else if(instance->uscuid_ul_is_wipe_mode) {
+        } else if(instance->job == NfcMagicJobWipe) {
             event.data->poller_mode.mode = UscuidUlPollerModeWipe;
         } else {
             event.data->poller_mode.mode = UscuidUlPollerModeWrite;
@@ -54,7 +54,6 @@ static NfcCommand nfc_magic_uscuid_ul_callback(UscuidUlPollerEvent event, void* 
     return command;
 }
 
-// The wipe is a write of blanks, uscuid_ul_is_wipe_mode says which of the two it is.
 static void nfc_magic_uscuid_ul_start(NfcMagicApp* instance) {
     instance->uscuid_ul_poller = uscuid_ul_poller_alloc(instance->nfc);
     // Pick the write transport from detection: direct (CUID/ATS) vs backdoor wakeup.

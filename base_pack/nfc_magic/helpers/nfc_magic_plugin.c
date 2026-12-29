@@ -3,6 +3,7 @@
 #include "../nfc_magic_api_table.h"
 #include "../scenes/nfc_magic_scene.h"
 
+#include <core/memmgr_heap.h>
 #include <flipper_application/flipper_application.h>
 #include <flipper_application/plugins/composite_resolver.h>
 #include <loader/firmware_api/firmware_api.h>
@@ -11,11 +12,17 @@
 
 #define NFC_MAGIC_PLUGIN_PATH_SIZE (64)
 
+// What has to be free next to a plugin, in one piece. Its work takes up to about 21 KB: a Gen 2 write has
+// the dump, the card's keys and three more of that size in its poller. An allocation that fails is a
+// crash, so this is asked before there is any.
+#define NFC_MAGIC_PLUGIN_WORK_MEMORY (24 * 1024)
+
 struct NfcMagicPluginLoader {
     Storage* storage;
     CompositeApiResolver* resolver;
-    FlipperApplication* application; // NULL when nothing is loaded
-    NfcMagicPluginId id;
+    NfcMagicPluginId
+        id; // NfcMagicPluginIdNone when nothing is loaded, and the next two are NULL then
+    FlipperApplication* application;
     const NfcMagicPlugin* plugin;
 };
 
@@ -47,11 +54,24 @@ void nfc_magic_plugin_loader_free(NfcMagicPluginLoader* instance) {
     free(instance);
 }
 
-static NfcMagicPluginError
-    nfc_magic_plugin_loader_map(FlipperApplication* application, const char* path) {
+static bool nfc_magic_plugin_loader_has_work_memory(void) {
+    return memmgr_heap_get_max_free_block() >= NFC_MAGIC_PLUGIN_WORK_MEMORY;
+}
+
+static NfcMagicPluginError nfc_magic_plugin_loader_open(
+    FlipperApplication* application,
+    const char* path,
+    const NfcMagicPlugin** plugin) {
+    // The firmware checks the memory for the code itself, but not for all that loading it takes
+    if(!nfc_magic_plugin_loader_has_work_memory()) return NfcMagicPluginErrorMemory;
+
     const FlipperApplicationPreloadStatus preload_status =
         flipper_application_preload(application, path);
-    if(preload_status != FlipperApplicationPreloadStatusSuccess) {
+    // A plugin has the API version of the app itself. When that isn't the firmware's, the user was asked
+    // and went on, or the app would not run. A function that is really missing shows below.
+    const bool is_other_api = (preload_status == FlipperApplicationPreloadStatusApiTooOld) ||
+                              (preload_status == FlipperApplicationPreloadStatusApiTooNew);
+    if(preload_status != FlipperApplicationPreloadStatusSuccess && !is_other_api) {
         FURI_LOG_E(
             TAG, "%s: %s", path, flipper_application_preload_status_to_string(preload_status));
         return (preload_status == FlipperApplicationPreloadStatusNotEnoughMemory) ?
@@ -63,11 +83,7 @@ static NfcMagicPluginError
         flipper_application_map_to_memory(application);
     if(load_status != FlipperApplicationLoadStatusSuccess) {
         FURI_LOG_E(TAG, "%s: %s", path, flipper_application_load_status_to_string(load_status));
-        // Too little memory has no status of its own here. By now the file proved to be a good one, so
-        // that is what an unknown error is.
-        return (load_status == FlipperApplicationLoadStatusMissingImports) ?
-                   NfcMagicPluginErrorFile :
-                   NfcMagicPluginErrorMemory;
+        return NfcMagicPluginErrorFile;
     }
 
     const FlipperAppPluginDescriptor* descriptor =
@@ -77,6 +93,9 @@ static NfcMagicPluginError
         FURI_LOG_E(TAG, "%s: not a plugin of this app", path);
         return NfcMagicPluginErrorFile;
     }
+    if(!nfc_magic_plugin_loader_has_work_memory()) return NfcMagicPluginErrorMemory;
+
+    *plugin = descriptor->entry_point;
     return NfcMagicPluginErrorNone;
 }
 
@@ -85,7 +104,7 @@ NfcMagicPluginError
     furi_assert(instance);
     furi_check(id > NfcMagicPluginIdNone && id < NfcMagicPluginIdNum);
 
-    if(instance->application && instance->id == id) return NfcMagicPluginErrorNone;
+    if(instance->id == id) return NfcMagicPluginErrorNone;
 
     // First, so the new one can have the memory
     nfc_magic_plugin_loader_unload(instance);
@@ -98,15 +117,21 @@ NfcMagicPluginError
         nfc_magic_plugin_names[id]);
     FlipperApplication* application = flipper_application_alloc(
         instance->storage, composite_api_resolver_get(instance->resolver));
-    const NfcMagicPluginError error = nfc_magic_plugin_loader_map(application, path);
+    const NfcMagicPlugin* plugin = NULL;
+    const NfcMagicPluginError error = nfc_magic_plugin_loader_open(application, path, &plugin);
     if(error != NfcMagicPluginErrorNone) {
         flipper_application_free(application);
+        if(error == NfcMagicPluginErrorFile) {
+            // The firmware unpacks the plugins when this file isn't the one of the .fap. So the next start
+            // of the app puts a missing or damaged plugin right.
+            storage_common_remove(instance->storage, APP_ASSETS_PATH(".assets.signature"));
+        }
         return error;
     }
 
-    instance->application = application;
     instance->id = id;
-    instance->plugin = flipper_application_plugin_get_descriptor(application)->entry_point;
+    instance->application = application;
+    instance->plugin = plugin;
     nfc_magic_scene_add_plugin(instance->plugin);
     return NfcMagicPluginErrorNone;
 }
@@ -114,10 +139,11 @@ NfcMagicPluginError
 void nfc_magic_plugin_loader_unload(NfcMagicPluginLoader* instance) {
     furi_assert(instance);
 
-    if(!instance->application) return;
+    if(instance->id == NfcMagicPluginIdNone) return;
 
     nfc_magic_scene_remove_plugin(instance->plugin);
     flipper_application_free(instance->application);
+    instance->id = NfcMagicPluginIdNone;
     instance->application = NULL;
     instance->plugin = NULL;
 }

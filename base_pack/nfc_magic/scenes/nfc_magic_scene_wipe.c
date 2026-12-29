@@ -1,11 +1,9 @@
 #include "../nfc_magic_app_i.h"
 
+// The wipe of every card but an NfcV one. How it goes for each is in its plugin.
+
 void nfc_magic_scene_wipe_on_enter(void* context) {
     NfcMagicApp* instance = context;
-
-    nfc_magic_app_show_card_search(instance, true);
-
-    nfc_magic_app_blink_start(instance);
 
     instance->write_progress_current = 0;
     instance->write_failed_count = 0;
@@ -17,12 +15,16 @@ void nfc_magic_scene_wipe_on_enter(void* context) {
         const MfClassicData* target =
             nfc_device_get_data(instance->target_dev, NfcProtocolMfClassic);
         instance->write_progress_total = mf_classic_get_total_block_num(target->type);
-    } else {
-        instance->write_progress_total = (instance->protocol == NfcMagicProtocolGen4) ?
-                                             GEN4_POLLER_BLOCKS_TOTAL :
-                                             mf_classic_get_total_block_num(MfClassicType1k);
+    } else if(instance->protocol == NfcMagicProtocolGen4) {
+        instance->write_progress_total = GEN4_POLLER_BLOCKS_TOTAL;
+    } else if(instance->protocol == NfcMagicProtocolUscuidUl) {
+        instance->write_progress_total = 0; // its poller tells
+    } else { // Gen 1
+        instance->write_progress_total = mf_classic_get_total_block_num(MfClassicType1k);
     }
-    nfc_magic_app_start_work(instance, NfcMagicJobWipe);
+
+    nfc_magic_app_show_card_search(instance, true);
+    nfc_magic_app_start_job(instance, NfcMagicJobWipe);
 }
 
 bool nfc_magic_scene_wipe_on_event(void* context, SceneManagerEvent event) {
@@ -32,13 +34,19 @@ bool nfc_magic_scene_wipe_on_event(void* context, SceneManagerEvent event) {
     if(event.type == SceneManagerEventTypeCustom) {
         if(event.event == NfcMagicCustomEventCardDetected) {
             nfc_magic_app_show_progress(
-                instance, "Wiping", nfc_magic_app_get_card_name(instance), false);
+                instance,
+                "Wiping",
+                nfc_magic_app_get_card_name(instance),
+                instance->protocol == NfcMagicProtocolUscuidUl);
             consumed = true;
         } else if(event.event == NfcMagicCustomEventWorkerSuccess) {
             nfc_magic_app_show_success(instance, NfcMagicSuccessWipe);
             consumed = true;
         } else if(event.event == NfcMagicCustomEventWorkerPartial) {
             nfc_magic_app_show_partial(instance, true);
+            consumed = true;
+        } else if(event.event == NfcMagicCustomEventWorkerAuthFail) {
+            nfc_magic_app_show_fail(instance, NfcMagicFailReasonUnlock);
             consumed = true;
         } else if(event.event == NfcMagicCustomEventWorkerFail) {
             nfc_magic_app_show_fail(
@@ -60,6 +68,5 @@ bool nfc_magic_scene_wipe_on_event(void* context, SceneManagerEvent event) {
 void nfc_magic_scene_wipe_on_exit(void* context) {
     NfcMagicApp* instance = context;
 
-    nfc_magic_app_stop_work(instance);
-    nfc_magic_app_blink_stop(instance);
+    nfc_magic_app_stop_job(instance);
 }

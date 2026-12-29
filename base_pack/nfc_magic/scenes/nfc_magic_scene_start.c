@@ -35,6 +35,9 @@ bool nfc_magic_scene_start_on_event(void* context, SceneManagerEvent event) {
     } else if(event.type == SceneManagerEventTypeTick) {
         // Not on enter: it can be a scene of the plugin that switched to this one
         nfc_magic_plugin_loader_unload(instance->plugin_loader);
+        // Up to 4 KB each: the last dump, and the last card's keys
+        nfc_device_clear(instance->source_dev);
+        nfc_device_clear(instance->target_dev);
         consumed = true;
     }
 

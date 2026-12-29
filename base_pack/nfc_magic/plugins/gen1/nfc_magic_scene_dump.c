@@ -1,48 +1,14 @@
 #include "../../nfc_magic_app_i.h"
 
-NfcCommand nfc_magic_scene_dump_gen1_poller_callback(Gen1aPollerEvent event, void* context) {
-    NfcMagicApp* instance = context;
-    furi_assert(event.data);
-
-    NfcCommand command = NfcCommandContinue;
-
-    if(event.type == Gen1aPollerEventTypeDetected) {
-        view_dispatcher_send_custom_event(
-            instance->view_dispatcher, NfcMagicCustomEventCardDetected);
-    } else if(event.type == Gen1aPollerEventTypeRequestMode) {
-        event.data->request_mode.mode = Gen1aPollerModeDump;
-    } else if(event.type == Gen1aPollerEventTypeRequestDataToDump) {
-        event.data->data_to_dump.mfc_data = instance->dump_data;
-    } else if(event.type == Gen1aPollerEventTypeSuccess) {
-        view_dispatcher_send_custom_event(
-            instance->view_dispatcher, NfcMagicCustomEventWorkerSuccess);
-        command = NfcCommandStop;
-    } else if(event.type == Gen1aPollerEventTypeFail) {
-        view_dispatcher_send_custom_event(
-            instance->view_dispatcher, NfcMagicCustomEventWorkerFail);
-        command = NfcCommandStop;
-    }
-
-    return command;
-}
-
 void nfc_magic_scene_dump_on_enter(void* context) {
     NfcMagicApp* instance = context;
-
-    nfc_magic_app_show_card_search(instance, true);
-
-    nfc_magic_app_blink_start(instance);
 
     instance->dump_data = mf_classic_alloc();
     instance->write_progress_current = 0;
     instance->write_progress_total = mf_classic_get_total_block_num(MfClassicType1k);
 
-    if(instance->protocol == NfcMagicProtocolGen1) {
-        instance->gen1a_poller = gen1a_poller_alloc(instance->nfc);
-        gen1a_poller_set_uid_len(instance->gen1a_poller, instance->gen1_uid_len);
-        gen1a_poller_start(
-            instance->gen1a_poller, nfc_magic_scene_dump_gen1_poller_callback, instance);
-    }
+    nfc_magic_app_show_card_search(instance, true);
+    nfc_magic_app_start_job(instance, NfcMagicJobDump);
 }
 
 bool nfc_magic_scene_dump_on_event(void* context, SceneManagerEvent event) {
@@ -72,14 +38,9 @@ bool nfc_magic_scene_dump_on_event(void* context, SceneManagerEvent event) {
 void nfc_magic_scene_dump_on_exit(void* context) {
     NfcMagicApp* instance = context;
 
-    if(instance->protocol == NfcMagicProtocolGen1) {
-        gen1a_poller_stop(instance->gen1a_poller);
-        gen1a_poller_free(instance->gen1a_poller);
-    }
+    nfc_magic_app_stop_job(instance);
 
     nfc_device_set_data(instance->source_dev, NfcProtocolMfClassic, instance->dump_data);
     mf_classic_free(instance->dump_data);
     instance->dump_data = NULL;
-
-    nfc_magic_app_blink_stop(instance);
 }

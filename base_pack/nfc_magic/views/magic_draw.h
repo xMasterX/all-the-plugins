@@ -46,7 +46,8 @@ typedef struct {
     char value[MAGIC_TEXT_SIZE];
 } MagicFormRow;
 
-// The labels that are pointers aren't copied, so they must outlive the screen: use literals.
+// The labels that are pointers aren't copied, so they must outlive the screen: use literals. One of a
+// plugin is gone with that plugin, see nfc_magic_plugin_loader_load.
 typedef struct {
     MagicScreen screen;
     const char* title;

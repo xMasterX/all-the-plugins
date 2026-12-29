@@ -5,10 +5,10 @@
 
 #include "nfc_magic_app_i.h"
 #include "helpers/nfc_magic_plan.h"
-#include "scenes/nfc_magic_scene_partial_details_common.h"
 
-// The build only warns when a plugin uses a function that is missing here ("Symbols not resolved"), and
-// that plugin can't be loaded then. Unresolved symbols of this table are all it may warn about.
+// The build checks the plugins against the firmware's API alone. So it warns about each function of this
+// table that a plugin uses ("Symbols not resolved"), which is fine. A name in that warning that is not in
+// this table is not: that plugin can't be loaded.
 static constexpr auto nfc_magic_api_table = sort(create_array_t<sym_entry>(
     API_METHOD(magic_model_add_item, void, (MagicModel*, uint8_t, const char*, const char*)),
     API_METHOD(magic_model_select_item, void, (MagicModel*, uint32_t)),
@@ -36,12 +36,9 @@ static constexpr auto nfc_magic_api_table = sort(create_array_t<sym_entry>(
     API_METHOD(nfc_magic_app_show_success, void, (NfcMagicApp*, NfcMagicSuccess)),
     API_METHOD(nfc_magic_app_switch_to_card_menu, void, (NfcMagicApp*)),
     API_METHOD(nfc_magic_app_switch_to_start, void, (NfcMagicApp*)),
+    API_METHOD(nfc_magic_app_start_job, void, (NfcMagicApp*, NfcMagicJob)),
+    API_METHOD(nfc_magic_app_stop_job, void, (NfcMagicApp*)),
     API_METHOD(nfc_magic_app_update_progress, void, (NfcMagicApp*)),
-    API_METHOD(nfc_magic_partial_details_any_index, bool, (const uint8_t*, uint16_t)),
-    API_METHOD(
-        nfc_magic_partial_details_append_indices,
-        void,
-        (FuriString*, const uint8_t*, uint16_t)),
     API_METHOD(nfc_magic_plan_make, MfcWritePlan, (const NfcMagicApp*, bool)),
     API_METHOD(mfc_write_plan_get_kept, uint16_t, (const MfcWritePlan*)),
     API_METHOD(nfc_magic_text_direct_write, const char*, (Gen4DirectWriteBlock0Mode)),

@@ -4,8 +4,8 @@
 #include <nfc/nfc.h>
 #include <nfc/protocols/iso14443_3a/iso14443_3a.h>
 #include "protocols/nfc_magic_protocols.h"
-#include "protocols/gen2/gen2_poller.h"
-#include "protocols/uscuid_ul/uscuid_ul_poller.h"
+#include "protocols/gen2/gen2.h"
+#include "protocols/uscuid_ul/uscuid_ul.h"
 #include <storage/storage.h>
 
 #ifdef __cplusplus

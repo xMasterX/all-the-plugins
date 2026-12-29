@@ -86,11 +86,9 @@ bool nfc_magic_scene_wipe_confirm_on_event(void* context, SceneManagerEvent even
     bool consumed = false;
 
     if(event.type == SceneManagerEventTypeCustom && event.event == MagicViewEventHeld) {
-        // The Ultralight and NfcV wipes are a write of blanks, which their write scenes run
         scene_manager_next_scene(
             instance->scene_manager,
             (instance->protocol == NfcMagicProtocolIso15693) ? NfcMagicSceneIso15693Write :
-            (instance->protocol == NfcMagicProtocolUscuidUl) ? NfcMagicSceneWrite :
                                                                NfcMagicSceneWipe);
         consumed = true;
     } else if(event.type == SceneManagerEventTypeBack) {

@@ -45,7 +45,6 @@ static void nfc_magic_uscuid_ul_menu_fill_wipe_dump(NfcMagicApp* instance) {
 
 void nfc_magic_scene_uscuid_ul_menu_on_enter(void* context) {
     NfcMagicApp* instance = context;
-    instance->uscuid_ul_is_wipe_mode = false;
 
     MagicModel* model = nfc_magic_app_open_card_menu(instance);
     magic_model_add_item(model, ItemIndexWrite, "Write", NULL);
@@ -85,7 +84,6 @@ bool nfc_magic_scene_uscuid_ul_menu_on_event(void* context, SceneManagerEvent ev
         } else if(event.event == ItemIndexWriteUid) {
             nfc_magic_app_enter_write_uid(instance);
         } else if(event.event == ItemIndexWipe) {
-            instance->uscuid_ul_is_wipe_mode = true;
             nfc_magic_uscuid_ul_menu_fill_wipe_dump(instance);
             scene_manager_next_scene(instance->scene_manager, NfcMagicSceneWipeConfirm);
         } else if(event.event == ItemIndexUnlock) {

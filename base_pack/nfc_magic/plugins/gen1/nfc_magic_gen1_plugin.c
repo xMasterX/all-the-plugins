@@ -3,6 +3,17 @@
 
 #include <flipper_application/flipper_application.h>
 
+static Gen1aPollerMode nfc_magic_gen1_get_mode(const NfcMagicApp* instance) {
+    switch(instance->job) {
+    case NfcMagicJobWipe:
+        return Gen1aPollerModeWipe;
+    case NfcMagicJobDump:
+        return Gen1aPollerModeDump;
+    default:
+        return instance->write_uid_mode ? Gen1aPollerModeWriteUid : Gen1aPollerModeWrite;
+    }
+}
+
 static NfcCommand nfc_magic_gen1_callback(Gen1aPollerEvent event, void* context) {
     NfcMagicApp* instance = context;
     furi_assert(event.data);
@@ -13,12 +24,12 @@ static NfcCommand nfc_magic_gen1_callback(Gen1aPollerEvent event, void* context)
         view_dispatcher_send_custom_event(
             instance->view_dispatcher, NfcMagicCustomEventCardDetected);
     } else if(event.type == Gen1aPollerEventTypeRequestMode) {
-        event.data->request_mode.mode = (instance->job == NfcMagicJobWipe) ? Gen1aPollerModeWipe :
-                                        instance->write_uid_mode ? Gen1aPollerModeWriteUid :
-                                                                   Gen1aPollerModeWrite;
+        event.data->request_mode.mode = nfc_magic_gen1_get_mode(instance);
     } else if(event.type == Gen1aPollerEventTypeRequestDataToWrite) {
         event.data->data_to_write.mfc_data =
             nfc_device_get_data(instance->source_dev, NfcProtocolMfClassic);
+    } else if(event.type == Gen1aPollerEventTypeRequestDataToDump) {
+        event.data->data_to_dump.mfc_data = instance->dump_data;
     } else if(event.type == Gen1aPollerEventTypeSuccess) {
         view_dispatcher_send_custom_event(
             instance->view_dispatcher, NfcMagicCustomEventWorkerSuccess);
@@ -34,7 +45,7 @@ static NfcCommand nfc_magic_gen1_callback(Gen1aPollerEvent event, void* context)
 
 static void nfc_magic_gen1_start(NfcMagicApp* instance) {
     instance->gen1a_poller = gen1a_poller_alloc(instance->nfc);
-    if(instance->job == NfcMagicJobWipe) {
+    if(instance->job != NfcMagicJobWrite) {
         gen1a_poller_set_uid_len(instance->gen1a_poller, instance->gen1_uid_len);
     } else if(instance->write_uid_mode) {
         gen1a_poller_set_new_uid(

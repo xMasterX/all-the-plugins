@@ -22,10 +22,10 @@
 
 ### Fixed
 
-- **The app no longer runs out of memory while a PC or a phone shows the Flipper's screen.** It used to
-  load the code for every type of card at once. Now it loads just the scan, then just the type of the card
-  that was found, which leaves about 55 KB more free on the start menu. It is still a single file. When
-  the memory is too short even for that, the app says so.
+- **The app works while a PC or a phone shows the Flipper's screen.** It used to run out of memory,
+  because it loaded the code for every type of card at once. Now it loads only the code for the scan, then
+  only the code for the card that was found. It is still a single file. If there is still too little
+  memory, the app says so.
 - **A card removed during a Gen 2 or MIFARE Classic write or wipe is reported**, and so is a USCUID-UL
   that is written without its backdoor. The app used to wait for it forever. After about 2 seconds it now
   shows how far it got. (#252)

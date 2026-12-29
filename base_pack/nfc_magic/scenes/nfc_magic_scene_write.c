@@ -2,20 +2,11 @@
 
 // The write, and the Write UID, of every card but an NfcV one. How it goes for each is in its plugin.
 
-// The USCUID-UL wipe runs here too, as a write of blanks.
-static bool nfc_magic_scene_write_is_wiping(const NfcMagicApp* instance) {
-    return (instance->protocol == NfcMagicProtocolUscuidUl ||
-            instance->protocol == NfcMagicProtocolUscuidUlNotDetected) &&
-           instance->uscuid_ul_is_wipe_mode;
-}
-
 // Every block the dump holds is on the card. When the dump lacks some, those kept the card's old data,
 // so say that instead of a plain success.
 static void nfc_magic_scene_write_show_success(NfcMagicApp* instance) {
     if(instance->write_uid_mode) {
         nfc_magic_app_show_success(instance, NfcMagicSuccessWriteUid);
-    } else if(nfc_magic_scene_write_is_wiping(instance)) {
-        nfc_magic_app_show_success(instance, NfcMagicSuccessWipe);
     } else if(nfc_magic_app_get_source_gaps(instance) == 0) {
         nfc_magic_app_show_success(instance, NfcMagicSuccessWrite);
     } else {
@@ -32,8 +23,6 @@ static void nfc_magic_scene_write_show_fail(NfcMagicApp* instance) {
                   instance->protocol == NfcMagicProtocolUscuidUlNotDetected) ?
                      NfcMagicFailReasonWriteUidMaybeNotMagic :
                      NfcMagicFailReasonWriteUid;
-    } else if(nfc_magic_scene_write_is_wiping(instance)) {
-        reason = instance->card_lost ? NfcMagicFailReasonWipeCardLost : NfcMagicFailReasonWipe;
     } else {
         reason = instance->card_lost ? NfcMagicFailReasonWriteCardLost : NfcMagicFailReasonWrite;
     }
@@ -43,9 +32,6 @@ static void nfc_magic_scene_write_show_fail(NfcMagicApp* instance) {
 static void nfc_magic_scene_write_show_progress(NfcMagicApp* instance) {
     if(instance->write_uid_mode) {
         nfc_magic_app_show_progress(instance, "Writing the UID", NULL, false);
-    } else if(nfc_magic_scene_write_is_wiping(instance)) {
-        nfc_magic_app_show_progress(
-            instance, "Wiping", nfc_magic_app_get_card_name(instance), true);
     } else {
         nfc_magic_app_show_progress(
             instance,
@@ -60,9 +46,8 @@ void nfc_magic_scene_write_on_enter(void* context) {
 
     // The USCUID-UL poller tells its total itself, and a UID write has none
     const bool is_total_known = !instance->write_uid_mode &&
-                                (instance->protocol == NfcMagicProtocolGen1 ||
-                                 instance->protocol == NfcMagicProtocolGen4 ||
-                                 nfc_magic_app_has_keys(instance));
+                                instance->protocol != NfcMagicProtocolUscuidUl &&
+                                instance->protocol != NfcMagicProtocolUscuidUlNotDetected;
     instance->write_progress_current = 0;
     instance->write_progress_total = is_total_known ? nfc_magic_app_get_source_size(instance) : 0;
     if(nfc_magic_app_is_source_in_pages(instance) && is_total_known) {
@@ -76,8 +61,7 @@ void nfc_magic_scene_write_on_enter(void* context) {
     instance->gen2_card_changed = false;
 
     nfc_magic_app_show_card_search(instance, true);
-    nfc_magic_app_blink_start(instance);
-    nfc_magic_app_start_work(instance, NfcMagicJobWrite);
+    nfc_magic_app_start_job(instance, NfcMagicJobWrite);
 }
 
 bool nfc_magic_scene_write_on_event(void* context, SceneManagerEvent event) {
@@ -92,7 +76,7 @@ bool nfc_magic_scene_write_on_event(void* context, SceneManagerEvent event) {
             nfc_magic_scene_write_show_success(instance);
             consumed = true;
         } else if(event.event == NfcMagicCustomEventWorkerPartial) {
-            nfc_magic_app_show_partial(instance, nfc_magic_scene_write_is_wiping(instance));
+            nfc_magic_app_show_partial(instance, false);
             consumed = true;
         } else if(event.event == NfcMagicCustomEventWorkerAuthFail) {
             nfc_magic_app_show_fail(instance, NfcMagicFailReasonUnlock);
@@ -105,10 +89,10 @@ bool nfc_magic_scene_write_on_event(void* context, SceneManagerEvent event) {
         nfc_magic_app_update_progress(instance);
         consumed = true;
     } else if(event.type == SceneManagerEventTypeBack) {
-        // Back only gives up the report: the worker finishes what it is doing before the screen changes,
-        // see Iso15693Write. That scene keeps Back until the write is over. This one doesn't, because for
-        // some of these cards it would be a trap: swallowing Back is only safe where the write is
-        // guaranteed to report an outcome.
+        // Back stops the write of a dump after the block it is at, so the card stays half written. A UID
+        // write that has begun is finished first. Iso15693Write keeps Back until the write is over. This
+        // scene doesn't, because for some of these cards it would be a trap: swallowing Back is only safe
+        // where the write is guaranteed to report an outcome.
         //
         // gen1a and the USCUID-UL backdoor engine would be safe -- they run on raw nfc_start, so
         // PollerReady is a poll-cycle tick and their handlers reach Fail or Partial with no card -- and
@@ -127,10 +111,6 @@ bool nfc_magic_scene_write_on_event(void* context, SceneManagerEvent event) {
             // there, come right back here to write from block 0 again (#253).
             nfc_magic_app_switch_to_card_menu(instance);
             consumed = true;
-        } else if(nfc_magic_scene_write_is_wiping(instance)) {
-            // As the wipes that have a scene of their own do
-            nfc_magic_app_switch_to_card_menu(instance);
-            consumed = true;
         }
     }
 
@@ -140,6 +120,5 @@ bool nfc_magic_scene_write_on_event(void* context, SceneManagerEvent event) {
 void nfc_magic_scene_write_on_exit(void* context) {
     NfcMagicApp* instance = context;
 
-    nfc_magic_app_stop_work(instance);
-    nfc_magic_app_blink_stop(instance);
+    nfc_magic_app_stop_job(instance);
 }

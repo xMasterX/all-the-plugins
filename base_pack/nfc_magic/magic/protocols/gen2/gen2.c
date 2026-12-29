@@ -29,22 +29,12 @@ static bool gen2_is_allowed_access_sector_trailer(
     FURI_LOG_T("NFC", "AC: %02X", AC);
 
     switch(action) {
-    case MfClassicActionKeyARead: {
-        return false;
-    }
     case MfClassicActionKeyAWrite:
     case MfClassicActionKeyBWrite: {
         return (
             (key_type == MfClassicKeyTypeA && (AC == 0x00 || AC == 0x01)) ||
             (key_type == MfClassicKeyTypeB &&
              (AC == 0x00 || AC == 0x04 || AC == 0x03 || AC == 0x01)));
-    }
-    case MfClassicActionKeyBRead: {
-        return (key_type == MfClassicKeyTypeA && (AC == 0x00 || AC == 0x02 || AC == 0x01)) ||
-               (key_type == MfClassicKeyTypeB && (AC == 0x00 || AC == 0x02 || AC == 0x01));
-    }
-    case MfClassicActionACRead: {
-        return ((key_type == MfClassicKeyTypeA) || (key_type == MfClassicKeyTypeB));
     }
     case MfClassicActionACWrite: {
         return (
@@ -54,7 +44,6 @@ static bool gen2_is_allowed_access_sector_trailer(
     default:
         return false;
     }
-    return true;
 }
 
 static bool gen2_is_allowed_access_data_block(
@@ -62,7 +51,7 @@ static bool gen2_is_allowed_access_data_block(
     uint8_t block_num,
     MfClassicKeyType key_type,
     MfClassicAction action) {
-    // Same as mf_classic_is_allowed_access_data_block but with sector 0 allowed
+    // Same as mf_classic_is_allowed_access_data_block but with sector 0 allowed, and only for a write
     furi_assert(sec_tr);
 
     uint8_t* access_bits_arr = sec_tr->access_bits.data;
@@ -96,32 +85,15 @@ static bool gen2_is_allowed_access_data_block(
     }
 
     switch(action) {
-    case MfClassicActionDataRead: {
-        return (
-            (key_type == MfClassicKeyTypeA && !(AC == 0x03 || AC == 0x05 || AC == 0x07)) ||
-            (key_type == MfClassicKeyTypeB && !(AC == 0x07)));
-    }
     case MfClassicActionDataWrite: {
         return (
             (key_type == MfClassicKeyTypeA && (AC == 0x00)) ||
             (key_type == MfClassicKeyTypeB &&
              (AC == 0x00 || AC == 0x04 || AC == 0x06 || AC == 0x03)));
     }
-    case MfClassicActionDataInc: {
-        return (
-            (key_type == MfClassicKeyTypeA && (AC == 0x00)) ||
-            (key_type == MfClassicKeyTypeB && (AC == 0x00 || AC == 0x06)));
-    }
-    case MfClassicActionDataDec: {
-        return (
-            (key_type == MfClassicKeyTypeA && (AC == 0x00 || AC == 0x06 || AC == 0x01)) ||
-            (key_type == MfClassicKeyTypeB && (AC == 0x00 || AC == 0x06 || AC == 0x01)));
-    }
     default:
         return false;
     }
-
-    return false;
 }
 
 static bool gen2_is_allowed_access(
@@ -129,7 +101,7 @@ static bool gen2_is_allowed_access(
     uint8_t block_num,
     MfClassicKeyType key_type,
     MfClassicAction action) {
-    // Same as mf_classic_is_allowed_access but with sector 0 allowed
+    // Same as mf_classic_is_allowed_access but with sector 0 allowed, and only for writes
     furi_assert(data);
 
     bool access_allowed = false;

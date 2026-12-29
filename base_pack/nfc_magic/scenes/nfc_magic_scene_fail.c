@@ -149,7 +149,7 @@ static const NfcMagicFailText nfc_magic_fail_texts[NfcMagicFailReasonNum] = {
             .line1 = "Hold the card flat",
             .line2 = "to the back, then retry",
         },
-    // The remote screen of a phone or a PC takes a good part of it
+    // The remote screen on a phone or a PC takes a good part of the memory
     [NfcMagicFailReasonNoMemory] =
         {
             .title = "Not loaded",
@@ -162,7 +162,8 @@ static const NfcMagicFailText nfc_magic_fail_texts[NfcMagicFailReasonNum] = {
         {
             .title = "Not loaded",
             .head = "App is incomplete",
-            .line1 = "Install the app again",
+            .line1 = "Open the app again,",
+            .line2 = "or install it again",
             .no_retry = true,
             .no_card = true,
         },

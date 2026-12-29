@@ -118,8 +118,6 @@ NfcMagicApp* nfc_magic_app_alloc() {
     instance->gen4_data = gen4_alloc();
 
     instance->nfc = nfc_alloc();
-    // iso15693_poller is allocated on demand by the ISO15693 scenes (see nfc_magic_app_i.h).
-    instance->iso15693_poller = NULL;
     instance->iso15693_data = iso15693_3_alloc();
 
     instance->plugin_loader = nfc_magic_plugin_loader_alloc(instance->storage);
@@ -418,7 +416,7 @@ void nfc_magic_app_switch_to_card_menu(NfcMagicApp* instance) {
         NfcMagicSceneUscuidUlMenu,
         NfcMagicSceneIso15693,
         NfcMagicSceneGen4ActionsMenu, // a reset needs no scan, so no card menu either
-        NfcMagicSceneStart, // always there, should a menu ever be missing from this list
+        NfcMagicSceneStart, // always there: a plugin can fail to load before there is a card menu
     };
     scene_manager_search_and_switch_to_previous_scene_one_of(
         instance->scene_manager, card_menus, COUNT_OF(card_menus));
@@ -533,17 +531,22 @@ bool nfc_magic_app_load_plugin(NfcMagicApp* instance, NfcMagicPluginId id) {
     return false;
 }
 
-void nfc_magic_app_start_work(NfcMagicApp* instance, NfcMagicJob job) {
+void nfc_magic_app_start_job(NfcMagicApp* instance, NfcMagicJob job) {
     furi_assert(instance);
 
+    nfc_magic_app_blink_start(instance);
     instance->job = job;
     nfc_magic_plugin_loader_get(instance->plugin_loader)->start(instance);
 }
 
-void nfc_magic_app_stop_work(NfcMagicApp* instance) {
+void nfc_magic_app_stop_job(NfcMagicApp* instance) {
     furi_assert(instance);
 
+    if(instance->job == NfcMagicJobNone) return;
+
     nfc_magic_plugin_loader_get(instance->plugin_loader)->stop(instance);
+    instance->job = NfcMagicJobNone;
+    nfc_magic_app_blink_stop(instance);
 }
 
 MagicModel* nfc_magic_app_open_card_menu(NfcMagicApp* instance) {

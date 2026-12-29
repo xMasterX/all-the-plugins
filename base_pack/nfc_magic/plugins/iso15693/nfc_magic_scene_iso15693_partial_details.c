@@ -1,5 +1,5 @@
 #include "../../nfc_magic_app_i.h"
-#include "../../scenes/nfc_magic_scene_partial_details_common.h"
+#include "nfc_magic_partial_details_common.h"
 #include "../../magic/protocols/iso15693/iso15693_info.h"
 
 // The per-block "which blocks didn't write/clear" list for an ISO15693 partial clone/wipe, reached

@@ -40,8 +40,7 @@ bool nfc_magic_scene_iso15693_on_event(void* context, SceneManagerEvent event) {
             consumed = true;
         }
         if(event.event == ItemIndexWrite) {
-            // Clone a saved ISO15693 .nfc onto the magic card, via the shared file-select + write
-            // flow (same as Gen1/Gen2/USCUID-UL).
+            // Clone a saved ISO15693 .nfc onto the magic card. The file select goes on to Iso15693Write.
             app->iso15693_mode = NfcMagicIso15693ModeClone;
             scene_manager_next_scene(app->scene_manager, NfcMagicSceneFileSelect);
         } else if(event.event == ItemIndexWriteUid) {

@@ -1,4 +1,4 @@
-#include "nfc_magic_scene_partial_details_common.h"
+#include "nfc_magic_partial_details_common.h"
 
 void nfc_magic_partial_details_append_indices(
     FuriString* out,

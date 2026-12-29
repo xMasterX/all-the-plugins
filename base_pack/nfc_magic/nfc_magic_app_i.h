@@ -38,6 +38,7 @@
 #include "magic/protocols/gen1a/gen1a_poller.h"
 #include "magic/protocols/gen2/gen2_poller.h"
 #include "magic/protocols/gen4/gen4_poller.h"
+#include "magic/protocols/uscuid_ul/uscuid_ul_poller.h"
 #include "magic/protocols/iso15693/iso15693_poller.h"
 
 #include "lib/nfc/protocols/mf_classic/mf_classic_poller.h"
@@ -213,12 +214,13 @@ typedef enum {
         // data may sit above the cut.
 } NfcMagicIso15693WriteFailReason;
 
-// What the loaded plugin works on for a scene of the app itself. A write can also be a Write UID, and for
-// a USCUID-UL a wipe, see write_uid_mode and uscuid_ul_is_wipe_mode.
+// What the loaded plugin does with the card, see nfc_magic_app_start_job.
 typedef enum {
+    NfcMagicJobNone, // nothing was started
     NfcMagicJobScan,
-    NfcMagicJobWrite,
+    NfcMagicJobWrite, // or a Write UID, see write_uid_mode
     NfcMagicJobWipe,
+    NfcMagicJobDump, // Gen 1 only
 } NfcMagicJob;
 
 // Which ISO15693 operation its write scene is running: a clone, a wipe or a Write-UID.
@@ -262,13 +264,12 @@ struct NfcMagicApp {
     uint8_t write_failed_bitmap[GEN2_POLLER_BLOCK_BITMAP_SIZE]; // bit N = block or page N failed
     uint8_t uscuid_ul_password[USCUID_UL_PWD_SIZE]; // PWD-AUTH password (direct/ATS tags)
     bool uscuid_ul_password_set; // auth before writes is armed
-    bool uscuid_ul_is_wipe_mode; // Wipe = write a synthesized factory-default dump
     // Write UID: replace only the UID (and its BCCs) of the tag in the field. Armed from the card's
     // menu, which clears it when it opens, so every other Write still means writing a dump.
     bool write_uid_mode;
     uint8_t new_uid[NFC_MAGIC_UID_MAX_LEN]; // edited in place by the UID input
     uint8_t new_uid_len; // always the tag's own UID length
-    NfcMagicScanner* scanner; // NULL but for a running scan
+    NfcMagicScanner* scanner;
     NfcPoller* poller;
     Gen1aPoller* gen1a_poller;
 
@@ -407,10 +408,12 @@ void nfc_magic_app_update_progress(NfcMagicApp* instance);
 // that says so is next and the answer is false.
 bool nfc_magic_app_load_plugin(NfcMagicApp* instance, NfcMagicPluginId id);
 
-// Has the loaded plugin work on the card. It ends with a NfcMagicCustomEventWorker event, or is stopped.
-void nfc_magic_app_start_work(NfcMagicApp* instance, NfcMagicJob job);
+// Has the loaded plugin work on the card until it sends a NfcMagicCustomEventWorker event. The LED blinks.
+void nfc_magic_app_start_job(NfcMagicApp* instance, NfcMagicJob job);
 
-void nfc_magic_app_stop_work(NfcMagicApp* instance);
+// Has to follow in any case: ends the job if it still runs, and frees what it used. Does nothing when no
+// job was started.
+void nfc_magic_app_stop_job(NfcMagicApp* instance);
 
 // Starts the menu of the scanned card: its name, its UID and no items yet. Ends Write UID.
 MagicModel* nfc_magic_app_open_card_menu(NfcMagicApp* instance);

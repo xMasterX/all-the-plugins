@@ -62,7 +62,7 @@ typedef enum {
         // indistinguishable from the card's capacity ending there: both loops re-check that the card
         // is present before making any capacity claim, and report this instead of a write result.
     Iso15693PollerEventCardDetected, // first activation of any write mode -- clone, wipe AND Write
-        // UID. Flips the shared write screen off the request for a card onto "Writing" -- or
+        // UID. Flips the write screen off the request for a card onto "Writing" -- or
         // "Wiping", which is the same screen picking its verb. Not sent in Info mode.
     Iso15693PollerEventWriteProgress, // some blocks done; read the result for the running counts.
         // Emitted a bounded number of times per pass, NOT per block -- see

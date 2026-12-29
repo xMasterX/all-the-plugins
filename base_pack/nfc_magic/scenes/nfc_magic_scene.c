@@ -61,6 +61,8 @@ void nfc_magic_scene_add_plugin(const NfcMagicPlugin* plugin) {
     for(size_t i = 0; i < plugin->scenes_count; i++) {
         const NfcMagicPluginScene* scene = &plugin->scenes[i];
         furi_check(scene->id < NfcMagicSceneNum);
+        // It has to be free: not a scene of the app itself, and not listed twice
+        furi_check(nfc_magic_on_enter_handlers[scene->id] == nfc_magic_scene_missing_on_enter);
         nfc_magic_on_enter_handlers[scene->id] = scene->on_enter;
         nfc_magic_on_event_handlers[scene->id] = scene->on_event;
         nfc_magic_on_exit_handlers[scene->id] = scene->on_exit;

@@ -39,7 +39,6 @@ App(
         "magic/nfc_magic_scanner.c",
         "magic/mfc_key_cache.c",
         "magic/protocols/gen1a/*.c",
-        "magic/protocols/gen2/crypto1.c",
         "magic/protocols/gen2/gen2_poller.c",
         "magic/protocols/gen2/gen2_poller_i.c",
         "magic/protocols/gen4/gen4_poller.c",
@@ -70,7 +69,6 @@ App(
     sources=[
         "plugins/gen2/*.c",
         "magic/mfc_key_cache.c",
-        "magic/protocols/gen2/crypto1.c",
         "magic/protocols/gen2/gen2_poller.c",
         "magic/protocols/gen2/gen2_poller_i.c",
     ],
