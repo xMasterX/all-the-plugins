@@ -22,8 +22,8 @@ void nfc_magic_scene_write_confirm_on_enter(void* context) {
     const bool iso15693_write_uid = iso15693 &&
                                     instance->iso15693_mode == NfcMagicIso15693ModeWriteUid;
 
-    // ISO15693 Write UID is the one variant whose body is computed rather than constant. The widget takes a copy
-    // of the string it is given, so this is freed before the view switch.
+    // ISO15693 Write UID is the one variant whose body is computed rather than constant. The widget
+    // takes a copy of the string it is given, so this is freed before the view switch.
     FuriString* uid_str = furi_string_alloc();
 
     const char* title = instance->uscuid_ul_is_wipe_mode ? "Wipe card?" : "Risky operation";

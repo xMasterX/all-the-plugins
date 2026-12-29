@@ -52,7 +52,7 @@ static bool
     nfc_magic_scene_iso15693_write_fail_is_retryable(NfcMagicApp* instance, uint32_t reason) {
     return reason == NfcMagicIso15693WriteFailReasonCardLost ||
            reason == NfcMagicIso15693WriteFailReasonWipeStopped ||
-           // A wipe that never learned the card's geometry sent nothing, so there is nothing to undo.
+           // A wipe that never learned the card's geometry sent nothing, and another try may learn it.
            (reason == NfcMagicIso15693WriteFailReasonNothingWiped &&
             instance->iso15693_result.blocks_advertised == 0) ||
            // A cut clone, which has no reason code of its own -- it stays on the ordinary partial
@@ -423,7 +423,7 @@ void nfc_magic_scene_iso15693_write_fail_on_enter(void* context) {
         FuriString* text = furi_string_alloc();
         furi_string_printf(
             text,
-            "Wiped %u/%u. The card's\nUID moved. Now reads:\n",
+            "Wiped %u/%u. The card's\nUID moved. Last read:\n",
             nfc_magic_iso15693_blocks_ok(wiped_total, wiped_bad),
             wiped_total);
         iso15693_info_cat_uid(
@@ -481,20 +481,20 @@ void nfc_magic_scene_iso15693_write_fail_on_enter(void* context) {
             FontSecondary,
             "The saved file has no\ndata blocks to clone.\nNothing was written.");
     } else {
-        // A card lost during an opt-in gen1 run has already had the four backdoor registers written at,
-        // so say so -- this screen is the only report that run produces, and "Card removed" alone would
-        // hide damage the user consented to but was never told had been spent.
-        const bool gen1_spent = card_lost && instance->iso15693_result.gen1_attempted &&
-                                !instance->iso15693_result.used_gen1;
-        // And one lost after any UID write may already answer to the new UID. Said here because Retry
-        // cannot: a Write UID that did land is then refused as the card's own, "nothing was written".
-        const bool uid_sent = card_lost && instance->iso15693_result.uid_sent;
+        // A lost card gets no other report, so what the run had already sent is named here. An opt-in gen1
+        // run writes four blocks of any tag, and the UID of a gen1 one. Any other UID write, or a wipe
+        // that saw the UID move, leaves a card that may answer to a new UID -- and Retry cannot say so: a
+        // Write UID that did land is then refused as the card's own, "nothing was written".
+        const Iso15693PollerResult* result = &instance->iso15693_result;
+        const bool gen1_spent = card_lost && result->gen1_attempted && !result->used_gen1;
+        const bool uid_touched = card_lost && (result->uid_sent || result->uid_changed);
         const char* message =
-            gen1_spent ? "Card removed mid-write.\ngen1 was attempted:\n56/57/62/63 may differ." :
-            uid_sent   ? "Card removed mid-write.\nIts UID may have\nchanged already." :
-            card_lost  ? "Card removed\nbefore the write\ncould finish." :
-                         "Not a magic tag.\nThis card doesn't\nsupport UID write.";
-        widget_add_icon_element(widget, 83, 22, &I_WarningDolphinFlip_45x42);
+            gen1_spent  ? "Card removed mid-write.\n56/57/62/63 and the UID\nmay have changed." :
+            uid_touched ? "Card removed mid-write.\nIts UID may have\nchanged already." :
+            card_lost   ? "Card removed\nbefore the write\ncould finish." :
+                          "Not a magic tag.\nThis card doesn't\nsupport UID write.";
+        // The icon starts at x=83, and the gen1 text needs the full width.
+        if(!gen1_spent) widget_add_icon_element(widget, 83, 22, &I_WarningDolphinFlip_45x42);
         widget_add_string_multiline_element(
             widget, 0, 13, AlignLeft, AlignTop, FontSecondary, message);
     }

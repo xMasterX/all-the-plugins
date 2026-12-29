@@ -172,8 +172,8 @@ static bool iso15693_poller_is_uid_block(uint16_t block) {
 // answers these frames with. iso15693_3_poller_send_frame ends in
 // bit_buffer_copy(caller_rx, instance->rx_buffer), and bit_buffer_copy enforces capacity with a
 // furi_check -- a halt, not an error return. A caller passing its own destination, as the
-// senders below do, needs one at least as large as the SDK's. At 32 a CRC-valid 33-62 byte answer would halt the Flipper, and
-// non-conforming tags are what this app exists to talk to.
+// senders below do, needs one at least as large as the SDK's. At 32 a CRC-valid 33-62 byte answer
+// would halt the Flipper, and non-conforming tags are what this app exists to talk to.
 #define ISO15693_POLLER_BUF_SIZE (64U)
 
 // ISO15693 Get System Info stores (block size - 1) in a 5-bit field, so a block is at most 32 bytes.
@@ -211,7 +211,8 @@ static bool iso15693_poller_is_uid_block(uint16_t block) {
 // single poller callback on the Nfc worker thread, and a progress event ends up in
 // view_dispatcher_send_custom_event, which blocks with FuriWaitForever on a queue of
 // VIEW_DISPATCHER_QUEUE_LEN (16) entries. A Back handled just before CardDetected puts the GUI thread
-// inside nfc_poller_stop -> furi_thread_join waiting for this very worker, so it stops draining that queue.
+// inside nfc_poller_stop -> furi_thread_join waiting for this very worker, so it stops draining that
+// queue.
 // Emit more events than the queue can hold and the worker blocks forever, the join never returns,
 // and the device hangs with the write popup on screen.
 //
@@ -274,8 +275,8 @@ static bool iso15693_poller_is_uid_block(uint16_t block) {
 //
 // The sweep, the clone pass and the survey that follows a clone each get this budget of their own, so a
 // clone can swallow Back for up to twice it. The shared name is deliberate: the value has to be
-// defensible for the more expensive of the two passes. Neither dominates. The wipe's extra costs RELATIVE TO THE CLONE are
-// driven by absences -- a card-present inventory every ISO15693_POLLER_WIPE_ABSENT_RUN of them,
+// defensible for the more expensive of the two passes. Neither dominates. The wipe's extra costs
+// RELATIVE TO THE CLONE are driven by absences -- a card-present inventory every ISO15693_POLLER_WIPE_ABSENT_RUN of them,
 // and a re-probe of a tripped run -- so on the very card this bound exists for, which accumulates
 // none, the two cost the same. The clone pays more only when the source's block size exceeds the
 // target's.
@@ -339,8 +340,9 @@ struct Iso15693Poller {
     // Set once, by a tag answering error 0x03 to a write, and then carried for the rest of the run.
     // See ISO15693_POLLER_OPTION_FLAG for why it is not decided from the UID.
     bool write_option;
-    // The addressed WRITE BLOCK frame and the response it gets. Owned for the poller's whole life
-    // rather than allocated per block: the clone pass sends up to 256 of these in one loop.
+    // The frame being sent and the response it gets, shared by the block, AFI/DSFID and gen2 writes.
+    // Owned for the poller's whole life rather than allocated per frame: the clone pass sends up to
+    // 256 blocks in one loop.
     BitBuffer* frame_tx;
     BitBuffer* frame_rx;
     Iso15693WriteState write_state;
@@ -369,8 +371,9 @@ struct Iso15693Poller {
     bool clone_used_gen1;
     bool clone_gen1_blocks_skipped;
     bool clone_gen1_data_lost;
-    // A frame went to 56/57 on a wipe or on the gen2 path of a clone, so the identity is re-read before
-    // the run reports -- see Iso15693WriteStateVerifyWipe and Iso15693WriteStateVerifyClone.
+    // A frame went to 56/57 on a wipe or on the gen2 path of a clone. It sends a clone to
+    // Iso15693WriteStateVerifyClone. A wipe's re-read does not depend on it: there it only decides
+    // whether a lost card's Details says the UID is unknown.
     bool clone_uid_recheck;
     // The survey's results, copied out by get_result; the result struct says what each one means.
     bool clone_residue_found;
@@ -1774,8 +1777,9 @@ static uint16_t iso15693_poller_wipe_blocks(
     // That is NOT what makes an unread cache entry read as empty -- that is pvPortMalloc's memset,
     // cited at the read-back note. The keep branch leans on both and neither implies the other.
     //
-    // No i < advertised guard: block_held_data range-checks against the same object, so the two say the
-    // same thing and one of them would drift.
+    // No i < advertised guard: block_held_data range-checks against the activation copy, whose count is
+    // the claim. The exception is a claim that came from the retry at the top: the copy is then empty,
+    // nothing in the run can be proven, and all of it drops.
     for(uint16_t i = block - absent_run; i < block; i++) {
         if(iso15693_poller_block_held_data(target, i, size)) {
             // Proven present, so it also has to count toward the measured total -- otherwise
@@ -1929,7 +1933,8 @@ static void iso15693_poller_finish_progress(Iso15693Poller* instance) {
 
 // The wipe's own UID check got no answer, but the sweep may already know: after a write to 56/57 it
 // re-reads the UID to stay addressed to the card, and a move seen there is as much an observation as
-// one made after the power-cycle. address_uid is the last UID the card answered with.
+// one made after the power-cycle. address_uid is the last UID the sweep took as the card's; if the
+// read after block 57 was missed it holds only the half block 56 moved, hence "Last read" on screen.
 static void iso15693_poller_note_wipe_moved_uid(Iso15693Poller* instance) {
     if(!instance->uid_moved_by_write) return;
     instance->uid_verified = true;

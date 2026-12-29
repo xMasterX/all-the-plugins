@@ -51,7 +51,8 @@ void nfc_magic_scene_iso15693_info_on_enter(void* context) {
         furi_string_cat_printf(temp_str, "IC ref: %02X\n", sys_info->ic_ref);
     }
 
-    // Memory contents, read during activation. "*" after a row marks a locked block. Only shown when the card reported its geometry.
+    // Memory contents, read during activation. "*" after a row marks a locked block. Only shown when the
+    // card reported its geometry.
     if((sys_info->flags & ISO15693_3_SYSINFO_FLAG_MEMORY) &&
        iso15693_3_get_block_count(iso_data) > 0) {
         const uint16_t block_count = iso15693_3_get_block_count(iso_data);

@@ -147,17 +147,17 @@ void nfc_magic_scene_iso15693_partial_details_on_enter(void* context) {
         iso15693_info_cat_uid(
             message, instance->iso15693_result.uid_readback, Iso15693UidFormatGrouped);
     }
-    if(wipe_mode && !instance->iso15693_result.uid_verified &&
-       (!card_lost || instance->iso15693_result.uid_recheck)) {
+    if(wipe_mode && instance->iso15693_result.uid_recheck &&
+       !instance->iso15693_result.uid_verified) {
         // Six wipe reason codes are reachable and this route covers the ones that need it: WipeComplete
         // states it inline. NothingWiped is the one wipe reason with no route here, and there
         // uid_verified is false BY CONSTRUCTION -- see the wiped == 0 short-circuit in write_step,
         // which owns why that is a hazard and why it is left alone.
         //
         // The wording is chosen by route. A CardLost wipe never entered the verify state, so "did not
-        // answer after the field reset" would name a reset that never happened -- and it gets no note
-        // at all unless it had written to 56/57, since nothing else can move a UID. The other reasons
-        // got there and were met with silence. VerifyWipe does not downgrade to CardLost on that silence,
+        // answer after the field reset" would name a reset that never happened; the other reasons got
+        // there and were met with silence. A wipe that never wrote to 56/57 gets no note, since nothing
+        // else can move a UID. VerifyWipe does not downgrade to CardLost on that silence,
         // it logs and falls through, which is why the second wording belongs to them.
         nfc_magic_scene_iso15693_partial_details_begin_note(message);
         furi_string_cat_str(
@@ -168,9 +168,9 @@ void nfc_magic_scene_iso15693_partial_details_on_enter(void* context) {
                         "whether the wipe changed the card's UID is unknown.");
     }
     if(!wipe_mode && card_lost && instance->iso15693_result.uid_recheck) {
-        // The clone's counterpart, on the one route that leaves its re-read unanswered -- has_details
-        // in the write-fail scene says why a CardLost with uid_recheck is that route. uid_recheck alone
-        // is not enough: it stays set on the Success, Partial and Fail that an answer produces.
+        // The clone's counterpart. On a lost clone, uid_recheck means the UID was never read back -- see
+        // that field in iso15693_poller.h. uid_recheck alone is not enough: it stays set on the Success,
+        // Partial and Fail that an answer produces.
         nfc_magic_scene_iso15693_partial_details_begin_note(message);
         furi_string_cat_str(
             message,

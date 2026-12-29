@@ -172,8 +172,7 @@ static void
     // since it may already have had its UID or its gen1 registers written.
     iso15693_poller_get_result(instance->iso15693_poller, &instance->iso15693_result);
 
-    // No default, so -Wswitch makes an event added without a mapping a build error. One that went
-    // unmapped would leave the popup up with Back swallowed.
+    // No default, so -Wswitch makes an event added without a mapping a build error.
     uint32_t custom_event = NfcMagicCustomEventWorkerFail;
     switch(event) {
     case Iso15693PollerEventCardDetected:
@@ -506,8 +505,7 @@ bool nfc_magic_scene_write_on_event(void* context, SceneManagerEvent event) {
                 // be an ordinary tag.
                 NfcMagicIso15693WriteFailReason reason;
                 if(instance->iso15693_result.uid_unverifiable) {
-                    // Write UID asked for the UID the card already has, so nothing was sent. Checked
-                    // first.
+                    // Write UID asked for the UID the card already has, so nothing was sent.
                     reason = NfcMagicIso15693WriteFailReasonUidUnverifiable;
                 } else if(instance->iso15693_result.uid_unexpected) {
                     // The UID moved, just not to what was asked for. Ahead of every mode-specific
@@ -565,8 +563,8 @@ bool nfc_magic_scene_write_on_event(void* context, SceneManagerEvent event) {
         // changed their mind presses Back.
         //
         // NOT extended to the other four magic protocols, even though the same "Back discards rather
-        // than aborts" argument applies to them, because for some of them it would be a trap. Swallowing Back
-        // is only safe where the write is guaranteed to report an outcome.
+        // than aborts" argument applies to them, because for some of them it would be a trap. Swallowing
+        // Back is only safe where the write is guaranteed to report an outcome.
         //
         // ISO15693 is: once a card is found every callback reaches the write step, whose passes are
         // time-limited and whose verify states give up after ISO15693_POLLER_VERIFY_POLLS. Either way
@@ -583,8 +581,9 @@ bool nfc_magic_scene_write_on_event(void* context, SceneManagerEvent event) {
         // there needs a reboot to recover (#253).
         //
         // The card-search phase is untouched: nothing has been written there, and the ISO15693 poller
-        // checks for a stop before its first frame, so Back still leaves and nothing is sent. Any
-        // terminal outcome releases the button.
+        // checks for a stop before its first frame, so Back still leaves. (A Back in the few ms
+        // between that check and the popup changing is too late, and the write runs.) Any terminal
+        // outcome releases the button.
         if(instance->protocol == NfcMagicProtocolIso15693) {
             consumed =
                 (scene_manager_get_scene_state(instance->scene_manager, NfcMagicSceneWrite) ==
