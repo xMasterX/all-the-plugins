@@ -1149,6 +1149,26 @@ static void iso15693_poller_finish_conversion(
     memcpy(instance->address_uid, instance->target_uid, ISO15693_3_UID_SIZE);
 }
 
+// Does any block this pass recorded as failed answer a read now? The per-block probe asks once, right
+// after the write that failed, so a dropout that spans both files a real block as absent. At the end of
+// the file that is exactly the shape of the card's capacity.
+static bool iso15693_poller_any_failed_block_answers(
+    const Iso15693Poller* instance,
+    Iso15693_3Poller* iso_poller,
+    uint16_t source_count,
+    uint8_t block_size) {
+    for(uint16_t block = 0; block < source_count; block++) {
+        if(!(instance->clone_failed_bitmap[block / 8] & (1u << (block % 8)))) continue;
+        uint8_t probe[ISO15693_MAX_BLOCK_SIZE] = {0};
+        if(iso15693_3_poller_read_block(iso_poller, probe, (uint8_t)block, block_size) ==
+           Iso15693_3ErrorNone) {
+            FURI_LOG_W(TAG, "clone: block %u answers now -- not the card's edge", block);
+            return true;
+        }
+    }
+    return false;
+}
+
 // Clone mode: write every data block from the source image with the standard ISO15693 WRITE BLOCK.
 // Real write errors are counted into the failure bitmap for Partial reporting. Runs synchronously on
 // the Nfc worker thread. When `skip_backdoor` is set (the gen1 path), blocks 56/57/62/63 are left
@@ -1420,8 +1440,13 @@ static bool iso15693_poller_write_source_blocks(
     // only a transient; over-claiming gives a verdict about the user's hardware the pass never
     // finished testing. A longer budget for the clone alone would close it, at the cost of more
     // seconds swallowing Back -- #253.
-    const bool failures_are_top_tail = any_failure && wrote_any && !wrote_above_failure &&
-                                       !any_failure_answered && !instance->pass_truncated;
+    //
+    // The re-read comes last: only a run that passes everything else is worth reading again, now that
+    // the card is known to be answering.
+    const bool failures_are_top_tail =
+        any_failure && wrote_any && !wrote_above_failure && !any_failure_answered &&
+        !instance->pass_truncated &&
+        !iso15693_poller_any_failed_block_answers(instance, iso_poller, source_count, block_size);
     if(failures_are_top_tail) {
         instance->clone_capacity_confirmed = true;
     } else if(instance->clone_over_capacity > 0) {
