@@ -424,6 +424,7 @@ struct Iso15693Poller {
     // outcome of that screen. Setting it at the send also covers the two paths that return from
     // Start before it -- a Write-UID asking for the card's own UID, and an empty clone source.
     bool gen1_attempted;
+    bool uid_sent;
     bool uid_unverifiable;
     bool uid_changed; // set only from a positive observation -- see Iso15693WriteStateVerifyWipe
     Iso15693PollerCallback callback;
@@ -2053,6 +2054,7 @@ static NfcCommand
             // backdoor registers, not all its data.
             // Set at the send, since the flag means these frames went out -- see gen1_attempted.
             instance->gen1_attempted = true;
+            instance->uid_sent = true;
             iso15693_poller_send_backdoor_uid_gen1(instance, iso_poller, instance->target_uid);
             instance->write_state = Iso15693WriteStateVerifyGen1;
             return NfcCommandReset;
@@ -2085,6 +2087,7 @@ static NfcCommand
             if(sys->flags & ISO15693_3_SYSINFO_FLAG_IC_REF) cfg_icref = sys->ic_ref;
         }
 
+        instance->uid_sent = true;
         iso15693_poller_send_backdoor_uid_gen2(
             iso_poller, instance->target_uid, cfg_maxblock, cfg_blocksize, cfg_icref);
         instance->write_state = Iso15693WriteStateVerifyGen2;
@@ -2372,6 +2375,7 @@ static void iso15693_poller_start_internal(
     instance->clone_dsfid_failed = false;
     instance->uid_unexpected = false;
     instance->gen1_attempted = false; // set at the send site in write_step, not here
+    instance->uid_sent = false; // likewise
     instance->uid_unverifiable = false;
     instance->uid_changed = false;
     memset(instance->uid_readback, 0, sizeof(instance->uid_readback));
@@ -2487,6 +2491,7 @@ void iso15693_poller_get_result(Iso15693Poller* instance, Iso15693PollerResult* 
     result->uid_unexpected = instance->uid_unexpected;
     memcpy(result->uid_readback, instance->uid_readback, sizeof(result->uid_readback));
     result->gen1_attempted = instance->gen1_attempted;
+    result->uid_sent = instance->uid_sent;
     result->uid_unverifiable = instance->uid_unverifiable;
     result->uid_changed = instance->uid_changed;
 }

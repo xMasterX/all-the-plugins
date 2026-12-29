@@ -291,6 +291,8 @@ typedef struct {
     // ordinary tag. Set immediately before those frames go out, so a run that never activated a
     // card cannot claim them.
     bool gen1_attempted;
+    // This run sent a UID write, gen2 or gen1, so on CardLost the card may already answer to the target.
+    bool uid_sent;
     // Fail, Write UID only: the requested UID is the one the card already has, so nothing was written.
     // A read-back against a UID the card already carries is passed by any tag, magic or not, so a
     // Success there would be unearned -- the run stops instead of claiming one.

@@ -480,8 +480,12 @@ void nfc_magic_scene_iso15693_write_fail_on_enter(void* context) {
         // hide damage the user consented to but was never told had been spent.
         const bool gen1_spent = card_lost && instance->iso15693_result.gen1_attempted &&
                                 !instance->iso15693_result.used_gen1;
+        // And one lost after any UID write may already answer to the new UID. Said here because Retry
+        // cannot: a Write UID that did land is then refused as the card's own, "nothing was written".
+        const bool uid_sent = card_lost && instance->iso15693_result.uid_sent;
         const char* message =
             gen1_spent ? "Card removed mid-write.\ngen1 was attempted:\n56/57/62/63 may differ." :
+            uid_sent   ? "Card removed mid-write.\nIts UID may have\nchanged already." :
             card_lost  ? "Card removed\nbefore the write\ncould finish." :
                          "Not a magic tag.\nThis card doesn't\nsupport UID write.";
         widget_add_icon_element(widget, 83, 22, &I_WarningDolphinFlip_45x42);
