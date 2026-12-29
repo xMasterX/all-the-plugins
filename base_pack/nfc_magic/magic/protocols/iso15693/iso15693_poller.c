@@ -1515,8 +1515,23 @@ static uint16_t iso15693_poller_wipe_blocks(
     Iso15693_3Poller* iso_poller,
     bool* card_lost) {
     const Iso15693_3Data* target = nfc_poller_get_data(instance->poller);
-    const uint16_t advertised = iso15693_3_get_block_count(target);
-    const uint8_t block_size = iso15693_3_get_block_size(target);
+    uint16_t advertised = iso15693_3_get_block_count(target);
+    uint8_t block_size = iso15693_3_get_block_size(target);
+
+    // Activation asks for the geometry once and passes a lost answer off as success, so ask again before
+    // taking "no blocks" from the card.
+    for(uint32_t attempt = 0;
+        attempt < ISO15693_POLLER_VERIFY_ATTEMPTS && (advertised == 0 || block_size == 0);
+        attempt++) {
+        Iso15693_3SystemInfo info = {0};
+        if(iso15693_3_poller_get_system_info(iso_poller, &info) == Iso15693_3ErrorNone &&
+           (info.flags & ISO15693_3_SYSINFO_FLAG_MEMORY)) {
+            advertised = info.block_count;
+            block_size = info.block_size;
+        } else {
+            furi_delay_ms(ISO15693_POLLER_VERIFY_RETRY_MS);
+        }
+    }
 
     instance->wipe_advertised = advertised;
     instance->clone_failed_count = 0;
@@ -1525,7 +1540,10 @@ static uint16_t iso15693_poller_wipe_blocks(
 
     // No usable geometry to start from: report nothing wiped rather than sweeping a card that has told
     // us it has no blocks (and block_size is what the zero-write needs).
-    if(advertised == 0 || block_size == 0) return 0;
+    if(advertised == 0 || block_size == 0) {
+        *card_lost = !iso15693_poller_card_still_present(iso_poller);
+        return 0;
+    }
 
     // The advertised count, as a LIVE denominator for the progress popup: the scene reads blocks_total
     // on every WriteProgress event, so leaving it 0 until the sweep ends renders "Wiping 33 / 0" for the

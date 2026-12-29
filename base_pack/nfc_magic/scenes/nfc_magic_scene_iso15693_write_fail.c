@@ -52,6 +52,9 @@ static bool
     nfc_magic_scene_iso15693_write_fail_is_retryable(NfcMagicApp* instance, uint32_t reason) {
     return reason == NfcMagicIso15693WriteFailReasonCardLost ||
            reason == NfcMagicIso15693WriteFailReasonWipeStopped ||
+           // A wipe that never learned the card's geometry sent nothing, so there is nothing to undo.
+           (reason == NfcMagicIso15693WriteFailReasonNothingWiped &&
+            instance->iso15693_result.blocks_advertised == 0) ||
            // A cut clone, which has no reason code of its own -- it stays on the ordinary partial
            // screen, so the flag is the only thing that distinguishes it there. Re-running is the only
            // thing that CAN write the blocks above the cut, which is a better claim on Retry than the
@@ -384,6 +387,9 @@ void nfc_magic_scene_iso15693_write_fail_on_enter(void* context) {
                 text,
                 "No block accepted the\nzero-write.\nTimed out at block %u.",
                 instance->iso15693_result.cut_block);
+        } else if(instance->iso15693_result.blocks_advertised == 0) {
+            furi_string_set_str(
+                text, "Card did not report its\nmemory size. Nothing\nwas written.");
         } else {
             furi_string_set_str(
                 text, "No blocks could be\ncleared -- the card\naccepted no zero-write.");
