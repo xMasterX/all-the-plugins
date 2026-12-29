@@ -1140,6 +1140,7 @@ static void iso15693_poller_finish_conversion(
     // Nothing on screen says the identity was disturbed and put back, deliberately. What the user
     // needs is what the CARD is, and the run now reports exactly as a gen1 clone of this file would.
     // The rest is how we got here.
+    instance->gen1_attempted = true;
     iso15693_poller_send_backdoor_uid_gen1(instance, iso_poller, instance->target_uid);
     // The sequence re-addresses itself after block 56; this takes the other half, which block 57 has
     // just written. Unconditional rather than an inventory here: the run reached here BECAUSE the UID
@@ -1282,12 +1283,13 @@ static bool iso15693_poller_write_source_blocks(
     const uint32_t pass_budget = furi_ms_to_ticks(ISO15693_POLLER_PASS_MAX_MS);
     uint16_t block = 0;
     for(; block < source_count; block++) {
+        // Before the clock, so a pass with only these left to go is finished rather than cut.
+        if(skipping && iso15693_poller_is_backdoor_block(block)) {
+            continue; // gen1 owns these; the gen1 UID sequence already wrote them
+        }
         if(iso15693_poller_cut_pass_if_expired(instance, pass_start, pass_budget, block)) {
             FURI_LOG_W(TAG, "clone: time limit reached at block %u of %u", block, source_count);
             break;
-        }
-        if(skipping && iso15693_poller_is_backdoor_block(block)) {
-            continue; // gen1 owns these; the gen1 UID sequence already wrote them
         }
         // Before the write, so a clean run reports progress too -- the success path below continues
         // straight to the next block.
