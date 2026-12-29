@@ -225,15 +225,6 @@ static void subghz_scene_receiver_config_set_duplicates(VariableItem* item) {
     if(index) subghz_scene_receiver_config_remove_duplicates(subghz);
 }
 
-static void subghz_scene_receiver_config_set_delete_old_signals(VariableItem* item) {
-    SubGhz* subghz = variable_item_get_context(item);
-    uint8_t index = variable_item_get_current_value_index(item);
-
-    variable_item_set_current_value_text(item, combobox_text[index]);
-
-    subghz->last_settings->delete_old_signals = index == 1;
-}
-
 // The event is the row
 static void subghz_scene_receiver_config_var_list_enter_callback(void* context, uint32_t index) {
     furi_assert(context);
@@ -324,14 +315,8 @@ void subghz_scene_receiver_config_on_enter(void* context) {
         subghz->last_settings->remove_duplicates,
         combobox_text);
 
-    subghz_row_add(
-        subghz,
-        "Delete Old Signals on Full Memory",
-        COMBO_BOX_COUNT,
-        subghz_scene_receiver_config_set_delete_old_signals,
-        subghz->last_settings->delete_old_signals,
-        combobox_text);
-
+    subghz_row_add_switch(
+        subghz, "Delete Old Signals on Full Memory", &subghz->last_settings->delete_old_signals);
     subghz_row_add_switch(subghz, "Autosave", &subghz->last_settings->autosave);
 
     item = subghz_row_add_switch(subghz, "Ignore List", &subghz->last_settings->ignore_list_on);

@@ -425,12 +425,6 @@ SubGhzTxRxStartTxState
             ret = SubGhzTxRxStartTxStateErrorOnlyRx;
             break;
         }
-        // A module that is gone, too
-        if(subghz_wardriving_txrx_radio_device_is_lost(instance)) {
-            FURI_LOG_E(TAG, "No radio");
-            ret = SubGhzTxRxStartTxStateErrorNoAnswer;
-            break;
-        }
         // Hand the held block back so the encoder can take it, and measure after that: together
         // with free heap next to it, it can serve a wider protocol than it was held for
         subghz_wardriving_txrx_tx_block_drop();

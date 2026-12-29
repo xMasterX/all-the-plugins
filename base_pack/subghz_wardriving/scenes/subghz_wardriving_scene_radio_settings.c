@@ -3,15 +3,11 @@
 #include <lib/toolbox/value_index.h>
 #include <applications/drivers/subghz/cc1101_ext/cc1101_ext_interconnect.h>
 
+// Same order as SubGhzRadioDeviceType
 #define RADIO_DEVICE_COUNT 2
 static const char* const radio_device_text[RADIO_DEVICE_COUNT] = {
     "Internal",
     "External",
-};
-
-static const uint32_t radio_device_value[RADIO_DEVICE_COUNT] = {
-    SubGhzRadioDeviceTypeInternal,
-    SubGhzRadioDeviceTypeExternalCC1101,
 };
 
 #define DEBUG_COUNTER_COUNT 17
@@ -72,10 +68,8 @@ static void subghz_scene_radio_settings_set_device(VariableItem* item) {
     uint8_t index = variable_item_get_current_value_index(item);
 
     // It takes the internal one if no module answers
-    const bool external =
-        subghz_wardriving_txrx_radio_device_set(subghz->txrx, radio_device_value[index]) !=
-        SubGhzRadioDeviceTypeInternal;
-    variable_item_set_current_value_text(item, radio_device_text[external]);
+    index = subghz_wardriving_txrx_radio_device_set(subghz->txrx, index);
+    variable_item_set_current_value_text(item, radio_device_text[index]);
 }
 
 static void subghz_scene_radio_settings_set_tx_power(VariableItem* item) {
@@ -111,8 +105,7 @@ void subghz_scene_radio_settings_on_enter(void* context) {
         "Module",
         devices,
         subghz_scene_radio_settings_set_device,
-        value_index_uint32(
-            subghz_wardriving_txrx_radio_device_get(subghz->txrx), radio_device_value, devices),
+        subghz_wardriving_txrx_radio_device_get(subghz->txrx),
         radio_device_text);
 
     subghz_row_add(

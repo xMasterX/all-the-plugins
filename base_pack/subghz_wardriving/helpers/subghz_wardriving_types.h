@@ -46,7 +46,7 @@ typedef enum {
     SubGhzRxKeyStateTX, // the repeater sends
 } SubGhzRxKeyState;
 
-#define SUBGHZ_TX_POWER_COUNT 9 // 0 is the most, over the preset too
+#define SUBGHZ_TX_POWER_COUNT 9 // 0 reads "Preset", but sets full power
 
 typedef enum {
     SubGhzViewIdReceiver,

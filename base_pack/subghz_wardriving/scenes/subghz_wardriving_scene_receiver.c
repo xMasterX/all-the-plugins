@@ -139,7 +139,8 @@ static void subghz_scene_receiver_store(SubGhz* subghz, SubGhzProtocolDecoderBas
     subghz_view_receiver_set_rows(subghz->subghz_receiver, history);
     subghz_scene_receiver_update_status(subghz);
 
-    // Or the list says that it is full. It may have room, but not for a long Bin RAW signal
+    // A full list says so itself. It does not with Delete Old Signals on, nor if there is room
+    // left for others but not for a long Bin RAW signal
     if(lost && !subghz_list_is_full(subghz)) {
         subghz_view_receiver_show_message(
             subghz->subghz_receiver, "Signal lost", "no memory", true);

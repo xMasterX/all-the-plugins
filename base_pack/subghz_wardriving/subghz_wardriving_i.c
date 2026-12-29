@@ -34,10 +34,14 @@ bool subghz_tx_start(SubGhz* subghz, FlipperFormat* flipper_format) {
     // The protocols repeat for as long as this is set, and finish the packet after that. So even a
     // short press sends all that the receiver needs
     subghz_block_generic_global.endless_tx = true;
-    SubGhzTxRxStartTxState state;
-    do {
-        state = subghz_wardriving_txrx_tx_start(subghz->txrx, flipper_format);
-    } while((state == SubGhzTxRxStartTxStateErrorNoMemory) && subghz_tx_make_room(subghz));
+    SubGhzTxRxStartTxState state = SubGhzTxRxStartTxStateErrorNoAnswer;
+    // Asked here, before the encoder moves a rolling counter. Not in txrx: without a module, Emulate
+    // still has to get through to the encoder to restore the button of a file
+    if(!subghz_wardriving_txrx_radio_device_is_lost(subghz->txrx)) {
+        do {
+            state = subghz_wardriving_txrx_tx_start(subghz->txrx, flipper_format);
+        } while((state == SubGhzTxRxStartTxStateErrorNoMemory) && subghz_tx_make_room(subghz));
+    }
     if(state == SubGhzTxRxStartTxStateOk) {
         subghz->state_notifications = SubGhzNotificationStateTx;
         return true;
@@ -513,8 +517,9 @@ bool subghz_save_protocol_to_file(
     if(replaces) furi_string_cat_str(part, ".part");
     const char* part_path = furi_string_get_cstr(part);
     bool saved = subghz_write_signal(flipper_format, point, storage, part_path);
-    if(!saved) {
-        // Another card since the app was started?
+    if(!saved && !storage_file_exists(storage, part_path)) {
+        // Another card since the app was started? A full one has the file, and trying again on it
+        // takes seconds
         subghz_make_folders(storage);
         saved = subghz_write_signal(flipper_format, point, storage, part_path);
     }

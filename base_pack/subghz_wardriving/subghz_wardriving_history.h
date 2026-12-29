@@ -169,7 +169,8 @@ void subghz_wardriving_history_remove_duplicates(SubGhzHistory* instance);
 // Check if memory/history is full
 bool subghz_wardriving_history_full(SubGhzHistory* instance, uint8_t type);
 
-/** What the last of these looks found, without another one: the answer moves with the heap */
+/** Was it full at the last subghz_wardriving_history_full() or _get_room()? A Bin RAW signal that
+ * did not fit does not count. Not measured again, so the LED agrees with the screen */
 bool subghz_wardriving_history_was_full(SubGhzHistory* instance);
 
 // Is what the history is short of plain heap, which dropping a record always returns, or a
