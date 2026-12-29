@@ -122,6 +122,10 @@ static void subghz_wardriving_txrx_rx_pipeline_alloc(SubGhzWarDrivingTxRx* insta
     furi_assert(instance);
     if(instance->receiver) return;
 
+    // The worker first: it needs 16K in one piece, and with a list next to it only the place that
+    // it had before is sure to be that big
+    instance->worker = subghz_wardriving_worker_alloc();
+
     instance->environment = subghz_environment_alloc();
     subghz_environment_load_keystore(instance->environment, SUBGHZ_KEYSTORE_DIR_NAME);
     subghz_environment_load_keystore(instance->environment, SUBGHZ_KEYSTORE_DIR_USER_NAME);
@@ -137,7 +141,6 @@ static void subghz_wardriving_txrx_rx_pipeline_alloc(SubGhzWarDrivingTxRx* insta
     subghz_receiver_set_rx_callback(
         instance->receiver, instance->rx_callback, instance->rx_callback_context);
 
-    instance->worker = subghz_wardriving_worker_alloc();
     subghz_wardriving_worker_set_overrun_callback(
         instance->worker, (SubGhzWarDrivingWorkerOverrunCallback)subghz_receiver_reset);
     subghz_wardriving_worker_set_pair_callback(
@@ -160,6 +163,7 @@ void subghz_wardriving_txrx_rx_pipeline_release(SubGhzWarDrivingTxRx* instance) 
     instance->environment = NULL;
     // Pointed into a decoder slot that is now gone.
     instance->decoder_result = NULL;
+    instance->bin_raw_fed = false;
 }
 
 SubGhzWarDrivingTxRx* subghz_wardriving_txrx_alloc(void) {

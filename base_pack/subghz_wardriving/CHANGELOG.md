@@ -31,6 +31,7 @@ Fixed in sending and receiving:
 - The app went on sending after you left the screen with OK still held.
 - Signals heard while `Config` was open were stored with the wrong frequency and modulation after you changed them there.
 - With the repeater on, many signals in a short time could hang the app, and with hopping it could repeat on the wrong frequency.
+- `Bin RAW` kept 10 KB of memory after you switched it off, until you left `Read`.
 - The repeater could not be turned on in `Config` once there were signals in the list. `Normal` was as short as `Short` should be, and `Short` as long as `Long`.
 
 Fixed in GPS:

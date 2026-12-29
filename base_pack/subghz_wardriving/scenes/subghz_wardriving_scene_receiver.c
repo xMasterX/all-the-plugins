@@ -1,4 +1,5 @@
 #include "../subghz_wardriving_i.h"
+#include "../helpers/subghz_wardriving_txrx_i.h"
 #include <dolphin/dolphin.h>
 #include <lib/subghz/protocols/bin_raw.h>
 
@@ -231,6 +232,10 @@ void subghz_scene_receiver_on_enter(void* context) {
     if(!subghz->timer)
         subghz->timer = furi_timer_alloc(repeater_stop_callback, FuriTimerTypeOnce, subghz);
 
+    if(subghz->txrx->bin_raw_fed && !subghz_bin_raw_is_on(subghz)) {
+        subghz_radio_stop(subghz);
+        subghz_wardriving_txrx_rx_pipeline_release(subghz->txrx);
+    }
     subghz_rx_restart(subghz);
 
     furi_mutex_acquire(subghz->history_mutex, FuriWaitForever);
@@ -356,6 +361,7 @@ static void subghz_scene_receiver_tick(SubGhz* subghz) {
     subghz_receiver_rssi(subghz->subghz_receiver, rssi);
     // Feeding it is what makes it take its 10k of capture buffers
     if(subghz_bin_raw_is_on(subghz)) {
+        subghz->txrx->bin_raw_fed = true;
         SubGhzProtocolDecoderBase* bin_raw = subghz_receiver_search_decoder_base_by_name(
             subghz_wardriving_txrx_get_receiver(subghz->txrx), SUBGHZ_PROTOCOL_BIN_RAW_NAME);
         subghz_protocol_decoder_bin_raw_data_input_rssi(
