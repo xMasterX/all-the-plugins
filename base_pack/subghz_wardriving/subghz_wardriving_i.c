@@ -6,6 +6,10 @@
 #include <notification/notification_messages.h>
 #include <flipper_format/flipper_format.h>
 #include <flipper_format/flipper_format_i.h>
+#include <toolbox/stream/file_stream.h>
+#include <lib/subghz/blocks/generic.h>
+#include <lib/subghz/protocols/bin_raw.h>
+#include "helpers/subghz_wardriving_txrx_i.h"
 
 #define TAG "SubGhzWarDriving_i"
 
@@ -22,14 +26,16 @@ void subghz_blink_stop(SubGhz* subghz) {
 
 // Deleting old signals makes room for a send as well as for a reception: the list is what
 // is holding the heap, so the oldest record goes and the send tries again. Only records
-// older than the one being sent are dropped, so it is never the one that goes, and the
-// chosen index moves down with them so it still points at the same signal
+// older than the one being sent are dropped. RX is stopped here, so nothing else changes the list
 static bool subghz_tx_make_room(SubGhz* subghz) {
-    if(!subghz->last_settings->delete_old_signals || (subghz->idx_menu_chosen == 0)) return false;
+    uint16_t idx;
+    if(!subghz->last_settings->delete_old_signals ||
+       !subghz_wardriving_history_find(subghz->history, subghz->open_id, &idx) || (idx == 0)) {
+        return false;
+    }
 
     subghz_wardriving_history_delete_item(subghz->history, 0);
-    subghz_view_receiver_delete_item(subghz->subghz_receiver, 0);
-    subghz->idx_menu_chosen--;
+    subghz_view_receiver_set_rows(subghz->subghz_receiver, subghz->history);
     return true;
 }
 
@@ -58,6 +64,130 @@ bool subghz_tx_start(SubGhz* subghz, FlipperFormat* flipper_format) {
     return false;
 }
 
+bool subghz_signal_load(SubGhz* subghz, uint16_t* idx) {
+    furi_assert(subghz);
+    // The protocols keep the button and the maker of the last signal in globals
+    subghz_wardriving_txrx_reset_dynamic_and_custom_btns(subghz->txrx);
+    if(!subghz_wardriving_history_find(subghz->history, subghz->open_id, idx) ||
+       !subghz_wardriving_txrx_load_decoder_by_name_protocol(
+           subghz->txrx, subghz_wardriving_history_get_protocol_name(subghz->history, *idx))) {
+        return false;
+    }
+    // Not checked: it was serialized by the same decoder
+    subghz_protocol_decoder_base_deserialize(
+        subghz_wardriving_txrx_get_decoder(subghz->txrx),
+        subghz_wardriving_history_get_raw_data(subghz->history, *idx));
+    return true;
+}
+
+bool subghz_signal_send(SubGhz* subghz) {
+    furi_assert(subghz);
+    subghz_wardriving_txrx_hopper_pause(subghz->txrx);
+    subghz_wardriving_txrx_stop(subghz->txrx);
+
+    uint16_t idx;
+    if(subghz_signal_load(subghz, &idx)) {
+        const SubGhzRadioPreset* preset =
+            subghz_wardriving_history_get_radio_preset(subghz->history, idx);
+        subghz_wardriving_txrx_set_tx_power(preset->data, preset->data_size, subghz->tx_power);
+        subghz_wardriving_txrx_set_preset(
+            subghz->txrx,
+            furi_string_get_cstr(preset->name),
+            preset->frequency,
+            NAN,
+            NAN,
+            preset->data,
+            preset->data_size);
+
+        // The protocols repeat for as long as this is set, and finish the packet after that. So
+        // even a short press sends all that the receiver needs
+        subghz_block_generic_global.endless_tx = true;
+        if(subghz_tx_start(subghz, subghz_wardriving_history_get_raw_data(subghz->history, idx))) {
+            subghz->state_notifications = SubGhzNotificationStateTx;
+            return true;
+        }
+    }
+    subghz_rx_restart(subghz);
+    return false;
+}
+
+void subghz_signal_release(SubGhz* subghz) {
+    furi_assert(subghz);
+    subghz_block_generic_global.endless_tx = false;
+}
+
+bool subghz_signal_sending(SubGhz* subghz) {
+    furi_assert(subghz);
+    if(subghz->state_notifications != SubGhzNotificationStateTx) return false;
+    if(!subghz_devices_is_async_complete_tx(subghz->txrx->radio_device)) {
+        notification_message(subghz->notifications, &sequence_blink_magenta_10);
+        return true;
+    }
+    subghz_rx_restart(subghz);
+    return false;
+}
+
+void subghz_signal_stop(SubGhz* subghz) {
+    furi_assert(subghz);
+    if(subghz->state_notifications == SubGhzNotificationStateTx) subghz_rx_restart(subghz);
+}
+
+void subghz_rx_restart(SubGhz* subghz) {
+    furi_assert(subghz);
+    subghz_block_generic_global.endless_tx = false;
+    subghz_wardriving_txrx_stop(subghz->txrx);
+    subghz_wardriving_txrx_set_preset_internal(
+        subghz->txrx,
+        subghz->last_settings->frequency,
+        subghz->last_settings->preset_index,
+        subghz->tx_power);
+
+    // The tick of Read feeds the signal level to this one, a sent signal has loaded another
+    furi_check(subghz_wardriving_txrx_load_decoder_by_name_protocol(
+        subghz->txrx, SUBGHZ_PROTOCOL_BIN_RAW_NAME));
+    // What they were in the middle of is gone
+    subghz_receiver_reset(subghz_wardriving_txrx_get_receiver(subghz->txrx));
+    subghz_wardriving_txrx_rx_start(subghz->txrx);
+    subghz_wardriving_txrx_hopper_unpause(subghz->txrx);
+    subghz->state_notifications = subghz->history_full ? SubGhzNotificationStateIDLE :
+                                                         SubGhzNotificationStateRx;
+}
+
+void subghz_rx_blink(SubGhz* subghz) {
+    furi_assert(subghz);
+    const SubGhzGpsState state = subghz_gps_get_report(subghz).state;
+    notification_message(
+        subghz->notifications,
+        (state == SubGhzGpsStateReady) ? &sequence_blink_green_10 :
+        (state == SubGhzGpsStateOff)   ? &sequence_blink_cyan_10 :
+                                         &sequence_blink_red_10);
+}
+
+SubGhzGpsReport subghz_gps_get_report(SubGhz* subghz) {
+    furi_assert(subghz);
+    return subghz_gps_report(subghz->gps, subghz->last_settings->gps_protocol);
+}
+
+void subghz_gps_reload(SubGhz* subghz) {
+    furi_assert(subghz);
+    // Taken away first: a signal that comes in while the source restarts must not ask it, and
+    // starting one reads the SD card, which is too long to hold the lock
+    furi_mutex_acquire(subghz->history_mutex, FuriWaitForever);
+    SubGhzGPS* gps = subghz->gps;
+    subghz->gps = NULL;
+    furi_mutex_release(subghz->history_mutex);
+
+    gps = subghz_gps_apply(
+        gps,
+        subghz->last_settings->gps_protocol,
+        subghz->last_settings->gps_baudrate,
+        subghz->last_settings->gps_pins);
+
+    furi_mutex_acquire(subghz->history_mutex, FuriWaitForever);
+    subghz->gps = gps;
+    furi_mutex_release(subghz->history_mutex);
+}
+
 void subghz_dialog_message_freq_error(SubGhz* subghz, bool only_rx) {
     DialogsApp* dialogs = subghz->dialogs;
     DialogMessage* message = dialog_message_alloc();
@@ -83,7 +213,11 @@ void subghz_dialog_message_no_memory(SubGhz* subghz) {
 
     dialog_message_set_header(message, "Not enough memory", 64, 3, AlignCenter, AlignTop);
     dialog_message_set_text(
-        message, "Signal can only\nbe saved.\nDelete signals\nto send it.", 3, 20, AlignLeft,
+        message,
+        "Signal can only\nbe saved.\nDelete signals\nto send it.",
+        3,
+        20,
+        AlignLeft,
         AlignTop);
     dialog_message_set_icon(message, &I_WarningDolphinFlip_45x42, 83, 22);
 
@@ -335,45 +469,65 @@ bool subghz_get_next_name_file(SubGhz* subghz, uint8_t max_len) {
     return res;
 }
 
+// Everything up to the protocol, the position if there is one, and the rest. The loader of this
+// app expects it in that place, other apps skip the lines they do not know
+static bool subghz_write_signal(
+    FlipperFormat* flipper_format,
+    SubGhzGeoPoint point,
+    Storage* storage,
+    const char* path) {
+    Stream* signal = flipper_format_get_raw_stream(flipper_format);
+    FuriString* position = furi_string_alloc();
+    size_t head = 0;
+
+    if(subghz_geo_is_known(point) && flipper_format_rewind(flipper_format) &&
+       flipper_format_read_string(flipper_format, "Protocol", position) &&
+       stream_seek_to_char(signal, '\n', StreamDirectionBackward)) {
+        head = stream_tell(signal) + 1;
+        furi_string_printf(
+            position, "Lat: %f\nLon: %f\n", (double)point.latitude, (double)point.longitude);
+    } else {
+        furi_string_reset(position);
+    }
+    const size_t tail = stream_size(signal) - head;
+
+    Stream* file = file_stream_alloc(storage);
+    bool written = file_stream_open(file, path, FSAM_WRITE, FSOM_CREATE_ALWAYS) &&
+                   stream_rewind(signal) && (stream_copy(signal, file, head) == head) &&
+                   (stream_write_string(file, position) == furi_string_size(position)) &&
+                   (stream_copy(signal, file, tail) == tail);
+    // Closing writes what is left, so a full card can show only here
+    written = file_stream_close(file) && written;
+    stream_free(file);
+    furi_string_free(position);
+    return written;
+}
+
 bool subghz_save_protocol_to_file(
     SubGhz* subghz,
     FlipperFormat* flipper_format,
+    SubGhzGeoPoint point,
     const char* dev_file_name) {
     furi_assert(subghz);
     furi_assert(flipper_format);
     furi_assert(dev_file_name);
 
     Storage* storage = furi_record_open(RECORD_STORAGE);
-    Stream* flipper_format_stream = flipper_format_get_raw_stream(flipper_format);
+    FuriString* file_dir = furi_string_alloc();
+    path_extract_dirname(dev_file_name, file_dir);
+
+    //removing additional fields
+    flipper_format_delete_key(flipper_format, "Repeat");
+    //flipper_format_delete_key(flipper_format, "Manufacture");
 
     bool saved = false;
-    FuriString* file_dir = furi_string_alloc();
+    // Create subghz folder directory if necessary
+    if(storage_simply_mkdir(storage, furi_string_get_cstr(file_dir))) {
+        saved = subghz_write_signal(flipper_format, point, storage, dev_file_name);
+        // Half a signal is worse than none: it looks saved
+        if(!saved) storage_simply_remove(storage, dev_file_name);
+    }
 
-    path_extract_dirname(dev_file_name, file_dir);
-    do {
-        //removing additional fields
-        flipper_format_delete_key(flipper_format, "Repeat");
-        //flipper_format_delete_key(flipper_format, "Manufacture");
-
-        // Create subghz folder directory if necessary
-        if(!storage_simply_mkdir(storage, furi_string_get_cstr(file_dir))) {
-            dialog_message_show_storage_error(subghz->dialogs, "Cannot create\nfolder");
-            break;
-        }
-
-        if(!storage_simply_remove(storage, dev_file_name)) {
-            break;
-        }
-
-        stream_seek(flipper_format_stream, 0, StreamOffsetFromStart);
-        stream_save_to_file(flipper_format_stream, storage, dev_file_name, FSOM_CREATE_ALWAYS);
-
-        if(storage_common_stat(storage, dev_file_name, NULL) != FSE_OK) {
-            break;
-        }
-
-        saved = true;
-    } while(0);
     furi_string_free(file_dir);
     furi_record_close(RECORD_STORAGE);
     return saved;
@@ -382,11 +536,14 @@ bool subghz_save_protocol_to_file(
 void subghz_save_to_file(void* context) {
     furi_assert(context);
     SubGhz* subghz = context;
-    if(subghz_path_is_file(subghz->file_path)) {
-        subghz_save_protocol_to_file(
-            subghz,
-            subghz_wardriving_txrx_get_fff_data(subghz->txrx),
-            furi_string_get_cstr(subghz->file_path));
+    // The loaded file has its position in the text
+    if(subghz_path_is_file(subghz->file_path) &&
+       !subghz_save_protocol_to_file(
+           subghz,
+           subghz_wardriving_txrx_get_fff_data(subghz->txrx),
+           SUBGHZ_GEO_NONE,
+           furi_string_get_cstr(subghz->file_path))) {
+        notification_message(subghz->notifications, &sequence_error);
     }
 }
 

@@ -3,6 +3,7 @@
 #include <gui/view.h>
 #include "../helpers/subghz_wardriving_types.h"
 #include "../helpers/subghz_wardriving_custom_event.h"
+#include "../subghz_wardriving_history.h"
 
 typedef struct SubGhzViewReceiver SubGhzViewReceiver;
 
@@ -45,21 +46,10 @@ void subghz_view_receiver_add_data_progress(
     SubGhzViewReceiver* subghz_receiver,
     const char* progress_str);
 
-void subghz_view_receiver_add_item_to_menu(
-    SubGhzViewReceiver* subghz_receiver,
-    const char* name,
-    const char* time,
-    uint8_t type,
-    uint16_t repeats);
+/** Show the signals of history. Call it after every change there, both under one lock */
+void subghz_view_receiver_set_rows(SubGhzViewReceiver* subghz_receiver, SubGhzHistory* history);
 
-uint16_t subghz_view_receiver_get_idx_menu(SubGhzViewReceiver* subghz_receiver);
+/** Number of the signal under the cursor, see subghz_wardriving_history_get_id(). 0: empty list */
+uint16_t subghz_view_receiver_get_selected(SubGhzViewReceiver* subghz_receiver);
 
-void subghz_view_receiver_set_idx_menu(SubGhzViewReceiver* subghz_receiver, uint16_t idx);
-
-void subghz_view_receiver_delete_item(SubGhzViewReceiver* subghz_receiver, uint16_t idx);
-
-void subghz_view_receiver_enable_draw_callback(SubGhzViewReceiver* subghz_receiver);
-
-void subghz_view_receiver_disable_draw_callback(SubGhzViewReceiver* subghz_receiver);
-
-void subghz_view_receiver_exit(void* context);
+void subghz_view_receiver_set_selected(SubGhzViewReceiver* subghz_receiver, uint16_t id);

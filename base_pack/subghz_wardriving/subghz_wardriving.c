@@ -149,6 +149,7 @@ SubGhz* subghz_alloc() {
         subghz->last_settings->preset_index,
         subghz->tx_power);
     subghz->history = subghz_wardriving_history_alloc();
+    subghz->history_mutex = furi_mutex_alloc(FuriMutexTypeNormal);
 
     subghz_rx_key_state_set(subghz, SubGhzRxKeyStateIDLE);
 
@@ -171,9 +172,7 @@ SubGhz* subghz_alloc() {
 #endif
     //Init Error_str
     subghz->error_str = furi_string_alloc();
-    subghz->gps = subghz_gps_apply(
-        NULL, subghz->last_settings->gps_protocol, subghz->last_settings->gps_baudrate,
-            subghz->last_settings->gps_pins);
+    subghz_gps_reload(subghz);
 
     return subghz;
 }
@@ -231,6 +230,7 @@ void subghz_free(SubGhz* subghz) {
     subghz_threshold_rssi_free(subghz->threshold_rssi);
 
     subghz_wardriving_history_free(subghz->history);
+    furi_mutex_free(subghz->history_mutex);
 
     //TxRx
     subghz_wardriving_txrx_free(subghz->txrx);

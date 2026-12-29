@@ -108,10 +108,9 @@ bool subghz_scene_save_name_on_event(void* context, SceneManagerEvent event) {
                     "/%s%s",
                     subghz->file_name_tmp,
                     SUBGHZ_APP_FILENAME_EXTENSION);
+                bool saved;
                 if(subghz_path_is_file(subghz->file_path_tmp)) {
-                    if(!subghz_rename_file(subghz)) {
-                        return false;
-                    }
+                    saved = subghz_rename_file(subghz);
                 } else {
                     // if(scene_manager_get_scene_state(subghz->scene_manager, SubGhzSceneSetType) !=
                     //    SubGhzCustomEventManagerNoSet) {
@@ -124,17 +123,28 @@ bool subghz_scene_save_name_on_event(void* context, SceneManagerEvent event) {
                     //         SubGhzSceneSetType,
                     //         SubGhzCustomEventManagerNoSet);
                     // } else {
-                    // Also reached from Saved, with a long Back on the "Saved" popup after a
-                    // rename. The list is empty there, the signal is the loaded one
-                    subghz_save_protocol_to_file(
-                        subghz,
-                        scene_manager_has_previous_scene(
-                            subghz->scene_manager, SubGhzSceneSavedMenu) ?
-                            subghz_wardriving_txrx_get_fff_data(subghz->txrx) :
-                            subghz_wardriving_history_get_raw_data(
-                                subghz->history, subghz->idx_menu_chosen),
-                        furi_string_get_cstr(subghz->file_path));
+                    // The list only changes while RX is running, and Save has stopped it
+                    uint16_t idx;
+                    saved =
+                        subghz_wardriving_history_find(subghz->history, subghz->open_id, &idx) &&
+                        subghz_save_protocol_to_file(
+                            subghz,
+                            subghz_wardriving_history_get_raw_data(subghz->history, idx),
+                            subghz_wardriving_history_get_point(subghz->history, idx),
+                            furi_string_get_cstr(subghz->file_path));
+                    if(saved) {
+                        subghz_wardriving_history_set_save_state(
+                            subghz->history, idx, SubGhzSaveStateSaved);
+                    } else {
+                        dialog_message_show_storage_error(subghz->dialogs, "Cannot save\nfile");
+                    }
                     // }
+                }
+                if(!saved) {
+                    // Another try starts from the folder again
+                    furi_string_left(
+                        subghz->file_path, furi_string_search_rchar(subghz->file_path, '/'));
+                    return true;
                 }
 
                 // if(scene_manager_get_scene_state(subghz->scene_manager, SubGhzSceneReadRAW) !=

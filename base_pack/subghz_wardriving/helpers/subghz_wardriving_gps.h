@@ -3,9 +3,13 @@
 #include <furi_hal.h>
 #include <flipper_application/flipper_application.h>
 #include <gps/gps.h>
+#include "subghz_wardriving_geo.h"
 #include "ubox.h"
 
 #define RX_BUF_SIZE 1024
+
+// The app and the plugin share the structs below: raise it whenever one of them changes
+#define SUBGHZ_GPS_PLUGIN_VERSION 4
 
 // Order matches the config menu.
 typedef enum {
@@ -22,6 +26,59 @@ typedef enum {
     SubGhzGpsPinsCount,
 } SubGhzGpsPins;
 
+/** Everything GPS can be. All screens show one of these, see subghz_gps_report() */
+typedef enum {
+    SubGhzGpsStateOff,
+    SubGhzGpsStateFailed, // the plugin did not load
+    SubGhzGpsStateWaiting, // the module was just started
+    SubGhzGpsStateNoData, // nothing comes from the module
+    SubGhzGpsStateUnreadable, // bytes come, but no message
+    SubGhzGpsStateSearching, // the module talks, but has no position
+    SubGhzGpsStateNoPhone,
+    SubGhzGpsStatePhoneQuiet, // connected, but no position came
+    SubGhzGpsStatePhoneDenied,
+    SubGhzGpsStatePhoneDisabled,
+    SubGhzGpsStatePhoneUnsupported,
+    SubGhzGpsStateReady,
+    SubGhzGpsStateCount,
+} SubGhzGpsState;
+
+// UTC from a module, the Flipper's own clock for a phone. hour is -1 while not known
+typedef struct {
+    int8_t hour;
+    int8_t minute;
+    int8_t second;
+} SubGhzGpsTime;
+
+/** What the source has told so far. Only the source writes it, times are in ticks */
+typedef struct {
+    uint32_t started;
+
+    SubGhzGeoPoint point; // the last one that was valid
+    SubGhzGpsTime time; // of that point
+    uint32_t point_at;
+    bool point_seen;
+
+    int16_t satellites; // -1 until told
+
+    // A module
+    uint32_t message_at;
+    bool message_seen;
+    volatile uint32_t byte_at; // these two are written in the UART interrupt
+    volatile uint32_t bytes_unread; // since the last message
+
+    // A phone
+    bool phone_linked;
+    GpsStatus phone_status;
+} SubGhzGpsFacts;
+
+typedef struct {
+    SubGhzGpsState state;
+    SubGhzGeoPoint here; // known only when Ready
+    SubGhzGpsTime time;
+    int16_t satellites;
+} SubGhzGpsReport;
+
 typedef struct SubGhzGPS SubGhzGPS;
 
 struct SubGhzGPS {
@@ -34,39 +91,38 @@ struct SubGhzGPS {
     uint32_t baudrate;
     SubGhzGpsPins pins;
     UboxRx ubox;
-    FuriTimer* timer;
 
     // inline RPC transport (RECORD_GPS), unused by the UART plugin
     Gps* rpc;
     FuriTimer* rpc_timer;
     uint32_t rpc_last_rx;
 
-    float latitude;
-    float longitude;
-    int satellites;
-    uint8_t fix_second;
-    uint8_t fix_minute;
-    uint8_t fix_hour;
+    FuriMutex* mutex; // guards the facts
+    SubGhzGpsFacts facts;
 
     void (*deinit)(SubGhzGPS* subghz_gps);
 };
 
-// Realtime info string (distance/direction/sats/time), shared by all sources.
-void subghz_gps_cat_realtime(
-    SubGhzGPS* subghz_gps,
-    FuriString* descr,
-    float latitude,
-    float longitude);
+/** The one answer to "how is GPS doing", for a source started from @p protocol.
+ *
+ * @param subghz_gps  the source, NULL if off or failed
+ */
+SubGhzGpsReport subghz_gps_report(SubGhzGPS* subghz_gps, SubGhzGpsProtocol protocol);
+
+/** The same without the source, at tick @p now */
+SubGhzGpsState
+    subghz_gps_facts_state(const SubGhzGpsFacts* facts, SubGhzGpsProtocol protocol, uint32_t now);
+
+/** A source that has told nothing yet */
+void subghz_gps_facts_reset(SubGhzGpsFacts* facts, uint32_t now);
 
 /**
  * Load the UART GPS plugin (.fal) for NMEA or Ubox.
  *
  * @return SubGhzGPS* object, or NULL on load failure
 */
-SubGhzGPS* subghz_gps_plugin_init(
-    SubGhzGpsProtocol protocol,
-    uint32_t baudrate,
-    SubGhzGpsPins pins);
+SubGhzGPS*
+    subghz_gps_plugin_init(SubGhzGpsProtocol protocol, uint32_t baudrate, SubGhzGpsPins pins);
 
 /**
  * Unload the UART GPS plugin.

@@ -36,8 +36,7 @@ void subghz_scene_saved_menu_on_enter(void* context) {
         subghz_scene_saved_menu_submenu_callback,
         subghz);
 
-    if(!isnanf(subghz_wardriving_txrx_get_latitude(subghz->txrx)) ||
-       !isnanf(subghz_wardriving_txrx_get_longitude(subghz->txrx)) || subghz->gps) {
+    if(!isnanf(subghz_wardriving_txrx_get_latitude(subghz->txrx)) || subghz->gps) {
         submenu_add_item(
             subghz->submenu,
             "Geographic info",

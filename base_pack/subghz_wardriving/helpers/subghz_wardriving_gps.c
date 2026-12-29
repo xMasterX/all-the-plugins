@@ -9,56 +9,83 @@ typedef enum {
 
 #define WORKER_ALL_RX_EVENTS (WorkerEvtStop | WorkerEvtRxDone)
 
-static void subghz_gps_uart_parse_nmea(SubGhzGPS* subghz_gps, char* line) {
-    switch(minmea_sentence_id(line, false)) {
-    case MINMEA_SENTENCE_RMC: {
-        struct minmea_sentence_rmc frame;
-        if(minmea_parse_rmc(&frame, line)) {
-            subghz_gps->latitude = minmea_tocoord(&frame.latitude);
-            subghz_gps->longitude = minmea_tocoord(&frame.longitude);
-            subghz_gps->fix_second = frame.time.seconds;
-            subghz_gps->fix_minute = frame.time.minutes;
-            subghz_gps->fix_hour = frame.time.hours;
-        }
-    } break;
+// A message that can be read proves the baud rate, whatever it is about
+static void subghz_gps_uart_message(SubGhzGpsFacts* facts) {
+    facts->message_seen = true;
+    facts->message_at = furi_get_tick();
+    facts->bytes_unread = 0;
+}
 
-    case MINMEA_SENTENCE_GGA: {
-        struct minmea_sentence_gga frame;
-        if(minmea_parse_gga(&frame, line)) {
-            subghz_gps->latitude = minmea_tocoord(&frame.latitude);
-            subghz_gps->longitude = minmea_tocoord(&frame.longitude);
-            subghz_gps->satellites = frame.satellites_tracked;
-            subghz_gps->fix_second = frame.time.seconds;
-            subghz_gps->fix_minute = frame.time.minutes;
-            subghz_gps->fix_hour = frame.time.hours;
-        }
-    } break;
+static void
+    subghz_gps_uart_point(SubGhzGpsFacts* facts, SubGhzGeoPoint point, SubGhzGpsTime time) {
+    if(!subghz_geo_is_known(point)) return;
+    facts->point = point;
+    facts->time = time;
+    facts->point_at = furi_get_tick();
+    facts->point_seen = true;
+}
 
-    case MINMEA_SENTENCE_GLL: {
-        struct minmea_sentence_gll frame;
-        if(minmea_parse_gll(&frame, line)) {
-            subghz_gps->latitude = minmea_tocoord(&frame.latitude);
-            subghz_gps->longitude = minmea_tocoord(&frame.longitude);
-            subghz_gps->fix_second = frame.time.seconds;
-            subghz_gps->fix_minute = frame.time.minutes;
-            subghz_gps->fix_hour = frame.time.hours;
-        }
-    } break;
+static void subghz_gps_uart_parse_nmea(SubGhzGPS* subghz_gps, const char* line) {
+    const enum minmea_sentence_id id = minmea_sentence_id(line, false);
+    if(id == MINMEA_INVALID) return;
 
-    default:
-        break;
+    union {
+        struct minmea_sentence_rmc rmc;
+        struct minmea_sentence_gga gga;
+        struct minmea_sentence_gll gll;
+    } frame;
+    const struct minmea_float* latitude = NULL;
+    const struct minmea_float* longitude = NULL;
+    const struct minmea_time* time = NULL;
+    bool valid = false;
+    int satellites = -1;
+
+    // Each kind has its own way to say that there is no position
+    if((id == MINMEA_SENTENCE_RMC) && minmea_parse_rmc(&frame.rmc, line)) {
+        valid = frame.rmc.valid;
+        latitude = &frame.rmc.latitude;
+        longitude = &frame.rmc.longitude;
+        time = &frame.rmc.time;
+    } else if((id == MINMEA_SENTENCE_GGA) && minmea_parse_gga(&frame.gga, line)) {
+        valid = frame.gga.fix_quality > 0;
+        latitude = &frame.gga.latitude;
+        longitude = &frame.gga.longitude;
+        time = &frame.gga.time;
+        satellites = frame.gga.satellites_tracked;
+    } else if((id == MINMEA_SENTENCE_GLL) && minmea_parse_gll(&frame.gll, line)) {
+        valid = frame.gll.status == MINMEA_GLL_STATUS_DATA_VALID;
+        latitude = &frame.gll.latitude;
+        longitude = &frame.gll.longitude;
+        time = &frame.gll.time;
     }
+
+    furi_mutex_acquire(subghz_gps->mutex, FuriWaitForever);
+    subghz_gps_uart_message(&subghz_gps->facts);
+    if(satellites >= 0) subghz_gps->facts.satellites = satellites;
+    if(valid) {
+        subghz_gps_uart_point(
+            &subghz_gps->facts,
+            (SubGhzGeoPoint){minmea_tocoord(latitude), minmea_tocoord(longitude)},
+            (SubGhzGpsTime){time->hours, time->minutes, time->seconds});
+    }
+    furi_mutex_release(subghz_gps->mutex);
 }
 
 static void subghz_gps_uart_on_irq_cb(
     FuriHalSerialHandle* handle,
     FuriHalSerialRxEvent event,
     void* context) {
-    UNUSED(handle);
     SubGhzGPS* subghz_gps = (SubGhzGPS*)context;
 
     if(event == FuriHalSerialRxEventData) {
         uint8_t data = furi_hal_serial_async_rx(handle);
+        if(data) {
+            subghz_gps->facts.byte_at = furi_get_tick();
+            subghz_gps->facts.bytes_unread++;
+        } else if(subghz_gps->protocol != SubGhzGpsProtocolUbox) {
+            // Not NMEA: a line held low reads as zeros, and one would end the text there
+            return;
+        }
         furi_stream_buffer_send(subghz_gps->rx_stream, &data, 1, 0);
         furi_thread_flags_set(furi_thread_get_id(subghz_gps->thread), WorkerEvtRxDone);
     }
@@ -67,14 +94,17 @@ static void subghz_gps_uart_on_irq_cb(
 static void subghz_gps_uart_parse_ubox(SubGhzGPS* subghz_gps, const uint8_t* data, size_t len) {
     UboxPvt pvt;
     for(size_t i = 0; i < len; i++) {
-        if(ubox_rx_byte(&subghz_gps->ubox, data[i], &pvt)) {
-            subghz_gps->latitude = pvt.lat * 1e-7f;
-            subghz_gps->longitude = pvt.lon * 1e-7f;
-            subghz_gps->satellites = pvt.sats;
-            subghz_gps->fix_hour = pvt.hour;
-            subghz_gps->fix_minute = pvt.min;
-            subghz_gps->fix_second = pvt.sec;
+        if(!ubox_rx_byte(&subghz_gps->ubox, data[i], &pvt)) continue;
+        furi_mutex_acquire(subghz_gps->mutex, FuriWaitForever);
+        subghz_gps_uart_message(&subghz_gps->facts);
+        subghz_gps->facts.satellites = pvt.sats;
+        if(pvt.valid) {
+            subghz_gps_uart_point(
+                &subghz_gps->facts,
+                (SubGhzGeoPoint){pvt.lat * 1e-7f, pvt.lon * 1e-7f},
+                (SubGhzGpsTime){pvt.time_valid ? pvt.hour : -1, pvt.min, pvt.sec});
         }
+        furi_mutex_release(subghz_gps->mutex);
     }
 }
 
@@ -95,10 +125,11 @@ static int32_t subghz_gps_uart_worker(void* context) {
         if(events & WorkerEvtRxDone) {
             size_t len = 0;
             do {
+                // One byte is kept free for the '\0' below
                 len = furi_stream_buffer_receive(
                     subghz_gps->rx_stream,
                     subghz_gps->rx_buf + rx_offset,
-                    RX_BUF_SIZE - rx_offset,
+                    RX_BUF_SIZE - 1 - rx_offset,
                     0);
 
                 if(len == 0) continue;
@@ -131,6 +162,9 @@ static int32_t subghz_gps_uart_worker(void* context) {
                                 subghz_gps->rx_buf[rx_offset++] = *(current_line++);
                             }
                         }
+                        // No sentence is this long: a buffer full of garbage would leave
+                        // no room to receive, for good
+                        if(rx_offset >= RX_BUF_SIZE - 1) rx_offset = 0;
                         break;
                     }
                 }
@@ -144,13 +178,13 @@ static int32_t subghz_gps_uart_worker(void* context) {
 static void subghz_gps_deinit(SubGhzGPS* subghz_gps) {
     furi_assert(subghz_gps);
 
-    furi_thread_flags_set(furi_thread_get_id(subghz_gps->thread), WorkerEvtStop);
-    furi_thread_join(subghz_gps->thread);
-
+    // The interrupt goes first: it wakes the thread
     furi_hal_serial_async_rx_stop(subghz_gps->serial_handle);
     furi_hal_serial_deinit(subghz_gps->serial_handle);
     furi_hal_serial_control_release(subghz_gps->serial_handle);
 
+    furi_thread_flags_set(furi_thread_get_id(subghz_gps->thread), WorkerEvtStop);
+    furi_thread_join(subghz_gps->thread);
     furi_thread_free(subghz_gps->thread);
 
     furi_stream_buffer_free(subghz_gps->rx_stream);
@@ -161,13 +195,6 @@ static void subghz_gps_init(
     SubGhzGpsProtocol protocol,
     uint32_t baudrate,
     SubGhzGpsPins pins) {
-    subghz_gps->latitude = NAN;
-    subghz_gps->longitude = NAN;
-    subghz_gps->satellites = 0;
-    subghz_gps->fix_hour = 0;
-    subghz_gps->fix_minute = 0;
-    subghz_gps->fix_second = 0;
-
     subghz_gps->protocol = protocol;
     subghz_gps->pins = pins;
     ubox_rx_init(&subghz_gps->ubox);
@@ -191,7 +218,7 @@ static void subghz_gps_init(
 
 static const FlipperAppPluginDescriptor plugin_descriptor = {
     .appid = "subghz_plugin_gps",
-    .ep_api_version = 3,
+    .ep_api_version = SUBGHZ_GPS_PLUGIN_VERSION,
     .entry_point = &subghz_gps_init,
 };
 

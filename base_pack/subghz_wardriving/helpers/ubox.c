@@ -87,6 +87,7 @@ bool ubox_rx_byte(UboxRx* rx, uint8_t byte, UboxPvt* out) {
             out->hour = p[8];
             out->min = p[9];
             out->sec = p[10];
+            out->time_valid = p[11] & 0x02; // valid: validTime
             out->valid = p[21] & 0x01; // flags: gnssFixOK
             out->sats = p[23];
             out->lon = (int32_t)ubox_get_u32(p, 24);

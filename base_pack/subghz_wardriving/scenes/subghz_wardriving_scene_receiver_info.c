@@ -3,11 +3,6 @@
 #include "subghz_wardriving_scene.h"
 #include <lib/subghz/blocks/custom_btn.h>
 
-#include "../helpers/subghz_wardriving_txrx_i.h"
-#include <lib/subghz/blocks/generic.h>
-
-#define TAG "SubGhzWarDrivingSceneReceiverInfo"
-
 void subghz_scene_receiver_info_callback(GuiButtonType result, InputType type, void* context) {
     furi_assert(context);
     SubGhz* subghz = context;
@@ -27,45 +22,23 @@ void subghz_scene_receiver_info_callback(GuiButtonType result, InputType type, v
     }
 }
 
-static bool subghz_scene_receiver_info_update_parser(void* context) {
-    SubGhz* subghz = context;
-
-    if(subghz_wardriving_txrx_load_decoder_by_name_protocol(
-           subghz->txrx,
-           subghz_wardriving_history_get_protocol_name(subghz->history, subghz->idx_menu_chosen))) {
-        // we are trying to deserialize without checking for errors, since it is assumed that we just received this chignal
-        subghz_protocol_decoder_base_deserialize(
-            subghz_wardriving_txrx_get_decoder(subghz->txrx),
-            subghz_wardriving_history_get_raw_data(subghz->history, subghz->idx_menu_chosen));
-
-        SubGhzRadioPreset* preset =
-            subghz_wardriving_history_get_radio_preset(subghz->history, subghz->idx_menu_chosen);
-
-        //Edit TX power, if necessary.
-        subghz_wardriving_txrx_set_tx_power(preset->data, preset->data_size, subghz->tx_power);
-
-        subghz_wardriving_txrx_set_preset(
-            subghz->txrx,
-            furi_string_get_cstr(preset->name),
-            preset->frequency,
-            NAN,
-            NAN,
-            preset->data,
-            preset->data_size);
-
-        return true;
-    }
-    return false;
-}
-
 void subghz_scene_receiver_info_draw_widget(SubGhz* subghz) {
-    if(subghz_scene_receiver_info_update_parser(subghz)) {
+    furi_mutex_acquire(subghz->history_mutex, FuriWaitForever);
+    uint16_t idx;
+    if(subghz_signal_load(subghz, &idx)) {
         FuriString* frequency_str = furi_string_alloc();
         FuriString* modulation_str = furi_string_alloc();
         FuriString* text = furi_string_alloc();
 
-        subghz_wardriving_txrx_get_frequency_and_modulation(
-            subghz->txrx, frequency_str, modulation_str, false);
+        // Its own ones, Read goes on with those it is set to
+        const SubGhzRadioPreset* preset =
+            subghz_wardriving_history_get_radio_preset(subghz->history, idx);
+        furi_string_printf(
+            frequency_str,
+            "%03lu.%02lu",
+            preset->frequency / 1000000 % 1000,
+            preset->frequency / 10000 % 100);
+        furi_string_printf(modulation_str, "%.2s", furi_string_get_cstr(preset->name));
         widget_add_string_element(
             subghz->widget,
             78,
@@ -123,6 +96,7 @@ void subghz_scene_receiver_info_draw_widget(SubGhz* subghz) {
         widget_add_string_element(
             subghz->widget, 13, 8, AlignLeft, AlignBottom, FontSecondary, "Error history parse.");
     }
+    furi_mutex_release(subghz->history_mutex);
 
     view_dispatcher_switch_to_view(subghz->view_dispatcher, SubGhzViewIdWidget);
 }
@@ -133,66 +107,31 @@ void subghz_scene_receiver_info_on_enter(void* context) {
     subghz_custom_btns_reset();
 
     subghz_scene_receiver_info_draw_widget(subghz);
-
-    // A full history is not receiving, so nothing should blink here until it has room
-    if(!subghz->history_full) {
-        subghz->state_notifications = SubGhzNotificationStateRx;
-    }
 }
 
 bool subghz_scene_receiver_info_on_event(void* context, SceneManagerEvent event) {
     SubGhz* subghz = context;
     if(event.type == SceneManagerEventTypeCustom) {
         if(event.event == SubGhzCustomEventSceneReceiverInfoTxStart) {
-            if(!subghz_scene_receiver_info_update_parser(subghz)) {
-                return false;
-            }
-            //CC1101 Stop RX -> Start TX
-            subghz_wardriving_txrx_hopper_pause(subghz->txrx);
-            // key concept: we start endless TX until user release OK button, and after this we send last
-            // protocols repeats - this guarantee that one press OK will
-            // be guarantee send the required minimum protocol data packets
-            // for all of this we use subghz_block_generic_global.endless_tx in protocols _yield function.
-            subghz->state_notifications = SubGhzNotificationStateTx;
-            subghz_block_generic_global.endless_tx = true;
-            if(!subghz_tx_start(
-                   subghz,
-                   subghz_wardriving_history_get_raw_data(
-                       subghz->history, subghz->idx_menu_chosen))) {
-                subghz_wardriving_txrx_rx_start(subghz->txrx);
-                subghz_wardriving_txrx_hopper_unpause(subghz->txrx);
-                subghz->state_notifications = SubGhzNotificationStateRx;
-                subghz_block_generic_global.endless_tx = false;
-            }
+            subghz_signal_send(subghz);
             return true;
         } else if(event.event == SubGhzCustomEventSceneReceiverInfoTxStop) {
-            //CC1101 Stop Tx -> next tick event Start RX
-            // user release OK
-            // we switch off endless_tx - that mean protocols yield finish endless transmission,
-            // send upload "repeat=xx" times, and after will be stoped by the tick event down in this code
-            // A send that never started leaves no hardware to wait for, and the wait
-            // state would keep the LED blinking as though it had
-            if(subghz->state_notifications == SubGhzNotificationStateTx) {
-                subghz->state_notifications = SubGhzNotificationStateTxWait;
-            }
-            subghz_block_generic_global.endless_tx = false;
-
+            subghz_signal_release(subghz);
             return true;
         } else if(event.event == SubGhzCustomEventSceneReceiverInfoSave) {
             //CC1101 Stop RX -> Save
-            subghz->state_notifications = SubGhzNotificationStateIDLE;
+            subghz_signal_stop(subghz);
             subghz_wardriving_txrx_hopper_set_state(subghz->txrx, SubGhzHopperStateOFF);
-
             subghz_wardriving_txrx_stop(subghz->txrx);
-            if(!subghz_scene_receiver_info_update_parser(subghz)) {
-                return false;
-            }
+            subghz->state_notifications = SubGhzNotificationStateIDLE;
 
-            if(subghz_wardriving_txrx_protocol_is_serializable(subghz->txrx)) {
+            uint16_t idx;
+            if(subghz_signal_load(subghz, &idx) &&
+               subghz_wardriving_txrx_protocol_is_serializable(subghz->txrx)) {
                 subghz_file_name_clear(subghz);
 
-                subghz->save_datetime = subghz_wardriving_history_get_datetime(
-                    subghz->history, subghz->idx_menu_chosen);
+                subghz->save_datetime =
+                    subghz_wardriving_history_get_datetime(subghz->history, idx);
                 subghz->save_datetime_set = true;
                 scene_manager_next_scene(subghz->scene_manager, SubGhzSceneSaveName);
             }
@@ -207,47 +146,23 @@ bool subghz_scene_receiver_info_on_event(void* context, SceneManagerEvent event)
             }
         }
     } else if(event.type == SceneManagerEventTypeTick) {
-        if(subghz_wardriving_txrx_hopper_get_state(subghz->txrx) != SubGhzHopperStateOFF) {
-            subghz_wardriving_txrx_hopper_update(
-                subghz->txrx, subghz->last_settings->hopping_threshold);
+        const bool sent = subghz->state_notifications == SubGhzNotificationStateTx;
+        if(subghz_signal_sending(subghz)) return false;
+        if(sent) {
+            // The counter may have moved
+            widget_reset(subghz->widget);
+            subghz_scene_receiver_info_draw_widget(subghz);
         }
+
+        subghz_wardriving_txrx_hopper_update(
+            subghz->txrx, subghz->last_settings->hopping_threshold);
         switch(subghz->state_notifications) {
-        case SubGhzNotificationStateTx:
-            notification_message(subghz->notifications, &sequence_blink_magenta_10);
-            break;
         case SubGhzNotificationStateRx:
-            if(subghz->gps) {
-                if(subghz->gps->satellites > 0) {
-                    notification_message(subghz->notifications, &sequence_blink_green_10);
-                } else {
-                    notification_message(subghz->notifications, &sequence_blink_red_10);
-                }
-            } else {
-                notification_message(subghz->notifications, &sequence_blink_cyan_10);
-            }
+            subghz_rx_blink(subghz);
             break;
         case SubGhzNotificationStateRxDone:
             notification_message(subghz->notifications, &sequence_blink_green_100);
             subghz->state_notifications = SubGhzNotificationStateRx;
-            break;
-        case SubGhzNotificationStateTxWait:
-            // we wait until hardware TX finished and after stop TX and start RX, else just blink led
-            if(!subghz_devices_is_async_complete_tx(subghz->txrx->radio_device)) {
-                notification_message(subghz->notifications, &sequence_blink_magenta_10);
-            } else {
-                subghz_wardriving_txrx_stop(subghz->txrx);
-                // update screen
-                widget_reset(subghz->widget);
-                subghz_scene_receiver_info_draw_widget(subghz);
-
-                subghz->state_notifications = SubGhzNotificationStateIDLE;
-
-                subghz_wardriving_txrx_rx_start(subghz->txrx);
-                subghz_wardriving_txrx_hopper_unpause(subghz->txrx);
-                if(!subghz->history_full) {
-                    subghz->state_notifications = SubGhzNotificationStateRx;
-                }
-            }
             break;
         default:
             break;
@@ -259,6 +174,7 @@ bool subghz_scene_receiver_info_on_event(void* context, SceneManagerEvent event)
 void subghz_scene_receiver_info_on_exit(void* context) {
     SubGhz* subghz = context;
 
+    subghz_signal_stop(subghz);
     widget_reset(subghz->widget);
     subghz_wardriving_txrx_reset_dynamic_and_custom_btns(subghz->txrx);
 }

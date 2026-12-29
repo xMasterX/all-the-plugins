@@ -5,7 +5,6 @@
 #include <input/input.h>
 #include <gui/elements.h>
 #include <assets_icons.h>
-#include <m-array.h>
 
 #include <subghz_wardriving_icons.h>
 
@@ -16,23 +15,18 @@
 
 #define FLIP_TIMEOUT (500)
 
+#define ROW_NAME_SIZE 40
+
+// Fixed size, so that filling the list never needs memory a full history does not have
 typedef struct {
-    FuriString* item_str;
-    FuriString* time;
-    uint8_t type;
+    uint16_t id;
     uint16_t repeats;
-} SubGhzReceiverMenuItem;
-
-ARRAY_DEF(SubGhzReceiverMenuItemArray, SubGhzReceiverMenuItem, M_POD_OPLIST) //-V658
-
-#define M_OPL_SubGhzReceiverMenuItemArray_t() \
-    ARRAY_OPLIST(SubGhzReceiverMenuItemArray, M_POD_OPLIST)
-
-struct SubGhzReceiverHistory {
-    SubGhzReceiverMenuItemArray_t data;
-};
-
-typedef struct SubGhzReceiverHistory SubGhzReceiverHistory;
+    uint8_t type;
+    uint8_t hour;
+    uint8_t minute;
+    uint8_t second;
+    char name[ROW_NAME_SIZE];
+} SubGhzReceiverRow;
 
 static const Icon* ReceiverItemIcons[] = {
     [SubGhzProtocolTypeUnknown] = &I_Quest_7x8,
@@ -68,7 +62,7 @@ typedef struct {
     bool bin_raw_enabled;
     bool show_sats;
     SubGhzRepeaterState repeater_state;
-    SubGhzReceiverHistory* history;
+    SubGhzReceiverRow rows[SUBGHZ_HISTORY_MAX];
     uint16_t idx;
     uint16_t list_offset;
     uint16_t history_item;
@@ -79,8 +73,6 @@ typedef struct {
     SubGhzRadioDeviceType device_type;
 
     bool show_time;
-
-    bool nodraw;
 } SubGhzViewReceiverModel;
 
 void subghz_view_receiver_set_mode(
@@ -135,26 +127,19 @@ void subghz_view_receiver_set_callback(
     subghz_receiver->context = context;
 }
 
-static void subghz_view_receiver_update_offset(SubGhzViewReceiver* subghz_receiver) {
-    furi_assert(subghz_receiver);
-
-    with_view_model(
-        subghz_receiver->view,
-        SubGhzViewReceiverModel * model,
-        {
-            size_t history_item = model->history_item;
-            uint16_t bounds = history_item > 3 ? 2 : history_item;
-
-            if(history_item > 3 && model->idx >= (int16_t)(history_item - 1)) {
-                model->list_offset = model->idx - 3;
-            } else if(model->list_offset < model->idx - bounds) {
-                model->list_offset =
-                    CLAMP(model->list_offset + 1, (int16_t)(history_item - bounds), 0);
-            } else if(model->list_offset > model->idx - bounds) {
-                model->list_offset = CLAMP(model->idx - 1, (int16_t)(history_item - bounds), 0);
-            }
-        },
-        true);
+// Called with the model locked
+static void subghz_view_receiver_update_offset(SubGhzViewReceiverModel* model) {
+    if(model->history_item <= MENU_ITEMS) {
+        model->list_offset = 0;
+        return;
+    }
+    const uint16_t max_offset = model->history_item - MENU_ITEMS;
+    if(model->idx < model->list_offset + 1) {
+        model->list_offset = model->idx ? model->idx - 1 : 0;
+    } else if(model->idx > model->list_offset + (MENU_ITEMS - 2)) {
+        model->list_offset = model->idx - (MENU_ITEMS - 2);
+    }
+    if(model->list_offset > max_offset) model->list_offset = max_offset;
 }
 
 static void subghz_view_receiver_show_time_moment(void* context) {
@@ -175,33 +160,45 @@ static void subghz_view_receiver_flip_string_callback(void* context) {
         true);
 }
 
-void subghz_view_receiver_add_item_to_menu(
-    SubGhzViewReceiver* subghz_receiver,
-    const char* name,
-    const char* time,
-    uint8_t type,
-    uint16_t repeats) {
+void subghz_view_receiver_set_rows(SubGhzViewReceiver* subghz_receiver, SubGhzHistory* history) {
     furi_assert(subghz_receiver);
+    FuriString* text = furi_string_alloc();
+    bool moved = false;
     with_view_model(
         subghz_receiver->view,
         SubGhzViewReceiverModel * model,
         {
-            SubGhzReceiverMenuItem* item_menu =
-                SubGhzReceiverMenuItemArray_push_raw(model->history->data);
-            item_menu->time = furi_string_alloc_set(time);
-            item_menu->item_str = furi_string_alloc_set(name);
-            item_menu->type = type;
-            item_menu->repeats = repeats;
-            if(model->idx == model->history_item - 1) {
-                model->history_item++;
-                model->idx++;
-                subghz_view_receiver_show_time_moment(subghz_receiver);
-            } else {
-                model->history_item++;
+            // The cursor stays on its signal, wherever that went. On the last one it stays last,
+            // to show what comes in
+            const uint16_t id = model->history_item ? model->rows[model->idx].id : 0;
+            const bool last = model->idx + 1 >= model->history_item;
+
+            model->history_item = subghz_wardriving_history_get_item(history);
+            for(uint16_t i = 0; i < model->history_item; i++) {
+                SubGhzReceiverRow* row = &model->rows[i];
+                const DateTime at = subghz_wardriving_history_get_datetime(history, i);
+                row->id = subghz_wardriving_history_get_id(history, i);
+                row->repeats = subghz_wardriving_history_get_repeats(history, i);
+                row->type = subghz_wardriving_history_get_type_protocol(history, i);
+                row->hour = at.hour;
+                row->minute = at.minute;
+                row->second = at.second;
+                subghz_wardriving_history_get_text_item_menu(history, text, i);
+                strlcpy(row->name, furi_string_get_cstr(text), sizeof(row->name));
+                row->name[strcspn(row->name, "\r\n")] = '\0';
             }
+
+            uint16_t idx = 0;
+            if(last || !subghz_wardriving_history_find(history, id, &idx)) {
+                idx = MIN(last ? UINT16_MAX : model->idx, MAX(model->history_item, 1) - 1);
+            }
+            model->idx = idx;
+            moved = model->history_item && (model->rows[idx].id != id);
+            subghz_view_receiver_update_offset(model);
         },
         true);
-    subghz_view_receiver_update_offset(subghz_receiver);
+    furi_string_free(text);
+    if(moved) subghz_view_receiver_show_time_moment(subghz_receiver);
 }
 
 void subghz_view_receiver_add_data_statusbar(
@@ -291,44 +288,30 @@ void subghz_view_receiver_draw(Canvas* canvas, SubGhzViewReceiverModel* model) {
     bool scrollbar = model->history_item > 4;
     FuriString* str_buff = furi_string_alloc();
 
-    if(!model->nodraw) {
-        SubGhzReceiverMenuItem* item_menu;
-
-        for(size_t i = 0; i < MIN(model->history_item, MENU_ITEMS); ++i) {
-            size_t idx = CLAMP((uint16_t)(i + model->list_offset), (uint16_t)(model->history_item - 1), 0);
-            item_menu = SubGhzReceiverMenuItemArray_get(model->history->data, idx);
-            if(item_menu == NULL) {
-                break;
-            }
-            if(item_menu->type == 0) {
-                break;
-            }
-            if(item_menu->repeats) {
+    for(size_t i = 0; i < MIN(model->history_item, MENU_ITEMS); ++i) {
+        const size_t idx = i + model->list_offset;
+        const SubGhzReceiverRow* row = &model->rows[idx];
+        if(row->repeats) {
+            furi_string_printf(str_buff, "x%u: %s", row->repeats + 1, row->name);
+        } else {
+            furi_string_set(str_buff, row->name);
+        }
+        if(model->idx == idx) {
+            subghz_view_receiver_draw_frame(canvas, i, scrollbar);
+            if(model->show_time) {
+                // Show time of signal one moment
                 furi_string_printf(
-                    str_buff,
-                    "x%u: %s",
-                    item_menu->repeats + 1,
-                    furi_string_get_cstr(item_menu->item_str));
-            } else {
-                furi_string_set(str_buff, item_menu->item_str);
+                    str_buff, "%02u:%02u:%02u", row->hour, row->minute, row->second);
             }
-            if(model->idx == idx) {
-                subghz_view_receiver_draw_frame(canvas, i, scrollbar);
-                if(model->show_time) {
-                    // Show time of signal one moment
-                    furi_string_set(str_buff, item_menu->time);
-                }
-            } else {
-                canvas_set_color(canvas, ColorBlack);
-            }
-            elements_string_fit_width(canvas, str_buff, scrollbar ? MAX_LEN_PX - 7 : MAX_LEN_PX);
-            canvas_draw_icon(canvas, 4, 2 + i * FRAME_HEIGHT, ReceiverItemIcons[item_menu->type]);
-            canvas_draw_str(canvas, 15, 9 + i * FRAME_HEIGHT, furi_string_get_cstr(str_buff));
-            furi_string_reset(str_buff);
+        } else {
+            canvas_set_color(canvas, ColorBlack);
         }
-        if(scrollbar) {
-            elements_scrollbar_pos(canvas, 128, 0, 49, model->idx, model->history_item);
-        }
+        elements_string_fit_width(canvas, str_buff, scrollbar ? MAX_LEN_PX - 7 : MAX_LEN_PX);
+        canvas_draw_icon(canvas, 4, 2 + i * FRAME_HEIGHT, ReceiverItemIcons[row->type]);
+        canvas_draw_str(canvas, 15, 9 + i * FRAME_HEIGHT, furi_string_get_cstr(str_buff));
+    }
+    if(scrollbar) {
+        elements_scrollbar_pos(canvas, 128, 0, 49, model->idx, model->history_item);
     }
     furi_string_free(str_buff);
 
@@ -530,6 +513,7 @@ bool subghz_view_receiver_input(InputEvent* event, void* context) {
             SubGhzViewReceiverModel * model,
             {
                 if(model->idx != 0) model->idx--;
+                subghz_view_receiver_update_offset(model);
                 subghz_view_receiver_show_time_moment(context);
             },
             true);
@@ -543,6 +527,7 @@ bool subghz_view_receiver_input(InputEvent* event, void* context) {
             {
                 if((model->history_item != 0) && (model->idx != model->history_item - 1)) {
                     model->idx++;
+                    subghz_view_receiver_update_offset(model);
                     subghz_view_receiver_show_time_moment(context);
                 }
             },
@@ -596,9 +581,6 @@ bool subghz_view_receiver_input(InputEvent* event, void* context) {
         }
     }
 
-    if(consumed) {
-        subghz_view_receiver_update_offset(subghz_receiver);
-    }
     return consumed;
 }
 
@@ -610,31 +592,6 @@ void subghz_view_receiver_enter(void* context) {
 void subghz_view_receiver_exit(void* context) {
     furi_assert(context);
     SubGhzViewReceiver* subghz_receiver = context;
-    with_view_model(
-        subghz_receiver->view,
-        SubGhzViewReceiverModel * model,
-        {
-            furi_string_reset(model->frequency_str);
-            furi_string_reset(model->preset_str);
-            furi_string_reset(model->history_stat_str);
-
-                for
-                    M_EACH(item_menu, model->history->data, SubGhzReceiverMenuItemArray_t) {
-                        furi_string_free(item_menu->item_str);
-                        furi_string_free(item_menu->time);
-                        item_menu->type = 0;
-                        item_menu->repeats = 0;
-                    }
-                SubGhzReceiverMenuItemArray_reset(model->history->data);
-                model->idx = 0;
-                model->list_offset = 0;
-                model->history_item = 0;
-                model->nodraw = false;
-                model->hopping_enabled = false;
-                model->bin_raw_enabled = false;
-                model->repeater_state = SubGhzRepeaterStateOff;
-        },
-        false);
     furi_timer_stop(subghz_receiver->timer);
     furi_timer_stop(subghz_receiver->flip_time_timer);
 }
@@ -667,11 +624,8 @@ SubGhzViewReceiver* subghz_view_receiver_alloc(void) {
             model->history_stat_str = furi_string_alloc();
             model->progress_str = furi_string_alloc();
             model->bar_show = SubGhzViewReceiverBarShowDefault;
-            model->nodraw = false;
-            model->history = malloc(sizeof(SubGhzReceiverHistory));
             model->hopping_enabled = false;
             model->bin_raw_enabled = false;
-            SubGhzReceiverMenuItemArray_init(model->history->data);
         },
         true);
     subghz_receiver->timer =
@@ -692,15 +646,6 @@ void subghz_view_receiver_free(SubGhzViewReceiver* subghz_receiver) {
             furi_string_free(model->preset_str);
             furi_string_free(model->history_stat_str);
             furi_string_free(model->progress_str);
-                for
-                    M_EACH(item_menu, model->history->data, SubGhzReceiverMenuItemArray_t) {
-                        furi_string_free(item_menu->item_str);
-                        furi_string_free(item_menu->time);
-                        item_menu->type = 0;
-                        item_menu->repeats = 0;
-                    }
-                SubGhzReceiverMenuItemArray_clear(model->history->data);
-                free(model->history);
         },
         false);
     furi_timer_free(subghz_receiver->timer);
@@ -713,82 +658,27 @@ View* subghz_view_receiver_get_view(SubGhzViewReceiver* subghz_receiver) {
     return subghz_receiver->view;
 }
 
-uint16_t subghz_view_receiver_get_idx_menu(SubGhzViewReceiver* subghz_receiver) {
+uint16_t subghz_view_receiver_get_selected(SubGhzViewReceiver* subghz_receiver) {
     furi_assert(subghz_receiver);
-    uint16_t idx;
+    uint16_t id;
     with_view_model(
-        subghz_receiver->view, SubGhzViewReceiverModel * model, { idx = model->idx; }, false);
-    return idx;
+        subghz_receiver->view,
+        SubGhzViewReceiverModel * model,
+        { id = model->history_item ? model->rows[model->idx].id : 0; },
+        false);
+    return id;
 }
 
-void subghz_view_receiver_delete_item(SubGhzViewReceiver* subghz_receiver, uint16_t idx) {
+void subghz_view_receiver_set_selected(SubGhzViewReceiver* subghz_receiver, uint16_t id) {
     furi_assert(subghz_receiver);
-
     with_view_model(
         subghz_receiver->view,
         SubGhzViewReceiverModel * model,
         {
-            if(idx < SubGhzReceiverMenuItemArray_size(model->history->data)) {
-                SubGhzReceiverMenuItem* item =
-                    SubGhzReceiverMenuItemArray_get(model->history->data, idx);
-                furi_string_free(item->item_str);
-                furi_string_free(item->time);
-                item->type = 0;
-                item->repeats = 0;
-                SubGhzReceiverMenuItemArray_remove_v(model->history->data, idx, idx + 1);
-
-                model->history_item--;
-
-                // Everything above the hole slid down by one, so the cursor follows it
-                if(model->idx > idx) model->idx--;
-                if(model->history_item == 0) {
-                    model->idx = 0;
-                } else if(model->idx >= model->history_item) {
-                    model->idx = model->history_item - 1;
-                }
-
-                // The incremental scroller steps the window by one and underflows on a
-                // cursor near the top, so the window is clamped here instead. A stale
-                // offset makes two rows resolve to the same item
-                if(model->history_item <= MENU_ITEMS) {
-                    model->list_offset = 0;
-                } else {
-                    const uint16_t max_offset = (uint16_t)(model->history_item - MENU_ITEMS);
-                    if(model->list_offset > max_offset) model->list_offset = max_offset;
-                    if(model->idx < model->list_offset) {
-                        model->list_offset = model->idx;
-                    } else if(model->idx >= model->list_offset + MENU_ITEMS) {
-                        model->list_offset = (uint16_t)(model->idx - (MENU_ITEMS - 1));
-                    }
-                }
+            for(uint16_t i = 0; i < model->history_item; i++) {
+                if(model->rows[i].id == id) model->idx = i;
             }
+            subghz_view_receiver_update_offset(model);
         },
         true);
-}
-
-void subghz_view_receiver_enable_draw_callback(SubGhzViewReceiver* subghz_receiver) {
-    furi_assert(subghz_receiver);
-
-    with_view_model(
-        subghz_receiver->view, SubGhzViewReceiverModel * model, { model->nodraw = false; }, true);
-}
-
-void subghz_view_receiver_disable_draw_callback(SubGhzViewReceiver* subghz_receiver) {
-    furi_assert(subghz_receiver);
-
-    with_view_model(
-        subghz_receiver->view, SubGhzViewReceiverModel * model, { model->nodraw = true; }, true);
-}
-
-void subghz_view_receiver_set_idx_menu(SubGhzViewReceiver* subghz_receiver, uint16_t idx) {
-    furi_assert(subghz_receiver);
-    with_view_model(
-        subghz_receiver->view,
-        SubGhzViewReceiverModel * model,
-        {
-            model->idx = CLAMP(idx, model->history_item ? model->history_item - 1 : 0, 0);
-            if(model->idx > 2) model->list_offset = idx - 2;
-        },
-        true);
-    subghz_view_receiver_update_offset(subghz_receiver);
 }

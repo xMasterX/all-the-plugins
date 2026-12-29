@@ -362,6 +362,12 @@ static void subghz_scene_receiver_config_set_raw_threshold_rssi(VariableItem* it
     subghz->last_settings->rssi = raw_threshold_rssi_value[index];
 }
 
+static void subghz_scene_receiver_config_remove_duplicates(SubGhz* subghz) {
+    furi_mutex_acquire(subghz->history_mutex, FuriWaitForever);
+    subghz_wardriving_history_remove_duplicates(subghz->history);
+    furi_mutex_release(subghz->history_mutex);
+}
+
 static void subghz_scene_receiver_config_set_duplicates(VariableItem* item) {
     SubGhz* subghz = variable_item_get_context(item);
     uint8_t index = variable_item_get_current_value_index(item);
@@ -369,7 +375,7 @@ static void subghz_scene_receiver_config_set_duplicates(VariableItem* item) {
     variable_item_set_current_value_text(item, combobox_text[index]);
 
     subghz->last_settings->remove_duplicates = subghz->remove_duplicates = index;
-    if(index) subghz_wardriving_history_remove_duplicates(subghz->history);
+    if(index) subghz_scene_receiver_config_remove_duplicates(subghz);
 }
 
 static void subghz_scene_receiver_config_set_delete_old_signals(VariableItem* item) {
@@ -627,7 +633,7 @@ bool subghz_scene_receiver_config_on_event(void* context, SceneManagerEvent even
             scene_manager_next_scene(subghz->scene_manager, SubGhzSceneNeedSaving);
             consumed = true;
         } else if(event.event == SubGhzCustomEventSceneSettingRemoveDuplicates) {
-            subghz_wardriving_history_remove_duplicates(subghz->history);
+            subghz_scene_receiver_config_remove_duplicates(subghz);
             scene_manager_previous_scene(subghz->scene_manager);
             consumed = true;
         } else if(event.event == SubGhzCustomEventSceneSettingLock) {

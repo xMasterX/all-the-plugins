@@ -6,8 +6,24 @@
 #include <furi_hal.h>
 #include <lib/flipper_format/flipper_format.h>
 #include <lib/subghz/types.h>
+#include "helpers/subghz_wardriving_geo.h"
+
+#define SUBGHZ_HISTORY_MAX 15
 
 typedef struct SubGhzHistory SubGhzHistory;
+
+typedef enum {
+    SubGhzSaveStateNone, // only in the list
+    SubGhzSaveStateQueued,
+    SubGhzSaveStateSaved,
+    SubGhzSaveStateFailed,
+} SubGhzSaveState;
+
+typedef enum {
+    SubGhzHistoryRoomLeft,
+    SubGhzHistoryRoomNoRow, // SUBGHZ_HISTORY_MAX signals
+    SubGhzHistoryRoomNoMemory,
+} SubGhzHistoryRoom;
 
 /** Allocate SubGhzHistory
  * 
@@ -29,13 +45,21 @@ void subghz_wardriving_history_reset(SubGhzHistory* instance);
 
 void subghz_wardriving_history_delete_item(SubGhzHistory* instance, uint16_t idx);
 
-/** Get hash data to history[idx]
- * 
+/** Number of history[idx] that stays the same while the list changes around it, never 0
+ *
  * @param instance - SubGhzHistory instance
  * @param idx      - record index
- * @return hash    - hash data
  */
-uint32_t subghz_wardriving_history_get_hash_data(SubGhzHistory* instance, uint16_t idx);
+uint16_t subghz_wardriving_history_get_id(SubGhzHistory* instance, uint16_t idx);
+
+/** Find the record with this number
+ *
+ * @param instance - SubGhzHistory instance
+ * @param id       - from subghz_wardriving_history_get_id()
+ * @param idx      - set to its index if it is still there
+ * @return false if it was deleted
+ */
+bool subghz_wardriving_history_find(SubGhzHistory* instance, uint16_t id, uint16_t* idx);
 
 /** Get protocol pointer to history[idx]
  * 
@@ -54,24 +78,8 @@ const SubGhzProtocol*
 */
 uint16_t subghz_wardriving_history_get_repeats(SubGhzHistory* instance, uint16_t idx);
 
-/** Get frequency to history[idx]
- * 
- * @param instance  - SubGhzHistory instance
- * @param idx       - record index  
- * @return frequency - frequency Hz
- */
-uint32_t subghz_wardriving_history_get_frequency(SubGhzHistory* instance, uint16_t idx);
-
 SubGhzRadioPreset*
     subghz_wardriving_history_get_radio_preset(SubGhzHistory* instance, uint16_t idx);
-
-/** Get preset to history[idx]
- * 
- * @param instance  - SubGhzHistory instance
- * @param idx       - record index  
- * @return preset   - preset name
- */
-const char* subghz_wardriving_history_get_preset(SubGhzHistory* instance, uint16_t idx);
 
 /** Get history index write 
  * 
@@ -115,33 +123,11 @@ void subghz_wardriving_history_get_text_item_menu(
     FuriString* output,
     uint16_t idx);
 
-/** Get time item menu to history[idx]
- * 
- * @param instance  - SubGhzHistory instance
- * @param output    - FuriString* output
- * @param idx       - record index
+/** Is there room for one more decoded signal
+ *
+ * @param instance - SubGhzHistory instance
  */
-void subghz_wardriving_history_get_time_item_menu(
-    SubGhzHistory* instance,
-    FuriString* output,
-    uint16_t idx);
-
-/** Get string the remaining number of records to history, or sats
- * 
- * @param instance    - SubGhzHistory instance
- * @param output      - FuriString* output
- * @param ignore_full - Ignore if history is full
- * @param show_sats   - Whether to show the satellite number
- * @param sats        - Number of satellites
- * @return bool - is FULL
- */
-bool subghz_wardriving_history_get_text_space_left(
-    SubGhzHistory* instance,
-    FuriString* output,
-    bool ignore_full,
-    bool show_sats,
-    uint8_t sats,
-    uint8_t type);
+SubGhzHistoryRoom subghz_wardriving_history_get_room(SubGhzHistory* instance);
 
 /** Return last index
  *
@@ -150,19 +136,42 @@ bool subghz_wardriving_history_get_text_space_left(
  */
 uint16_t subghz_wardriving_history_get_last_index(SubGhzHistory* instance);
 
+/** Is this only the next frame of the signal that came last? Ask once per frame, before the calls
+ * below
+ *
+ * @param instance - SubGhzHistory instance
+ * @param context  - SubGhzProtocolCommon context
+ */
+bool subghz_wardriving_history_is_echo(SubGhzHistory* instance, void* context);
+
+/** Instead of adding a signal that is in the list already, count it there, move it to the end and
+ * set its time and position. Takes no memory
+ *
+ * @param instance - SubGhzHistory instance
+ * @param context  - SubGhzProtocolCommon context
+ * @param preset   - SubGhzRadioPreset preset
+ * @param point    - where it was heard now
+ * @return false if it is not in the list
+ */
+bool subghz_wardriving_history_merge(
+    SubGhzHistory* instance,
+    void* context,
+    SubGhzRadioPreset* preset,
+    SubGhzGeoPoint point);
+
 /** Add protocol to history
- * 
- * @param instance  - SubGhzHistory instance
- * @param context    - SubGhzProtocolCommon context
- * @param preset    - SubGhzRadioPreset preset
- * @return bool;
+ *
+ * @param instance - SubGhzHistory instance
+ * @param context  - SubGhzProtocolCommon context
+ * @param preset   - SubGhzRadioPreset preset
+ * @param point    - where it was heard
+ * @return false if there is no room
  */
 bool subghz_wardriving_history_add_to_history(
     SubGhzHistory* instance,
     void* context,
     SubGhzRadioPreset* preset,
-    float latitude,
-    float longitude);
+    SubGhzGeoPoint point);
 
 /** Get SubGhzProtocolCommonLoad to load into the protocol decoder bin data
  * 
@@ -172,21 +181,12 @@ bool subghz_wardriving_history_add_to_history(
  */
 FlipperFormat* subghz_wardriving_history_get_raw_data(SubGhzHistory* instance, uint16_t idx);
 
-/** Get latitude to history[idx]
- * 
- * @param instance  - SubGhzHistory instance
- * @param idx       - Record index  
- * @return latitude - Float
-*/
-float subghz_wardriving_history_get_latitude(SubGhzHistory* instance, uint16_t idx);
-
-/** Get longitude to history[idx]
- * 
- * @param instance  - SubGhzHistory instance
- * @param idx       - Record index  
- * @return longitude - Float
-*/
-float subghz_wardriving_history_get_longitude(SubGhzHistory* instance, uint16_t idx);
+/** Get where history[idx] was heard
+ *
+ * @param instance - SubGhzHistory instance
+ * @param idx      - record index
+ */
+SubGhzGeoPoint subghz_wardriving_history_get_point(SubGhzHistory* instance, uint16_t idx);
 
 // Consolidate history removing existing duplicates
 void subghz_wardriving_history_remove_duplicates(SubGhzHistory* instance);
@@ -205,17 +205,14 @@ bool subghz_wardriving_history_needs_heap(SubGhzHistory* instance, uint8_t type)
  * room again, or until a record is deleted */
 #define SUBGHZ_HISTORY_FULL_CLEAR_SLACK 2048
 
-/** Mark history[idx] as written to disk, or as still waiting for it
+/** Is history[idx] written to the SD card
  *
  * @param instance - SubGhzHistory instance
  * @param idx      - record index
- * @param saved    - false queues the record for the autosave handler
  */
-void subghz_wardriving_history_set_saved(SubGhzHistory* instance, uint16_t idx, bool saved);
+SubGhzSaveState subghz_wardriving_history_get_save_state(SubGhzHistory* instance, uint16_t idx);
 
-/** Find the oldest record still waiting to be written to disk
- *
- * @param instance - SubGhzHistory instance
- * @return index, or -1 when every record is written
- */
-int32_t subghz_wardriving_history_get_unsaved(SubGhzHistory* instance);
+void subghz_wardriving_history_set_save_state(
+    SubGhzHistory* instance,
+    uint16_t idx,
+    SubGhzSaveState state);

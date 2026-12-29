@@ -24,6 +24,11 @@ void subghz_scene_delete_success_on_enter(void* context) {
 bool subghz_scene_delete_success_on_event(void* context, SceneManagerEvent event) {
     SubGhz* subghz = context;
 
+    // The popup only takes short presses, a long Back gets here. The file behind it is gone
+    if(event.type == SceneManagerEventTypeBack) {
+        subghz_scene_delete_success_popup_callback(subghz);
+        return true;
+    }
     if(event.type == SceneManagerEventTypeCustom) {
         if(event.event == SubGhzCustomEventSceneDeleteSuccess) {
             subghz_rx_key_state_set(subghz, SubGhzRxKeyStateIDLE);
