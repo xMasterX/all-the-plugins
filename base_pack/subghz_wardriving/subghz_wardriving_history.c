@@ -1,6 +1,7 @@
 #include "subghz_wardriving_history.h"
 #include "helpers/subghz_wardriving_txrx.h"
 #include <lib/subghz/receiver.h>
+#include <lib/subghz/blocks/custom_btn.h>
 #include <flipper_format/flipper_format.h>
 
 #include <furi.h>
@@ -29,10 +30,18 @@ _Static_assert(
 #define SUBGHZ_HISTORY_BLOCK_ITEM 1024
 #define SUBGHZ_HISTORY_BLOCK_RAW  10240
 
+// Their headers are not for apps
+#define PROTOCOL_KEELOQ    "KeeLoq"
+#define PROTOCOL_HCS362    "HCS362"
+#define PROTOCOL_CAME_TWEE "CAME TWEE"
+#define PROTOCOL_ALUTECH   "Alutech AT-4N"
+
 #define TAG "SubGhzWarDrivingHistory"
 
 typedef struct {
-    FuriString* item_str;
+    // Only what a row of the list shows, a few dozen bytes. The full text is made again from
+    // flipper_string when the signal is opened
+    FuriString* row_text;
     FlipperFormat* flipper_string;
     uint8_t type;
     SubGhzRadioPreset* preset;
@@ -75,7 +84,7 @@ SubGhzHistory* subghz_wardriving_history_alloc(void) {
 }
 
 static void subghz_wardriving_history_item_free(SubGhzHistoryItem* item) {
-    furi_string_free(item->item_str);
+    furi_string_free(item->row_text);
     furi_string_free(item->preset->name);
     free(item->preset);
     flipper_format_free(item->flipper_string);
@@ -107,13 +116,6 @@ bool subghz_wardriving_history_find(SubGhzHistory* instance, uint16_t id, uint16
         }
     }
     return false;
-}
-
-const SubGhzProtocol*
-    subghz_wardriving_history_get_protocol(SubGhzHistory* instance, uint16_t idx) {
-    furi_assert(instance);
-    SubGhzHistoryItem* item = SubGhzHistoryItemArray_get(instance->history->data, idx);
-    return item->protocol;
 }
 
 uint16_t subghz_wardriving_history_get_repeats(SubGhzHistory* instance, uint16_t idx) {
@@ -290,12 +292,154 @@ SubGhzHistoryRoom subghz_wardriving_history_get_room(SubGhzHistory* instance) {
 uint16_t subghz_wardriving_history_get_last_index(SubGhzHistory* instance) {
     return instance->last_index_write;
 }
-void subghz_wardriving_history_get_text_item_menu(
-    SubGhzHistory* instance,
-    FuriString* output,
-    uint16_t idx) {
-    SubGhzHistoryItem* item = SubGhzHistoryItemArray_get(instance->history->data, idx);
-    furi_string_set(output, item->item_str);
+
+const char* subghz_wardriving_history_get_row_text(SubGhzHistory* instance, uint16_t idx) {
+    furi_assert(instance);
+    return furi_string_get_cstr(
+        SubGhzHistoryItemArray_get(instance->history->data, idx)->row_text);
+}
+
+static bool subghz_wardriving_history_is_hex(char c) {
+    return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f');
+}
+
+// Find "<key>[0x]<HEX>" as a word of its own. Skips the likes of "Btn:left" and "Cnt:????"
+static bool subghz_wardriving_history_find_hex(
+    const char* text,
+    const char* key,
+    const char** start,
+    size_t* length) {
+    const size_t key_length = strlen(key);
+    for(const char* p = text; (p = strstr(p, key)) != NULL; p += key_length) {
+        if((p != text) && !strchr(" \r\n", p[-1])) continue;
+        const char* value = p + key_length;
+        value += strspn(value, " ");
+        if((value[0] == '0') && ((value[1] == 'x') || (value[1] == 'X'))) value += 2;
+        const char* end = value;
+        while(subghz_wardriving_history_is_hex(*end)) {
+            end++;
+        }
+        // strchr also finds the end of the text
+        if((end > value) && strchr(" \r\n", *end)) {
+            *start = value;
+            *length = (size_t)(end - value);
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool subghz_wardriving_history_is_zero(const char* text, size_t length) {
+    return strspn(text, "0") >= length;
+}
+
+// "\t<serial>/<button>" from the text of a rolling code
+static bool
+    subghz_wardriving_history_cat_serial(FuriString* out, const char* protocol, const char* text) {
+    const char* serial = NULL;
+    size_t serial_length = 0;
+    if(!subghz_wardriving_history_find_hex(text, "Sn:", &serial, &serial_length) &&
+       !subghz_wardriving_history_find_hex(text, "Serial:", &serial, &serial_length) &&
+       !subghz_wardriving_history_find_hex(text, "Id:", &serial, &serial_length)) {
+        if(!subghz_wardriving_history_find_hex(text, "Fix:", &serial, &serial_length)) {
+            return false;
+        }
+        // The first digit of these is the button
+        if((serial_length == 8) &&
+           (!strcmp(protocol, PROTOCOL_KEELOQ) || !strcmp(protocol, PROTOCOL_HCS362))) {
+            serial++;
+            serial_length--;
+        }
+    }
+
+    const char* button = NULL;
+    size_t button_length = 0;
+    if(!subghz_wardriving_history_find_hex(text, "Btn:", &button, &button_length)) {
+        subghz_wardriving_history_find_hex(text, "SwID:", &button, &button_length);
+    }
+
+    // Without its keys on the SD card a decoder leaves both at zero
+    if(subghz_wardriving_history_is_zero(serial, serial_length) &&
+       (!button || subghz_wardriving_history_is_zero(button, button_length))) {
+        return false;
+    }
+
+    while(button && (button_length > 1) && (*button == '0')) {
+        button++;
+        button_length--;
+    }
+
+    // After \t the name may be cut to keep the serial number whole, after \v it may not
+    furi_string_cat_printf(
+        out,
+        "%c%.*s",
+        strcmp(protocol, PROTOCOL_ALUTECH) ? '\t' : '\v',
+        (int)serial_length,
+        serial);
+    if(button) furi_string_cat_printf(out, "/%.*s", (int)button_length, button);
+    return true;
+}
+
+// The name of the remote and what tells it apart from another one, as in the list of the
+// firmware's Read
+static FuriString* subghz_wardriving_history_make_row_text(
+    SubGhzProtocolDecoderBase* decoder_base,
+    FlipperFormat* saved,
+    uint64_t key) {
+    const char* protocol = decoder_base->protocol->name;
+    FuriString* text = furi_string_alloc();
+    FuriString* maker = furi_string_alloc();
+    subghz_protocol_decoder_base_get_string(decoder_base, text);
+    // That has also set up the buttons to send, for whatever signal is open now
+    subghz_custom_btns_reset();
+
+    // The first line has the name of the variant, which the protocol's own name lacks
+    const char* line = furi_string_get_cstr(text);
+    size_t length = strcspn(line, "\r\n");
+    size_t name_length = length;
+    while(name_length && (line[name_length - 1] != ' ')) {
+        name_length--;
+    }
+    // "Princeton 24bit", also "KeeLoq 64b HR" and "Hay21 - 21bit"
+    const size_t digits = strspn(&line[name_length], "0123456789");
+    if(!name_length || !digits || (line[name_length + digits] != 'b')) name_length = length;
+    while(name_length && strchr(" -", line[name_length - 1])) {
+        name_length--;
+    }
+
+    // These two are used by many makers, and that name says more
+    FuriString* row = furi_string_alloc();
+    const char* hcs_maker = strcmp(protocol, PROTOCOL_HCS362) ? NULL : strstr(line, "MF:");
+    if(hcs_maker) {
+        hcs_maker += strlen("MF:");
+        if(!strncmp(hcs_maker, "Unknown", 7)) furi_string_set_str(row, "HCS362 ");
+        furi_string_cat_printf(row, "%.*s", (int)strcspn(hcs_maker, "\r\n"), hcs_maker);
+    } else if(
+        !strcmp(protocol, PROTOCOL_KEELOQ) && flipper_format_rewind(saved) &&
+        flipper_format_read_string(saved, "Manufacture", maker)) {
+        // HR: the variant with a shorter pulse
+        const bool hr = (length > 3) && !strncmp(&line[length - 3], " HR", 3);
+        furi_string_printf(row, "KL %s%s", hr ? "HR " : "", furi_string_get_cstr(maker));
+    } else {
+        furi_string_set_strn(row, line, name_length);
+    }
+
+    const bool rolling =
+        (subghz_protocol_decoder_base_get_type(decoder_base) == SubGhzProtocolTypeDynamic) ||
+        !strcmp(protocol, PROTOCOL_CAME_TWEE);
+    if(!(rolling && subghz_wardriving_history_cat_serial(row, protocol, line))) {
+        if(key >> 32) {
+            furi_string_cat_printf(row, " %lX%08lX", (uint32_t)(key >> 32), (uint32_t)key);
+        } else if(key) {
+            // Short enough to be shown whole, as a serial number is
+            furi_string_cat_printf(row, "\t%lX", (uint32_t)key);
+        } else {
+            furi_string_set_strn(row, line, length);
+        }
+    }
+    furi_string_free(maker);
+    furi_string_free(text);
+    return row;
 }
 
 bool subghz_wardriving_history_is_echo(SubGhzHistory* instance, void* context) {
@@ -424,12 +568,8 @@ bool subghz_wardriving_history_add_to_history(
     SubGhzHistoryItem* item = SubGhzHistoryItemArray_push_raw(instance->history->data);
     item->flipper_string = flipper_string;
     item->preset = malloc(sizeof(SubGhzRadioPreset));
-    item->type = decoder_base->protocol->type;
-    // if(decoder_base->protocol->filter & SubGhzProtocolFilter_Weather) {
-    //     // Other code uses protocol type to check if signal is usable
-    //     // so we can't change the actual protocol type, we fake it here
-    //     item->type = SubGhzProtocolWeatherStation;
-    // }
+    // Of this signal: some protocols have fixed and rolling codes
+    item->type = subghz_protocol_decoder_base_get_type(decoder_base);
     item->preset->frequency = preset->frequency;
     item->preset->name = furi_string_alloc();
     furi_string_set(item->preset->name, preset->name);
@@ -446,11 +586,7 @@ bool subghz_wardriving_history_add_to_history(
     if(++instance->last_id == 0) instance->last_id = 1;
     item->id = instance->last_id;
 
-    item->item_str = furi_string_alloc();
-    furi_check(
-        decoder_base->protocol && decoder_base->protocol->decoder &&
-        decoder_base->protocol->decoder->get_string);
-    decoder_base->protocol->decoder->get_string(decoder_base, item->item_str);
+    item->row_text = subghz_wardriving_history_make_row_text(decoder_base, flipper_string, key);
     instance->last_index_write++;
     return true;
 }
@@ -490,4 +626,13 @@ void subghz_wardriving_history_set_save_state(
     SubGhzSaveState state) {
     furi_assert(instance);
     SubGhzHistoryItemArray_get(instance->history->data, idx)->save_state = state;
+}
+
+uint16_t subghz_wardriving_history_get_unsaved(SubGhzHistory* instance) {
+    furi_assert(instance);
+    uint16_t count = 0;
+    for(uint16_t i = 0; i < instance->last_index_write; i++) {
+        if(subghz_wardriving_history_get_save_state(instance, i) != SubGhzSaveStateSaved) count++;
+    }
+    return count;
 }

@@ -20,39 +20,6 @@ const char* const on_off_text[ON_OFF_COUNT] = {
     "ON",
 };
 
-// index == SubGhzGpsProtocol
-#define GPS_PROTOCOL_COUNT 4
-const char* const gps_protocol_text[GPS_PROTOCOL_COUNT] = {
-    "OFF",
-    "RPC",
-    "NMEA",
-    "Ubox",
-};
-
-#define GPS_BAUDRATE_COUNT 6
-const char* const gps_baudrate_text[GPS_BAUDRATE_COUNT] = {
-    "4800",
-    "9600",
-    "19200",
-    "38400",
-    "57600",
-    "115200",
-};
-const uint32_t gps_baudrate_value[GPS_BAUDRATE_COUNT] = {
-    4800,
-    9600,
-    19200,
-    38400,
-    57600,
-    115200,
-};
-
-// index == SubGhzGpsPins
-const char* const gps_pins_text[SubGhzGpsPinsCount] = {
-    "13,14",
-    "15,16",
-};
-
 #define DEBUG_COUNTER_COUNT 17
 const char* const debug_counter_text[DEBUG_COUNTER_COUNT] = {
     "+1",
@@ -92,11 +59,6 @@ const int32_t debug_counter_val[DEBUG_COUNTER_COUNT] = {
     -10,
     -50,
 };
-
-#define GPS_BAUDRATE_LOCKED_MSG "Not used in\nthis source"
-
-static VariableItem* gps_baudrate_item = NULL;
-static VariableItem* gps_pins_item = NULL;
 
 //TX Power
 #define TX_POWER_COUNT 9
@@ -145,42 +107,6 @@ static void subghz_scene_receiver_config_set_debug_counter(VariableItem* item) {
 
     variable_item_set_current_value_text(item, debug_counter_text[index]);
     furi_hal_subghz_set_rolling_counter_mult(debug_counter_val[index]);
-}
-
-static void subghz_scene_receiver_config_set_gps_protocol(VariableItem* item) {
-    SubGhz* subghz = variable_item_get_context(item);
-    uint8_t index = variable_item_get_current_value_index(item);
-
-    variable_item_set_current_value_text(item, gps_protocol_text[index]);
-    subghz->last_settings->gps_protocol = index;
-    subghz_wardriving_last_settings_save(subghz->last_settings);
-
-    if(gps_baudrate_item) {
-        variable_item_set_locked(
-            gps_baudrate_item, index < SubGhzGpsProtocolNmea, GPS_BAUDRATE_LOCKED_MSG);
-    }
-    if(gps_pins_item) {
-        variable_item_set_locked(
-            gps_pins_item, index < SubGhzGpsProtocolNmea, GPS_BAUDRATE_LOCKED_MSG);
-    }
-}
-
-static void subghz_scene_receiver_config_set_gps_baudrate(VariableItem* item) {
-    SubGhz* subghz = variable_item_get_context(item);
-    uint8_t index = variable_item_get_current_value_index(item);
-
-    variable_item_set_current_value_text(item, gps_baudrate_text[index]);
-    subghz->last_settings->gps_baudrate = gps_baudrate_value[index];
-    subghz_wardriving_last_settings_save(subghz->last_settings);
-}
-
-static void subghz_scene_receiver_config_set_gps_pins(VariableItem* item) {
-    SubGhz* subghz = variable_item_get_context(item);
-    uint8_t index = variable_item_get_current_value_index(item);
-
-    variable_item_set_current_value_text(item, gps_pins_text[index]);
-    subghz->last_settings->gps_pins = index;
-    subghz_wardriving_last_settings_save(subghz->last_settings);
 }
 
 static void subghz_scene_receiver_config_set_protocol_file_names(VariableItem* item) {
@@ -232,49 +158,6 @@ void subghz_scene_radio_settings_on_enter(void* context) {
 
     item = variable_item_list_add(
         variable_item_list,
-        "GPS source",
-        GPS_PROTOCOL_COUNT,
-        subghz_scene_receiver_config_set_gps_protocol,
-        subghz);
-    value_index = subghz->last_settings->gps_protocol;
-    if(value_index >= GPS_PROTOCOL_COUNT) value_index = 0;
-    variable_item_set_current_value_index(item, value_index);
-    variable_item_set_current_value_text(item, gps_protocol_text[value_index]);
-
-    item = variable_item_list_add(
-        variable_item_list,
-        "GPS Baudrate",
-        GPS_BAUDRATE_COUNT,
-        subghz_scene_receiver_config_set_gps_baudrate,
-        subghz);
-    value_index = value_index_uint32(
-        subghz->last_settings->gps_baudrate, gps_baudrate_value, GPS_BAUDRATE_COUNT);
-    variable_item_set_current_value_index(item, value_index);
-    variable_item_set_current_value_text(item, gps_baudrate_text[value_index]);
-    gps_baudrate_item = item;
-    variable_item_set_locked(
-        item,
-        subghz->last_settings->gps_protocol < SubGhzGpsProtocolNmea,
-        GPS_BAUDRATE_LOCKED_MSG);
-
-    item = variable_item_list_add(
-        variable_item_list,
-        "GPS Pins",
-        SubGhzGpsPinsCount,
-        subghz_scene_receiver_config_set_gps_pins,
-        subghz);
-    value_index = subghz->last_settings->gps_pins;
-    if(value_index >= SubGhzGpsPinsCount) value_index = SubGhzGpsPinsUsart;
-    variable_item_set_current_value_index(item, value_index);
-    variable_item_set_current_value_text(item, gps_pins_text[value_index]);
-    gps_pins_item = item;
-    variable_item_set_locked(
-        item,
-        subghz->last_settings->gps_protocol < SubGhzGpsProtocolNmea,
-        GPS_BAUDRATE_LOCKED_MSG);
-
-    item = variable_item_list_add(
-        variable_item_list,
         "Protocol Names",
         ON_OFF_COUNT,
         subghz_scene_receiver_config_set_protocol_file_names,
@@ -311,8 +194,6 @@ bool subghz_scene_radio_settings_on_event(void* context, SceneManagerEvent event
 
 void subghz_scene_radio_settings_on_exit(void* context) {
     SubGhz* subghz = context;
-    gps_baudrate_item = NULL;
-    gps_pins_item = NULL;
     variable_item_list_set_selected_item(subghz->variable_item_list, 0);
     variable_item_list_reset(subghz->variable_item_list);
 }

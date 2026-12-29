@@ -1,5 +1,8 @@
 #include "subghz_wardriving_gps.h"
 
+const uint32_t subghz_gps_baudrates[SUBGHZ_GPS_BAUDRATE_COUNT] =
+    {4800, 9600, 19200, 38400, 57600, 115200};
+
 // Modules send every second, and the phone app repeats its last position every two
 #define GPS_SILENCE_MS    5000
 // Fewer stray bytes may be noise on a loose wire

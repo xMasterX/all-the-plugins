@@ -2,50 +2,29 @@
 
 typedef enum {
     SubGhzCustomEventManagerNoSet = 0,
-    SubGhzCustomEventManagerSet,
 
     //SubGhzCustomEvent
     SubGhzCustomEventSceneDeleteSuccess = 100,
-    SubGhzCustomEventSceneDelete,
-    SubGhzCustomEventSceneDeleteBack,
-
-    SubGhzCustomEventSceneReceiverInfoTxStart,
-    SubGhzCustomEventSceneReceiverInfoTxStop,
-    SubGhzCustomEventSceneReceiverInfoSave,
-    SubGhzCustomEventSceneReceiverInfoSats,
     SubGhzCustomEventSceneSaveName,
     SubGhzCustomEventSceneSaveSuccess,
-    SubGhzCustomEventSceneShowErrorBack,
-    SubGhzCustomEventSceneShowErrorOk,
     SubGhzCustomEventSceneShowErrorSub,
-    SubGhzCustomEventSceneShowOnlyRX,
     SubGhzCustomEventSceneSettingRepeater,
     SubGhzCustomEventSceneSettingRemoveDuplicates,
+    SubGhzCustomEventSceneSettingGps,
     SubGhzCustomEventSceneSettingLock,
     SubGhzCustomEventSceneSettingResetToDefault,
-
-    SubGhzCustomEventSceneExit,
-    SubGhzCustomEventSceneStay,
 
     SubGhzCustomEventViewReceiverOK,
     SubGhzCustomEventViewReceiverOKLong,
     SubGhzCustomEventViewReceiverOKRelease,
     SubGhzCustomEventViewReceiverConfig,
-    SubGhzCustomEventViewReceiverBack,
     SubGhzCustomEventViewReceiverOffDisplay,
     SubGhzCustomEventViewReceiverUnlock,
     SubGhzCustomEventViewReceiverDeleteItem,
     SubGhzCustomEventViewReceiverAutosave,
 
-    SubGhzCustomEventViewTransmitterBack,
-    SubGhzCustomEventViewTransmitterSendStart,
-    SubGhzCustomEventViewTransmitterSendStop,
-    SubGhzCustomEventViewTransmitterError,
-
     SubGhzCustomEventViewRepeaterStart,
     SubGhzCustomEventViewRepeaterStop,
-
-    SubGhzCustomEventByteInputDone,
 } SubGhzCustomEvent;
 
 typedef enum {

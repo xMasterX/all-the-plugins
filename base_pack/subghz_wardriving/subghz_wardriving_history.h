@@ -61,15 +61,6 @@ uint16_t subghz_wardriving_history_get_id(SubGhzHistory* instance, uint16_t idx)
  */
 bool subghz_wardriving_history_find(SubGhzHistory* instance, uint16_t id, uint16_t* idx);
 
-/** Get protocol pointer to history[idx]
- * 
- * @param instance - SubGhzHistory instance
- * @param idx      - record index
- * @return proto   - protocol pointer
- */
-const SubGhzProtocol*
-    subghz_wardriving_history_get_protocol(SubGhzHistory* instance, uint16_t idx);
-
 /** Get repeat count to history[idx]
  * 
  * @param instance  - SubGhzHistory instance
@@ -112,16 +103,13 @@ const char* subghz_wardriving_history_get_protocol_name(SubGhzHistory* instance,
  */
 DateTime subghz_wardriving_history_get_datetime(SubGhzHistory* instance, uint16_t idx);
 
-/** Get string item menu to history[idx]
- * 
- * @param instance  - SubGhzHistory instance
- * @param output    - FuriString* output
- * @param idx       - record index
+/** What a row of the list shows: the name and what tells the remote apart, the serial number and
+ * the button "4B7C9/1" or the key
+ *
+ * Between them is a tab if the name gives way when both do not fit, a vertical tab if it says
+ * nothing when it is cut, and a space if the end of a long key gives way
  */
-void subghz_wardriving_history_get_text_item_menu(
-    SubGhzHistory* instance,
-    FuriString* output,
-    uint16_t idx);
+const char* subghz_wardriving_history_get_row_text(SubGhzHistory* instance, uint16_t idx);
 
 /** Is there room for one more decoded signal
  *
@@ -216,3 +204,9 @@ void subghz_wardriving_history_set_save_state(
     SubGhzHistory* instance,
     uint16_t idx,
     SubGhzSaveState state);
+
+/** How many are only in the list
+ *
+ * @param instance - SubGhzHistory instance
+ */
+uint16_t subghz_wardriving_history_get_unsaved(SubGhzHistory* instance);

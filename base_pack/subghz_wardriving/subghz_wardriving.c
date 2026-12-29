@@ -64,10 +64,10 @@ SubGhz* subghz_alloc() {
 #endif
     subghz->txrx = subghz_wardriving_txrx_alloc();
 
-    // SubMenu
-    subghz->submenu = submenu_alloc();
+    // Ink screens
+    subghz->panel = subghz_panel_alloc(subghz_panel_callback, subghz);
     view_dispatcher_add_view(
-        subghz->view_dispatcher, SubGhzViewIdMenu, submenu_get_view(subghz->submenu));
+        subghz->view_dispatcher, SubGhzViewIdPanel, subghz_panel_get_view(subghz->panel));
 
     // Receiver
     subghz->subghz_receiver = subghz_view_receiver_alloc();
@@ -84,24 +84,9 @@ SubGhz* subghz_alloc() {
     view_dispatcher_add_view(
         subghz->view_dispatcher, SubGhzViewIdTextInput, text_input_get_view(subghz->text_input));
 
-    // Byte Input
-    subghz->byte_input = byte_input_alloc();
-    view_dispatcher_add_view(
-        subghz->view_dispatcher, SubGhzViewIdByteInput, byte_input_get_view(subghz->byte_input));
-
-    // Custom Widget
-    subghz->widget = widget_alloc();
-    view_dispatcher_add_view(
-        subghz->view_dispatcher, SubGhzViewIdWidget, widget_get_view(subghz->widget));
     //Dialog
     subghz->dialogs = furi_record_open(RECORD_DIALOGS);
 
-    // Transmitter
-    subghz->subghz_transmitter = subghz_view_transmitter_alloc();
-    view_dispatcher_add_view(
-        subghz->view_dispatcher,
-        SubGhzViewIdTransmitter,
-        subghz_view_transmitter_get_view(subghz->subghz_transmitter));
     // Variable Item List
     subghz->variable_item_list = variable_item_list_alloc();
     view_dispatcher_add_view(
@@ -192,26 +177,16 @@ void subghz_free(SubGhz* subghz) {
     view_dispatcher_remove_view(subghz->view_dispatcher, SubGhzViewIdTextInput);
     text_input_free(subghz->text_input);
 
-    // ByteInput
-    view_dispatcher_remove_view(subghz->view_dispatcher, SubGhzViewIdByteInput);
-    byte_input_free(subghz->byte_input);
-
-    // Custom Widget
-    view_dispatcher_remove_view(subghz->view_dispatcher, SubGhzViewIdWidget);
-    widget_free(subghz->widget);
     //Dialog
     furi_record_close(RECORD_DIALOGS);
 
-    // Transmitter
-    view_dispatcher_remove_view(subghz->view_dispatcher, SubGhzViewIdTransmitter);
-    subghz_view_transmitter_free(subghz->subghz_transmitter);
     // Variable Item List
     view_dispatcher_remove_view(subghz->view_dispatcher, SubGhzViewIdVariableItemList);
     variable_item_list_free(subghz->variable_item_list);
 
-    // Submenu
-    view_dispatcher_remove_view(subghz->view_dispatcher, SubGhzViewIdMenu);
-    submenu_free(subghz->submenu);
+    // Ink screens
+    view_dispatcher_remove_view(subghz->view_dispatcher, SubGhzViewIdPanel);
+    subghz_panel_free(subghz->panel);
     // Popup
     view_dispatcher_remove_view(subghz->view_dispatcher, SubGhzViewIdPopup);
     popup_free(subghz->popup);
@@ -269,12 +244,7 @@ int32_t subghz_app() {
     if(subghz_wardriving_txrx_is_database_loaded(subghz->txrx)) {
         scene_manager_next_scene(subghz->scene_manager, SubGhzSceneStart);
     } else {
-        scene_manager_set_scene_state(
-            subghz->scene_manager, SubGhzSceneShowError, SubGhzCustomEventManagerSet);
-        furi_string_set(
-            subghz->error_str,
-            "No SD card or\ndatabase found.\nSome app function\nmay be reduced.");
-        scene_manager_next_scene(subghz->scene_manager, SubGhzSceneShowError);
+        scene_manager_next_scene(subghz->scene_manager, SubGhzSceneNoKeys);
     }
 
     furi_hal_power_suppress_charge_enter();

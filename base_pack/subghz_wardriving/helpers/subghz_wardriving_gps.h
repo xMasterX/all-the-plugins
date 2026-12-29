@@ -26,6 +26,9 @@ typedef enum {
     SubGhzGpsPinsCount,
 } SubGhzGpsPins;
 
+#define SUBGHZ_GPS_BAUDRATE_COUNT 6
+extern const uint32_t subghz_gps_baudrates[SUBGHZ_GPS_BAUDRATE_COUNT];
+
 /** Everything GPS can be. All screens show one of these, see subghz_gps_report() */
 typedef enum {
     SubGhzGpsStateOff,

@@ -133,19 +133,6 @@ const char*
 SubGhzRadioPreset subghz_wardriving_txrx_get_preset(SubGhzWarDrivingTxRx* instance);
 
 /**
- * Get string frequency and modulation
- * 
- * @param instance Pointer to a SubGhzTxRx
- * @param frequency Pointer to a string frequency
- * @param modulation Pointer to a string modulation
- */
-void subghz_wardriving_txrx_get_frequency_and_modulation(
-    SubGhzWarDrivingTxRx* instance,
-    FuriString* frequency,
-    FuriString* modulation,
-    bool long_name);
-
-/**
  * Get latitude value
  *
  * @param instance Pointer to a SubGhzTxRx

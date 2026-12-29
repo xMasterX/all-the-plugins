@@ -15,6 +15,7 @@ enum SubGhzSettingIndex {
     SubGhzSettingIndexDeleteOldSignals,
     SubGhzSettingIndexAutosave,
     SubGhzSettingIndexIgnoreList,
+    SubGhzSettingIndexGps,
 
     SubGhzSettingIndexSound,
     SubGhzSettingIndexResetToDefault,
@@ -307,13 +308,19 @@ static void subghz_scene_receiver_config_set_repeater(VariableItem* item) {
     SubGhz* subghz = variable_item_get_context(item);
     uint8_t index = variable_item_get_current_value_index(item);
 
-    if(subghz->repeater == SubGhzRepeaterStateOff &&
-       subghz_wardriving_history_get_last_index(subghz->history)) {
-        scene_manager_set_scene_state(
-            subghz->scene_manager, SubGhzSceneReceiverConfig, SubGhzSettingIndexRepeater);
-        view_dispatcher_send_custom_event(
-            subghz->view_dispatcher, SubGhzCustomEventSceneSettingRepeater);
-        return;
+    if(subghz->repeater == SubGhzRepeaterStateOff) {
+        // The repeater keeps no signals. Only ask if that loses any
+        furi_mutex_acquire(subghz->history_mutex, FuriWaitForever);
+        const bool unsaved = subghz_wardriving_history_get_unsaved(subghz->history) > 0;
+        if(!unsaved) subghz_wardriving_history_reset(subghz->history);
+        furi_mutex_release(subghz->history_mutex);
+        if(unsaved) {
+            scene_manager_set_scene_state(
+                subghz->scene_manager, SubGhzSceneReceiverConfig, SubGhzSettingIndexRepeater);
+            view_dispatcher_send_custom_event(
+                subghz->view_dispatcher, SubGhzCustomEventSceneSettingRepeater);
+            return;
+        }
     }
 
     //Set menu Text.
@@ -411,6 +418,9 @@ static void subghz_scene_receiver_config_var_list_enter_callback(void* context, 
     if(index == SubGhzSettingIndexRemoveDuplicates) {
         view_dispatcher_send_custom_event(
             subghz->view_dispatcher, SubGhzCustomEventSceneSettingRemoveDuplicates);
+    } else if(index == SubGhzSettingIndexGps) {
+        view_dispatcher_send_custom_event(
+            subghz->view_dispatcher, SubGhzCustomEventSceneSettingGps);
     } else if(index == SubGhzSettingIndexLock) {
         view_dispatcher_send_custom_event(
             subghz->view_dispatcher, SubGhzCustomEventSceneSettingLock);
@@ -581,6 +591,8 @@ void subghz_scene_receiver_config_on_enter(void* context) {
         subghz_ignore_list_is_empty(subghz->ignore_list),
         "List is empty.\nFill it in the\nSub-GHz app.");
 
+    variable_item_list_add(subghz->variable_item_list, "GPS", 1, NULL, NULL);
+
     // Enable speaker, will send all incoming noises and signals to speaker so you can listen how your remote sounds like :)
     item = variable_item_list_add(
         subghz->variable_item_list,
@@ -635,6 +647,11 @@ bool subghz_scene_receiver_config_on_event(void* context, SceneManagerEvent even
         } else if(event.event == SubGhzCustomEventSceneSettingRemoveDuplicates) {
             subghz_scene_receiver_config_remove_duplicates(subghz);
             scene_manager_previous_scene(subghz->scene_manager);
+            consumed = true;
+        } else if(event.event == SubGhzCustomEventSceneSettingGps) {
+            scene_manager_set_scene_state(
+                subghz->scene_manager, SubGhzSceneReceiverConfig, SubGhzSettingIndexGps);
+            scene_manager_next_scene(subghz->scene_manager, SubGhzSceneGps);
             consumed = true;
         } else if(event.event == SubGhzCustomEventSceneSettingLock) {
             subghz_lock(subghz);

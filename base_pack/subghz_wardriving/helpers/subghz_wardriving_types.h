@@ -10,7 +10,6 @@ typedef enum {
     SubGhzNotificationStateTx,
     SubGhzNotificationStateRx,
     SubGhzNotificationStateRxDone,
-    SubGhzNotificationStateTxWait,
 } SubGhzNotificationState;
 
 /** SubGhzTxRx state */
@@ -72,15 +71,11 @@ typedef enum {
 } SubGhzLock;
 
 typedef enum {
-    SubGhzViewIdMenu,
     SubGhzViewIdReceiver,
+    SubGhzViewIdPanel,
     SubGhzViewIdPopup,
     SubGhzViewIdTextInput,
-    SubGhzViewIdByteInput,
-    SubGhzViewIdWidget,
-    SubGhzViewIdTransmitter,
     SubGhzViewIdVariableItemList,
-
 } SubGhzViewId;
 
 /** SubGhz load type file */
@@ -89,11 +84,6 @@ typedef enum {
     SubGhzLoadTypeFileKey,
     SubGhzLoadTypeFileRaw,
 } SubGhzLoadTypeFile;
-
-typedef enum {
-    SubGhzViewReceiverModeLive,
-    SubGhzViewReceiverModeFile,
-} SubGhzViewReceiverMode;
 
 /** SubGhz Repeater */
 typedef enum {

@@ -1,7 +1,6 @@
 #include "../subghz_wardriving_i.h"
 #include <dolphin/dolphin.h>
 #include <lib/subghz/protocols/bin_raw.h>
-#include <toolbox/name_generator.h>
 
 #define TAG "SubGhzWarDrivingSceneReceiver"
 
@@ -48,81 +47,29 @@ const NotificationSequence subghz_sequence_tx_beep = {
 };
 
 // Called with history_mutex held
-static void subghz_scene_receiver_update_statusbar(void* context) {
-    SubGhz* subghz = context;
-    FuriString* history_stat_str = furi_string_alloc();
-    const bool show_sats = subghz->gps && furi_hal_rtc_get_timestamp() % 2;
+static void subghz_scene_receiver_update_status(SubGhz* subghz) {
+    const SubGhzRadioPreset preset = subghz_wardriving_txrx_get_preset(subghz->txrx);
     // The oldest signal makes room, so with that setting on the list never reads as full
-    const SubGhzHistoryRoom room = subghz->last_settings->delete_old_signals ?
-                                       SubGhzHistoryRoomLeft :
-                                       subghz_wardriving_history_get_room(subghz->history);
-    subghz->history_full = room != SubGhzHistoryRoomLeft;
-    if(subghz->history_full) {
-        furi_string_set(
-            history_stat_str,
-            (room == SubGhzHistoryRoomNoRow) ? "History is FULL" : "Memory is FULL");
-    } else if(show_sats) {
-        furi_string_printf(
-            history_stat_str, "%d", MAX(subghz_gps_get_report(subghz).satellites, 0));
-    } else {
-        furi_string_printf(
-            history_stat_str, "%02u", subghz_wardriving_history_get_last_index(subghz->history));
-    }
-    if(!subghz->history_full) {
-        FuriString* frequency_str = furi_string_alloc();
-        FuriString* modulation_str = furi_string_alloc();
-
-#ifdef SUBGHZ_EXT_PRESET_NAME
-        if(subghz_wardriving_history_get_last_index(subghz->history) > 0) {
-            subghz_wardriving_txrx_get_frequency_and_modulation(
-                subghz->txrx, frequency_str, modulation_str, false);
-        } else {
-            FuriString* temp_str = furi_string_alloc();
-
-            subghz_wardriving_txrx_get_frequency_and_modulation(
-                subghz->txrx, frequency_str, temp_str, true);
-            furi_string_printf(
-                modulation_str,
-                "%s        Mod: %s",
-                (subghz_wardriving_txrx_radio_device_get(subghz->txrx) ==
-                 SubGhzRadioDeviceTypeInternal) ?
-                    "Int" :
-                    "Ext",
-                furi_string_get_cstr(temp_str));
-            furi_string_free(temp_str);
-        }
-#else
-        subghz_wardriving_txrx_get_frequency_and_modulation(
-            subghz->txrx, frequency_str, modulation_str, false);
-#endif
-
-        subghz_view_receiver_add_data_statusbar(
-            subghz->subghz_receiver,
-            furi_string_get_cstr(frequency_str),
-            furi_string_get_cstr(modulation_str),
-            furi_string_get_cstr(history_stat_str),
-            subghz_wardriving_txrx_hopper_get_state(subghz->txrx) != SubGhzHopperStateOFF,
-            READ_BIT(subghz->filter, SubGhzProtocolFlag_BinRAW) > 0,
-            show_sats,
-            subghz->repeater);
-
-        furi_string_free(frequency_str);
-        furi_string_free(modulation_str);
-    } else {
-        subghz_view_receiver_add_data_statusbar(
-            subghz->subghz_receiver,
-            "",
-            "",
-            furi_string_get_cstr(history_stat_str),
-            subghz_wardriving_txrx_hopper_get_state(subghz->txrx) != SubGhzHopperStateOFF,
-            READ_BIT(subghz->filter, SubGhzProtocolFlag_BinRAW) > 0,
-            show_sats,
-            subghz->repeater);
-    }
-    furi_string_free(history_stat_str);
-
-    subghz_view_receiver_set_radio_device_type(
-        subghz->subghz_receiver, subghz_wardriving_txrx_radio_device_get(subghz->txrx));
+    SubGhzReceiverStatus status = {
+        .hopping = subghz_wardriving_txrx_hopper_get_state(subghz->txrx) != SubGhzHopperStateOFF,
+        .bin_raw = READ_BIT(subghz->filter, SubGhzProtocolFlag_BinRAW) > 0,
+        .external = subghz_wardriving_txrx_radio_device_get(subghz->txrx) !=
+                    SubGhzRadioDeviceTypeInternal,
+        .repeater = subghz->repeater,
+        .room = subghz->last_settings->delete_old_signals ?
+                    SubGhzHistoryRoomLeft :
+                    subghz_wardriving_history_get_room(subghz->history),
+        .gps = subghz_gps_get_report(subghz),
+    };
+    snprintf(
+        status.frequency,
+        sizeof(status.frequency),
+        "%03lu.%02lu",
+        preset.frequency / 1000000 % 1000,
+        preset.frequency / 10000 % 100);
+    strlcpy(status.preset, furi_string_get_cstr(preset.name), sizeof(status.preset));
+    subghz->history_full = status.room != SubGhzHistoryRoomLeft;
+    subghz_view_receiver_set_status(subghz->subghz_receiver, &status);
 }
 
 void subghz_scene_receiver_callback(SubGhzCustomEvent event, void* context) {
@@ -200,7 +147,7 @@ static void subghz_scene_receiver_store(SubGhz* subghz, SubGhzProtocolDecoderBas
     }
 
     subghz_view_receiver_set_rows(subghz->subghz_receiver, history);
-    subghz_scene_receiver_update_statusbar(subghz);
+    subghz_scene_receiver_update_status(subghz);
 
     // Every signal that is lost buzzes, and so does the one that takes the last room. While
     // nothing more fits, the LED must not look like receiving. With old signals being deleted
@@ -225,6 +172,8 @@ static void subghz_scene_add_to_history_callback(
     if(subghz->last_settings->ignore_list_on &&
        subghz_ignore_list_get(subghz->ignore_list, decoder_base->protocol)) {
         FURI_LOG_D(TAG, "%s protocol ignored", decoder_base->protocol->name);
+        subghz_view_receiver_show_message(
+            subghz->subghz_receiver, "Ignored", decoder_base->protocol->name);
         // Bin RAW is recording the same signal and would list it, or repeat it. Only that
         // decoder is reset, the others may be halfway through a signal that is not ignored
         SubGhzProtocolDecoderBase* bin_raw =
@@ -254,8 +203,6 @@ void subghz_scene_receiver_on_enter(void* context) {
         furi_mutex_release(subghz->history_mutex);
         subghz_rx_key_state_set(subghz, SubGhzRxKeyStateStart);
     }
-
-    subghz_view_receiver_set_mode(subghz->subghz_receiver, SubGhzViewReceiverModeLive);
 
     // RX can still be running here, when this scene is returned to from a signal or from Config
     furi_mutex_acquire(subghz->history_mutex, FuriWaitForever);
@@ -308,7 +255,7 @@ void subghz_scene_receiver_on_enter(void* context) {
 
     furi_mutex_acquire(subghz->history_mutex, FuriWaitForever);
     // Measures the list, and only then is it known to be full
-    subghz_scene_receiver_update_statusbar(subghz);
+    subghz_scene_receiver_update_status(subghz);
     subghz->state_notifications = subghz->history_full ? SubGhzNotificationStateIDLE :
                                                          SubGhzNotificationStateRx;
     furi_mutex_release(subghz->history_mutex);
@@ -320,33 +267,6 @@ void subghz_scene_receiver_on_enter(void* context) {
     subghz_view_receiver_set_lock(subghz->subghz_receiver, subghz_is_locked(subghz));
 
     view_dispatcher_switch_to_view(subghz->view_dispatcher, SubGhzViewIdReceiver);
-}
-
-static bool subghz_scene_receiver_autosave_item(SubGhz* subghz, uint16_t idx) {
-    const SubGhzProtocol* protocol = subghz_wardriving_history_get_protocol(subghz->history, idx);
-    // File name
-    char file[SUBGHZ_MAX_LEN_NAME] = {0};
-    const char* suf = subghz->last_settings->protocol_file_names ? protocol->name :
-                                                                   SUBGHZ_APP_FILENAME_PREFIX;
-    DateTime time = subghz_wardriving_history_get_datetime(subghz->history, idx);
-    name_generator_make_detailed_datetime(file, sizeof(file), suf, &time);
-    // Find non-existent path
-    const char* dir = SUBGHZ_WARDR_APP_FOLDER "/autosaved";
-    const char* ext = SUBGHZ_APP_FILENAME_EXTENSION;
-    FuriString* path = furi_string_alloc();
-    Storage* storage = furi_record_open(RECORD_STORAGE);
-    storage_get_next_filename(storage, dir, file, ext, path, sizeof(file));
-    furi_record_close(RECORD_STORAGE);
-    strlcpy(file, furi_string_get_cstr(path), sizeof(file));
-    furi_string_printf(path, "%s/%s%s", dir, file, ext);
-    // Save
-    const bool saved = subghz_save_protocol_to_file(
-        subghz,
-        subghz_wardriving_history_get_raw_data(subghz->history, idx),
-        subghz_wardriving_history_get_point(subghz->history, idx),
-        furi_string_get_cstr(path));
-    furi_string_free(path);
-    return saved;
 }
 
 // Each signal is tried once, so a failing card cannot spin here
@@ -364,14 +284,16 @@ static void subghz_scene_receiver_autosave(SubGhz* subghz) {
                 continue;
             }
             found = true;
-            const bool saved = subghz_scene_receiver_autosave_item(subghz, i);
-            subghz_wardriving_history_set_save_state(
-                subghz->history, i, saved ? SubGhzSaveStateSaved : SubGhzSaveStateFailed);
-            if(!saved) failed = true;
+            if(!subghz_save_history_item(subghz, i, SUBGHZ_WARDR_APP_FOLDER "/autosaved")) {
+                failed = true;
+            }
         }
         furi_mutex_release(subghz->history_mutex);
     }
-    if(failed) notification_message(subghz->notifications, &sequence_error);
+    if(failed) {
+        subghz_view_receiver_show_message(subghz->subghz_receiver, "Not autosaved", "SD card?");
+        notification_message(subghz->notifications, &sequence_error);
+    }
 }
 
 static void subghz_scene_receiver_repeater_stop(SubGhz* subghz) {
@@ -395,7 +317,7 @@ static void subghz_scene_receiver_leave(SubGhz* subghz) {
     // The event of the last one may still be on its way, and nobody takes it after this
     subghz_scene_receiver_autosave(subghz);
 
-    if(subghz_wardriving_history_get_last_index(subghz->history)) {
+    if(subghz_wardriving_history_get_unsaved(subghz->history)) {
         subghz_rx_key_state_set(subghz, SubGhzRxKeyStateExit);
         scene_manager_next_scene(subghz->scene_manager, SubGhzSceneNeedSaving);
     } else {
@@ -446,7 +368,11 @@ static void subghz_scene_receiver_repeater_start(SubGhz* subghz) {
 // From here on new signals can neither replace it nor push it out
 static void subghz_scene_receiver_open_selected(SubGhz* subghz) {
     furi_mutex_acquire(subghz->history_mutex, FuriWaitForever);
-    subghz->open_id = subghz_view_receiver_get_selected(subghz->subghz_receiver);
+    uint16_t idx;
+    subghz->open_id = subghz_view_receiver_get_picked(subghz->subghz_receiver);
+    if(!subghz_wardriving_history_find(subghz->history, subghz->open_id, &idx)) {
+        subghz->open_id = 0;
+    }
     furi_mutex_release(subghz->history_mutex);
 }
 
@@ -454,16 +380,11 @@ bool subghz_scene_receiver_on_event(void* context, SceneManagerEvent event) {
     SubGhz* subghz = context;
     bool consumed = false;
     if(event.type == SceneManagerEventTypeBack) {
-        // A long Back is not taken by the view
         subghz_scene_receiver_leave(subghz);
         return true;
     }
     if(event.type == SceneManagerEventTypeCustom) {
         switch(event.event) {
-        case SubGhzCustomEventViewReceiverBack:
-            subghz_scene_receiver_leave(subghz);
-            consumed = true;
-            break;
         case SubGhzCustomEventViewReceiverOK:
             // Show file info, scene: receiver_info
             subghz_scene_receiver_open_selected(subghz);
@@ -485,20 +406,17 @@ bool subghz_scene_receiver_on_event(void* context, SceneManagerEvent event) {
             uint16_t idx;
             if(subghz_wardriving_history_find(
                    subghz->history,
-                   subghz_view_receiver_get_selected(subghz->subghz_receiver),
+                   subghz_view_receiver_get_picked(subghz->subghz_receiver),
                    &idx)) {
                 subghz_wardriving_history_delete_item(subghz->history, idx);
                 subghz_view_receiver_set_rows(subghz->subghz_receiver, subghz->history);
-                subghz_scene_receiver_update_statusbar(subghz);
+                subghz_scene_receiver_update_status(subghz);
                 subghz->state_notifications = subghz->history_full ? SubGhzNotificationStateIDLE :
                                                                      SubGhzNotificationStateRx;
             }
             furi_mutex_release(subghz->history_mutex);
             break;
         case SubGhzCustomEventViewReceiverConfig:
-            // Actually signals are received but SubGhzNotificationStateRx is not working inside Config Scene
-            scene_manager_set_scene_state(
-                subghz->scene_manager, SubGhzViewIdReceiver, SubGhzCustomEventManagerSet);
             scene_manager_next_scene(subghz->scene_manager, SubGhzSceneReceiverConfig);
             consumed = true;
             break;
@@ -520,7 +438,8 @@ bool subghz_scene_receiver_on_event(void* context, SceneManagerEvent event) {
             break;
         case SubGhzCustomEventViewReceiverOKLong:
             subghz_scene_receiver_open_selected(subghz);
-            if(subghz_signal_send(subghz)) {
+            if(subghz->open_id && subghz_signal_send(subghz)) {
+                subghz_view_receiver_set_sending(subghz->subghz_receiver, true);
                 notification_message(subghz->notifications, &subghz_sequence_tx_beep);
             } else {
                 subghz->open_id = 0;
@@ -539,14 +458,16 @@ bool subghz_scene_receiver_on_event(void* context, SceneManagerEvent event) {
             notification_message(subghz->notifications, &sequence_blink_magenta_10);
             return consumed;
         }
-        if(subghz_signal_sending(subghz)) return consumed;
+        const bool sending = subghz_signal_sending(subghz);
+        subghz_view_receiver_set_sending(subghz->subghz_receiver, sending);
+        if(sending) return consumed;
         subghz->open_id = 0;
 
         subghz_wardriving_txrx_hopper_update(
             subghz->txrx, subghz->last_settings->hopping_threshold);
         // Taken after the hop above, never around it: a hop restarts RX
         furi_mutex_acquire(subghz->history_mutex, FuriWaitForever);
-        subghz_scene_receiver_update_statusbar(subghz);
+        subghz_scene_receiver_update_status(subghz);
         furi_mutex_release(subghz->history_mutex);
 
         SubGhzThresholdRssiData ret_rssi = subghz_threshold_get_rssi_data(

@@ -9,6 +9,7 @@
 #include <toolbox/stream/file_stream.h>
 #include <lib/subghz/blocks/generic.h>
 #include <lib/subghz/protocols/bin_raw.h>
+#include <toolbox/name_generator.h>
 #include "helpers/subghz_wardriving_txrx_i.h"
 
 #define TAG "SubGhzWarDriving_i"
@@ -44,24 +45,55 @@ bool subghz_tx_start(SubGhz* subghz, FlipperFormat* flipper_format) {
     do {
         state = subghz_wardriving_txrx_tx_start(subghz->txrx, flipper_format);
     } while((state == SubGhzTxRxStartTxStateErrorNoMemory) && subghz_tx_make_room(subghz));
-    switch(state) {
-    case SubGhzTxRxStartTxStateErrorParserOthers:
+    if(state == SubGhzTxRxStartTxStateOk) return true;
+
+    notification_message(subghz->notifications, &sequence_error);
+    if(state == SubGhzTxRxStartTxStateErrorParserOthers) {
         dialog_message_show_storage_error(
             subghz->dialogs, "Error in protocol\nparameters\ndescription");
-        break;
-    case SubGhzTxRxStartTxStateErrorOnlyRx:
-        subghz_dialog_message_freq_error(subghz, true);
-        break;
-    case SubGhzTxRxStartTxStateErrorNoMemory:
-        notification_message(subghz->notifications, &sequence_error);
-        subghz_dialog_message_no_memory(subghz);
-        break;
-
-    default:
-        return true;
-        break;
+    } else {
+        const SubGhzRadioPreset preset = subghz_wardriving_txrx_get_preset(subghz->txrx);
+        subghz->not_sent = state;
+        subghz_format_radio(&preset, subghz->not_sent_radio);
+        scene_manager_next_scene(subghz->scene_manager, SubGhzSceneNotSent);
     }
     return false;
+}
+
+void subghz_panel_callback(void* context, uint32_t event) {
+    SubGhz* subghz = context;
+    view_dispatcher_send_custom_event(subghz->view_dispatcher, event);
+}
+
+void subghz_format_radio(const SubGhzRadioPreset* preset, char* out) {
+    snprintf(
+        out,
+        SUBGHZ_RADIO_TEXT_SIZE,
+        "%03lu.%02lu %.2s",
+        preset->frequency / 1000000 % 1000,
+        preset->frequency / 10000 % 100,
+        furi_string_get_cstr(preset->name));
+}
+
+void subghz_panel_set_signal(SubGhz* subghz, SubGhzPanelModel* model) {
+    FuriString* text = furi_string_alloc();
+    subghz_protocol_decoder_base_get_string(
+        subghz_wardriving_txrx_get_decoder(subghz->txrx), text);
+
+    const char* line = furi_string_get_cstr(text);
+    const size_t length = strcspn(line, "\r\n");
+    strlcpy(model->title, line, MIN(length + 1, sizeof(model->title)));
+    line += length;
+    line += strspn(line, "\r\n");
+    strlcpy(model->text, line, sizeof(model->text));
+    furi_string_free(text);
+}
+
+void subghz_panel_set_gps(SubGhz* subghz, SubGhzPanelModel* model) {
+    model->gps = subghz_gps_get_report(subghz);
+    model->source.protocol = subghz->last_settings->gps_protocol;
+    model->source.baudrate = subghz->last_settings->gps_baudrate;
+    model->source.pins = subghz->last_settings->gps_pins;
 }
 
 bool subghz_signal_load(SubGhz* subghz, uint16_t* idx) {
@@ -153,6 +185,17 @@ void subghz_rx_restart(SubGhz* subghz) {
                                                          SubGhzNotificationStateRx;
 }
 
+void subghz_rx_tick(SubGhz* subghz) {
+    furi_assert(subghz);
+    subghz_wardriving_txrx_hopper_update(subghz->txrx, subghz->last_settings->hopping_threshold);
+    if(subghz->state_notifications == SubGhzNotificationStateRx) {
+        subghz_rx_blink(subghz);
+    } else if(subghz->state_notifications == SubGhzNotificationStateRxDone) {
+        notification_message(subghz->notifications, &sequence_blink_green_100);
+        subghz->state_notifications = SubGhzNotificationStateRx;
+    }
+}
+
 void subghz_rx_blink(SubGhz* subghz) {
     furi_assert(subghz);
     const SubGhzGpsState state = subghz_gps_get_report(subghz).state;
@@ -205,23 +248,6 @@ void subghz_dialog_message_freq_error(SubGhz* subghz, bool only_rx) {
     dialog_message_set_icon(message, &I_WarningDolphinFlip_45x42, 83, 22);
 
     dialog_message_show(dialogs, message);
-    dialog_message_free(message);
-}
-
-void subghz_dialog_message_no_memory(SubGhz* subghz) {
-    DialogMessage* message = dialog_message_alloc();
-
-    dialog_message_set_header(message, "Not enough memory", 64, 3, AlignCenter, AlignTop);
-    dialog_message_set_text(
-        message,
-        "Signal can only\nbe saved.\nDelete signals\nto send it.",
-        3,
-        20,
-        AlignLeft,
-        AlignTop);
-    dialog_message_set_icon(message, &I_WarningDolphinFlip_45x42, 83, 22);
-
-    dialog_message_show(subghz->dialogs, message);
     dialog_message_free(message);
 }
 
@@ -530,6 +556,35 @@ bool subghz_save_protocol_to_file(
 
     furi_string_free(file_dir);
     furi_record_close(RECORD_STORAGE);
+    return saved;
+}
+
+bool subghz_save_history_item(SubGhz* subghz, uint16_t idx, const char* folder) {
+    furi_assert(subghz);
+    char file[SUBGHZ_MAX_LEN_NAME] = {0};
+    const char* prefix = subghz->last_settings->protocol_file_names ?
+                             subghz_wardriving_history_get_protocol_name(subghz->history, idx) :
+                             SUBGHZ_APP_FILENAME_PREFIX;
+    DateTime time = subghz_wardriving_history_get_datetime(subghz->history, idx);
+    name_generator_make_detailed_datetime(file, sizeof(file), prefix, &time);
+
+    // One that is not taken
+    const char* extension = SUBGHZ_APP_FILENAME_EXTENSION;
+    FuriString* path = furi_string_alloc();
+    Storage* storage = furi_record_open(RECORD_STORAGE);
+    storage_get_next_filename(storage, folder, file, extension, path, sizeof(file));
+    furi_record_close(RECORD_STORAGE);
+    strlcpy(file, furi_string_get_cstr(path), sizeof(file));
+    furi_string_printf(path, "%s/%s%s", folder, file, extension);
+
+    const bool saved = subghz_save_protocol_to_file(
+        subghz,
+        subghz_wardriving_history_get_raw_data(subghz->history, idx),
+        subghz_wardriving_history_get_point(subghz->history, idx),
+        furi_string_get_cstr(path));
+    furi_string_free(path);
+    subghz_wardriving_history_set_save_state(
+        subghz->history, idx, saved ? SubGhzSaveStateSaved : SubGhzSaveStateFailed);
     return saved;
 }
 

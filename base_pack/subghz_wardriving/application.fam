@@ -8,8 +8,9 @@ App(
     fap_libs=["assets", "hwdrivers"],
     fap_icon="icon.png",
     fap_icon_assets="ex_icons",
+    fap_exclude_libs=["gcc"],
     sources=["*.c", "!helpers/subghz_wardriving_gps.c", "!helpers/minmea.c", "!helpers/ubox.c"],
-    fap_version="0.2",
+    fap_version="0.3",
     fap_category="Sub-GHz",
 )
 
