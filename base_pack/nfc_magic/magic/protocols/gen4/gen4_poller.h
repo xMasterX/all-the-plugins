@@ -20,6 +20,9 @@ extern "C" {
 #define GEN4_CMD_FUSE_CFG     (0xF1)
 #define GEN4_CMD_SET_PWD      (0xFE)
 
+// What a wipe goes through
+#define GEN4_POLLER_BLOCKS_TOTAL (256)
+
 typedef enum {
     Gen4PollerErrorNone,
     Gen4PollerErrorTimeout,
@@ -88,6 +91,9 @@ void gen4_poller_set_password(Gen4Poller* instance, Gen4Password password);
 void gen4_poller_start(Gen4Poller* instance, Gen4PollerCallback callback, void* context);
 
 void gen4_poller_stop(Gen4Poller* instance);
+
+// Blocks, or pages, a running wipe or write has been through. Safe to call from another thread.
+uint16_t gen4_poller_get_progress(const Gen4Poller* instance);
 
 const Gen4* gen4_poller_get_gen4_data(const Gen4Poller* instance);
 

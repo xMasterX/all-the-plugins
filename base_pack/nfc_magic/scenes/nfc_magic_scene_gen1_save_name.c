@@ -54,13 +54,17 @@ bool nfc_magic_scene_gen1_save_name_on_event(void* context, SceneManagerEvent ev
                 NFC_APP_EXTENSION);
 
             if(nfc_device_save(instance->source_dev, furi_string_get_cstr(instance->file_path))) {
-                scene_manager_next_scene(instance->scene_manager, NfcMagicSceneSuccess);
+                nfc_magic_app_show_success(instance, NfcMagicSuccessDump);
                 dolphin_deed(DolphinDeedNfcSave);
             } else {
-                consumed = scene_manager_search_and_switch_to_previous_scene(
-                    instance->scene_manager, NfcMagicSceneStart);
+                nfc_magic_app_show_fail(instance, NfcMagicFailReasonSave);
             }
+            consumed = true;
         }
+    } else if(event.type == SceneManagerEventTypeBack) {
+        // The scene below would read the card again
+        nfc_magic_app_switch_to_card_menu(instance);
+        consumed = true;
     }
 
     return consumed;

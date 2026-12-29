@@ -62,8 +62,8 @@ typedef enum {
         // indistinguishable from the card's capacity ending there: both loops re-check that the card
         // is present before making any capacity claim, and report this instead of a write result.
     Iso15693PollerEventCardDetected, // first activation of any write mode -- clone, wipe AND Write
-        // UID. Flips the shared write popup off "apply the card" onto "Writing" -- or "Wiping", which
-        // is the same popup picking its verb. Not sent in Info mode.
+        // UID. Flips the shared write screen off "apply the card" onto "Writing" -- or "Wiping", which
+        // is the same screen picking its verb. Not sent in Info mode.
     Iso15693PollerEventWriteProgress, // some blocks done; read the result for the running counts.
         // Emitted a bounded number of times per pass, NOT per block -- see
         // ISO15693_POLLER_PROGRESS_STEPS in the .c for why that bound is a correctness constraint
@@ -154,7 +154,7 @@ typedef struct {
     // The blocks this run attempted and reports against, which is mode-dependent: the source block
     // count for a gen2 clone, that count minus whichever of the 4 gen1 registers fall BELOW it for
     // a gen1 clone (on a source smaller than 57 blocks that is none of them), or, for a
-    // wipe, the advertised count WHILE the sweep runs (the progress popup needs a denominator
+    // wipe, the advertised count WHILE the sweep runs (the progress screen needs a denominator
     // before the sweep's true length is known) and then highest_present + 1. That last one is a
     // RANGE SIZE, not a tally: it spans up to the highest block the card proved it holds, and
     // interior absences fall inside the span rather than reducing it -- they are carried by
@@ -273,7 +273,7 @@ typedef struct {
     // back with the source's value, so the copy does not carry it. Verified by read-back, not inferred
     // from the write's return. -> Partial.
     bool identity_failed;
-    // Running position of the block pass, for the live progress popup. Meaningful from the first
+    // Running position of the block pass, for the live progress screen. Meaningful from the first
     // WriteProgress event. Converges on blocks_total for a clone that RUNS TO THE END; a cut clone
     // deliberately stops short and the last frame does not jump to 100%, which the .c argues at the
     // point it declines to. For a wipe the two need not end up equal either, for the reason

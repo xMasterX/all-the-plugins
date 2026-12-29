@@ -157,12 +157,6 @@ bool gen2_poller_find_reset_key(
     uint8_t block_num,
     MfClassicKeyType* key_type);
 
-Gen2PollerWriteProblems
-    gen2_poller_can_write_data_block(const MfClassicData* mfc_data, uint8_t block_num);
-
-Gen2PollerWriteProblems
-    gen2_poller_can_write_sector_trailer(const MfClassicData* mfc_data, uint8_t block_num);
-
 bool gen2_is_allowed_access(
     const MfClassicData* data,
     uint8_t block_num,

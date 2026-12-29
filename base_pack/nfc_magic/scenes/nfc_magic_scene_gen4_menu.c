@@ -1,81 +1,45 @@
 #include "../nfc_magic_app_i.h"
 
-enum SubmenuIndex {
-    SubmenuIndexWrite,
-    SubmenuIndexChangePassword,
-    SubmenuIndexSetShadowMode,
-    SubmenuIndexSetDirectWriteBlock0Mode,
-    SubmenuIndexInfo,
-    SubmenuIndexWipe,
-    SubmenuIndexWriteUid,
+enum ItemIndex {
+    ItemIndexWrite,
+    ItemIndexWriteUid,
+    ItemIndexWipe,
+    ItemIndexShadowMode,
+    ItemIndexDirectWrite,
+    ItemIndexPassword,
+    ItemIndexInfo,
 };
-
-void nfc_magic_scene_gen4_menu_submenu_callback(void* context, uint32_t index) {
-    NfcMagicApp* instance = context;
-
-    view_dispatcher_send_custom_event(instance->view_dispatcher, index);
-}
 
 void nfc_magic_scene_gen4_menu_on_enter(void* context) {
     NfcMagicApp* instance = context;
     instance->write_uid_mode = false;
 
-    Submenu* submenu = instance->submenu;
-    submenu_add_item(
-        submenu, "Write", SubmenuIndexWrite, nfc_magic_scene_gen4_menu_submenu_callback, instance);
+    const Gen4Config* config = &instance->gen4_data->config;
+    MagicModel* model = nfc_magic_app_open_card_menu(instance);
+    magic_model_add_item(model, ItemIndexWrite, "Write", NULL);
     if(nfc_magic_app_get_write_uid_len(instance) != 0) {
-        submenu_add_item(
-            submenu,
-            "Write UID",
-            SubmenuIndexWriteUid,
-            nfc_magic_scene_gen4_menu_submenu_callback,
-            instance);
+        magic_model_add_item(model, ItemIndexWriteUid, "Write UID", NULL);
     }
-    submenu_add_item(
-        submenu,
-        "Change password",
-        SubmenuIndexChangePassword,
-        nfc_magic_scene_gen4_menu_submenu_callback,
-        instance);
-    submenu_add_item(
-        submenu,
-        "Set Shadow Mode",
-        SubmenuIndexSetShadowMode,
-        nfc_magic_scene_gen4_menu_submenu_callback,
-        instance);
-    if(instance->gen4_data->config.data_parsed.direct_write_mode ==
-       Gen4DirectWriteBlock0ModeEnabled) {
-        submenu_add_item(
-            submenu,
-            "Disable Direct Write Mode",
-            SubmenuIndexSetDirectWriteBlock0Mode,
-            nfc_magic_scene_gen4_menu_submenu_callback,
-            instance);
-        scene_manager_set_scene_state(
-            instance->scene_manager,
-            NfcMagicSceneGen4SetDirectWriteBlock0Mode,
-            Gen4DirectWriteBlock0ModeDisabled);
-    } else {
-        submenu_add_item(
-            submenu,
-            "Enable Direct Write Mode",
-            SubmenuIndexSetDirectWriteBlock0Mode,
-            nfc_magic_scene_gen4_menu_submenu_callback,
-            instance);
-        scene_manager_set_scene_state(
-            instance->scene_manager,
-            NfcMagicSceneGen4SetDirectWriteBlock0Mode,
-            Gen4DirectWriteBlock0ModeEnabled);
-    }
-
-    submenu_add_item(
-        submenu, "Wipe", SubmenuIndexWipe, nfc_magic_scene_gen4_menu_submenu_callback, instance);
-    submenu_add_item(
-        submenu, "Info", SubmenuIndexInfo, nfc_magic_scene_gen4_menu_submenu_callback, instance);
-
-    submenu_set_selected_item(
-        submenu, scene_manager_get_scene_state(instance->scene_manager, NfcMagicSceneGen4Menu));
-    view_dispatcher_switch_to_view(instance->view_dispatcher, NfcMagicAppViewMenu);
+    magic_model_add_item(model, ItemIndexWipe, "Wipe", NULL);
+    magic_model_add_item(
+        model,
+        ItemIndexShadowMode,
+        "Shadow mode",
+        nfc_magic_text_shadow_mode(config->data_parsed.gtu_mode));
+    magic_model_add_item(
+        model,
+        ItemIndexDirectWrite,
+        "Direct write",
+        nfc_magic_text_direct_write(config->data_parsed.direct_write_mode));
+    magic_model_add_item(
+        model,
+        ItemIndexPassword,
+        "Password",
+        gen4_password_is_set(&instance->gen4_password) ? "Set" : "Default");
+    magic_model_add_item(model, ItemIndexInfo, "Info", NULL);
+    magic_model_select_item(
+        model, scene_manager_get_scene_state(instance->scene_manager, NfcMagicSceneGen4Menu));
+    nfc_magic_app_show_screen(instance);
 }
 
 bool nfc_magic_scene_gen4_menu_on_event(void* context, SceneManagerEvent event) {
@@ -83,48 +47,46 @@ bool nfc_magic_scene_gen4_menu_on_event(void* context, SceneManagerEvent event) 
     bool consumed = false;
 
     if(event.type == SceneManagerEventTypeCustom) {
-        if(event.event == SubmenuIndexWrite) {
+        if(event.event <= ItemIndexInfo) {
+            scene_manager_set_scene_state(
+                instance->scene_manager, NfcMagicSceneGen4Menu, event.event);
+            consumed = true;
+        }
+        if(event.event == ItemIndexWrite) {
             scene_manager_next_scene(instance->scene_manager, NfcMagicSceneFileSelect);
-            consumed = true;
-        } else if(event.event == SubmenuIndexChangePassword) {
-            scene_manager_next_scene(instance->scene_manager, NfcMagicSceneKeyInput);
-            consumed = true;
-        } else if(event.event == SubmenuIndexWipe) {
-            scene_manager_next_scene(instance->scene_manager, NfcMagicSceneWipe);
-            consumed = true;
-        } else if(event.event == SubmenuIndexInfo) {
-            scene_manager_next_scene(instance->scene_manager, NfcMagicSceneGen4GetInfo);
-            consumed = true;
-        } else if(event.event == SubmenuIndexWriteUid) {
-            nfc_magic_app_start_write_uid(instance);
-            scene_manager_set_scene_state(instance->scene_manager, NfcMagicSceneWriteUidSource, 0);
-            scene_manager_next_scene(instance->scene_manager, NfcMagicSceneWriteUidSource);
-            consumed = true;
-        } else if(event.event == SubmenuIndexSetShadowMode) {
+        } else if(event.event == ItemIndexWriteUid) {
+            nfc_magic_app_enter_write_uid(instance);
+        } else if(event.event == ItemIndexWipe) {
+            scene_manager_next_scene(instance->scene_manager, NfcMagicSceneWipeConfirm);
+        } else if(event.event == ItemIndexShadowMode) {
             scene_manager_next_scene(instance->scene_manager, NfcMagicSceneGen4SelectShdMode);
-            consumed = true;
-        } else if(event.event == SubmenuIndexSetDirectWriteBlock0Mode) {
-            scene_manager_next_scene(
-                instance->scene_manager, NfcMagicSceneGen4SetDirectWriteBlock0Mode);
-            consumed = true;
+        } else if(event.event == ItemIndexDirectWrite) {
+            const Gen4DirectWriteBlock0Mode mode =
+                instance->gen4_data->config.data_parsed.direct_write_mode;
+            instance->gen4_direct_write = (mode == Gen4DirectWriteBlock0ModeEnabled) ?
+                                              Gen4DirectWriteBlock0ModeDisabled :
+                                              Gen4DirectWriteBlock0ModeEnabled;
+            instance->gen4_action = NfcMagicGen4ActionSetDirectWrite;
+            scene_manager_next_scene(instance->scene_manager, NfcMagicSceneGen4Run);
+        } else if(event.event == ItemIndexPassword) {
+            scene_manager_next_scene(instance->scene_manager, NfcMagicSceneKeyInput);
+        } else if(event.event == ItemIndexInfo) {
+            instance->gen4_action = NfcMagicGen4ActionGetInfo;
+            scene_manager_next_scene(instance->scene_manager, NfcMagicSceneGen4Run);
         }
-
-        scene_manager_set_scene_state(instance->scene_manager, NfcMagicSceneGen4Menu, event.event);
     } else if(event.type == SceneManagerEventTypeBack) {
-        if(gen4_password_is_set(&instance->gen4_password)) {
-            consumed = scene_manager_search_and_switch_to_previous_scene(
-                instance->scene_manager, NfcMagicSceneGen4ActionsMenu);
-        } else {
-            consumed = scene_manager_search_and_switch_to_previous_scene(
-                instance->scene_manager, NfcMagicSceneStart);
+        // A card unlocked by hand came from the Gen 4 actions
+        if(!gen4_password_is_set(&instance->gen4_password) ||
+           !scene_manager_search_and_switch_to_previous_scene(
+               instance->scene_manager, NfcMagicSceneGen4ActionsMenu)) {
+            nfc_magic_app_switch_to_start(instance);
         }
+        consumed = true;
     }
 
     return consumed;
 }
 
 void nfc_magic_scene_gen4_menu_on_exit(void* context) {
-    NfcMagicApp* instance = context;
-
-    submenu_reset(instance->submenu);
+    UNUSED(context);
 }

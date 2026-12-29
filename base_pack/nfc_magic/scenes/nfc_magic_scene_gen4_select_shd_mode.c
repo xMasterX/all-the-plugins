@@ -1,58 +1,29 @@
 #include "../nfc_magic_app_i.h"
 
-enum SubmenuIndex {
-    SubmenuIndexPreWriteMode,
-    SubmenuIndexRestoreMode,
-    SubmenuIndexDisable,
-    SubmenuIndexDisableHighSpeed,
-    SubmenuIndexSplitMode,
+// An item's id is its mode
+static const Gen4ShadowMode nfc_magic_shadow_modes[] = {
+    Gen4ShadowModeDisabled,
+    Gen4ShadowModePreWrite,
+    Gen4ShadowModeRestore,
+    Gen4ShadowModeHighSpeedDisabled,
+    Gen4ShadowModeSplit,
 };
-
-void nfc_magic_scene_gen4_select_shd_mode_submenu_callback(void* context, uint32_t index) {
-    NfcMagicApp* instance = context;
-
-    view_dispatcher_send_custom_event(instance->view_dispatcher, index);
-}
 
 void nfc_magic_scene_gen4_select_shd_mode_on_enter(void* context) {
     NfcMagicApp* instance = context;
 
-    Submenu* submenu = instance->submenu;
-    submenu_add_item(
-        submenu,
-        "Pre-Write",
-        SubmenuIndexPreWriteMode,
-        nfc_magic_scene_gen4_select_shd_mode_submenu_callback,
-        instance);
-    submenu_add_item(
-        submenu,
-        "Restore",
-        SubmenuIndexRestoreMode,
-        nfc_magic_scene_gen4_select_shd_mode_submenu_callback,
-        instance);
-    submenu_add_item(
-        submenu,
-        "Disable",
-        SubmenuIndexDisable,
-        nfc_magic_scene_gen4_select_shd_mode_submenu_callback,
-        instance);
-    submenu_add_item(
-        submenu,
-        "Disable (High-Speed)",
-        SubmenuIndexDisableHighSpeed,
-        nfc_magic_scene_gen4_select_shd_mode_submenu_callback,
-        instance);
-    submenu_add_item(
-        submenu,
-        "Split",
-        SubmenuIndexSplitMode,
-        nfc_magic_scene_gen4_select_shd_mode_submenu_callback,
-        instance);
-
-    submenu_set_selected_item(
-        submenu,
-        scene_manager_get_scene_state(instance->scene_manager, NfcMagicSceneGen4SelectShdMode));
-    view_dispatcher_switch_to_view(instance->view_dispatcher, NfcMagicAppViewMenu);
+    const Gen4ShadowMode current = instance->gen4_data->config.data_parsed.gtu_mode;
+    MagicModel* model =
+        nfc_magic_app_open_screen(instance, MagicScreenList, "Shadow mode", "Gen 4");
+    for(size_t i = 0; i < COUNT_OF(nfc_magic_shadow_modes); i++) {
+        const Gen4ShadowMode mode = nfc_magic_shadow_modes[i];
+        const bool is_current = (mode == current);
+        magic_model_add_item(
+            model, mode, nfc_magic_text_shadow_mode(mode), is_current ? "now" : NULL);
+        if(is_current) model->list.items[i].glyph = InkGlyphCheck;
+    }
+    magic_model_select_item(model, current);
+    nfc_magic_app_show_screen(instance);
 }
 
 bool nfc_magic_scene_gen4_select_shd_mode_on_event(void* context, SceneManagerEvent event) {
@@ -60,46 +31,19 @@ bool nfc_magic_scene_gen4_select_shd_mode_on_event(void* context, SceneManagerEv
     bool consumed = false;
 
     if(event.type == SceneManagerEventTypeCustom) {
-        if(event.event == SubmenuIndexPreWriteMode) {
-            scene_manager_set_scene_state(
-                instance->scene_manager, NfcMagicSceneGen4SetShdMode, Gen4ShadowModePreWrite);
-            scene_manager_next_scene(instance->scene_manager, NfcMagicSceneGen4SetShdMode);
+        for(size_t i = 0; i < COUNT_OF(nfc_magic_shadow_modes); i++) {
+            if(event.event != nfc_magic_shadow_modes[i]) continue;
+            instance->gen4_shadow_mode = nfc_magic_shadow_modes[i];
+            instance->gen4_action = NfcMagicGen4ActionSetShadowMode;
+            scene_manager_next_scene(instance->scene_manager, NfcMagicSceneGen4Run);
             consumed = true;
-        } else if(event.event == SubmenuIndexRestoreMode) {
-            scene_manager_set_scene_state(
-                instance->scene_manager, NfcMagicSceneGen4SetShdMode, Gen4ShadowModeRestore);
-            scene_manager_next_scene(instance->scene_manager, NfcMagicSceneGen4SetShdMode);
-            consumed = true;
-        } else if(event.event == SubmenuIndexDisable) {
-            scene_manager_set_scene_state(
-                instance->scene_manager, NfcMagicSceneGen4SetShdMode, Gen4ShadowModeDisabled);
-            scene_manager_next_scene(instance->scene_manager, NfcMagicSceneGen4SetShdMode);
-            consumed = true;
-        } else if(event.event == SubmenuIndexDisableHighSpeed) {
-            scene_manager_set_scene_state(
-                instance->scene_manager,
-                NfcMagicSceneGen4SetShdMode,
-                Gen4ShadowModeHighSpeedDisabled);
-            scene_manager_next_scene(instance->scene_manager, NfcMagicSceneGen4SetShdMode);
-            consumed = true;
-        } else if(event.event == SubmenuIndexSplitMode) {
-            scene_manager_set_scene_state(
-                instance->scene_manager, NfcMagicSceneGen4SetShdMode, Gen4ShadowModeSplit);
-            scene_manager_next_scene(instance->scene_manager, NfcMagicSceneGen4SetShdMode);
-            consumed = true;
+            break;
         }
-        scene_manager_set_scene_state(
-            instance->scene_manager, NfcMagicSceneGen4SelectShdMode, event.event);
-    } else if(event.type == SceneManagerEventTypeBack) {
-        consumed = scene_manager_search_and_switch_to_previous_scene(
-            instance->scene_manager, NfcMagicSceneGen4ActionsMenu);
     }
 
     return consumed;
 }
 
 void nfc_magic_scene_gen4_select_shd_mode_on_exit(void* context) {
-    NfcMagicApp* instance = context;
-
-    submenu_reset(instance->submenu);
+    UNUSED(context);
 }

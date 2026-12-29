@@ -1,0 +1,52 @@
+#include "mfc_write_plan.h"
+
+#include "../magic/protocols/gen2/gen2_poller.h"
+
+#include <furi.h>
+
+MfcBlockPlan mfc_write_plan_get_block(
+    const MfClassicData* target,
+    const MfClassicData* source,
+    uint16_t block_num) {
+    furi_assert(target);
+
+    if(source && !mf_classic_is_block_read(source, block_num)) return MfcBlockNotInFile;
+
+    switch(gen2_poller_check_block(target, block_num)) {
+    case Gen2PollerBlockAccessNoKey:
+        return MfcBlockNoKey;
+    case Gen2PollerBlockAccessLocked:
+        return MfcBlockLocked;
+    case Gen2PollerBlockAccessOk:
+        break;
+    }
+    return MfcBlockOk;
+}
+
+MfcWritePlan mfc_write_plan_make(const MfClassicData* target, const MfClassicData* source) {
+    furi_assert(target);
+
+    const MfClassicType type = source ? source->type : target->type;
+    MfcWritePlan plan = {.blocks_total = mf_classic_get_total_block_num(type)};
+    int32_t last_sector_no_key = -1;
+    for(uint16_t i = 0; i < plan.blocks_total; i++) {
+        switch(mfc_write_plan_get_block(target, source, i)) {
+        case MfcBlockOk:
+            break;
+        case MfcBlockNoKey: {
+            plan.blocks_no_key++;
+            const uint8_t sector = mf_classic_get_sector_by_block(i);
+            if(sector != last_sector_no_key) plan.sectors_no_key++;
+            last_sector_no_key = sector;
+            break;
+        }
+        case MfcBlockLocked:
+            plan.blocks_locked++;
+            break;
+        case MfcBlockNotInFile:
+            plan.blocks_not_in_file++;
+            break;
+        }
+    }
+    return plan;
+}

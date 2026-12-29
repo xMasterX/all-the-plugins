@@ -89,7 +89,7 @@ bool nfc_magic_scene_iso15693_info_on_event(void* context, SceneManagerEvent eve
 
     if(event.type == SceneManagerEventTypeBack) {
         // Skip the transient "detecting" scene; go straight back to the ISO15693 menu so Back
-        // doesn't kick off another detection with a half-drawn popup.
+        // doesn't kick off another detection.
         consumed = scene_manager_search_and_switch_to_previous_scene(
             instance->scene_manager, NfcMagicSceneIso15693);
     }

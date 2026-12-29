@@ -1,9 +1,8 @@
 #include "../nfc_magic_app_i.h"
+#include "helpers/mfc_write_plan.h"
 
 #include <dolphin/dolphin.h>
 #include <lib/nfc/protocols/mf_classic/mf_classic_poller.h>
-
-#include "views/dict_attack.h"
 
 #define TAG "NfcMagicMfClassicDictAttack"
 
@@ -17,6 +16,23 @@ typedef enum {
     DictAttackStateUserDictInProgress,
     DictAttackStateSystemDictInProgress,
 } DictAttackState;
+
+// The dict attack owns exactly one key source at a time: a KeysDict for a dictionary phase, a
+// MfcKeyCache for the key cache phase. Freeing through here and dropping the pointer keeps every
+// exit path -- the phase chain, the scene's on_exit, from freeing the
+// same one twice.
+static void nfc_dict_attack_free_keys(NfcMagicApp* instance) {
+    furi_assert(instance);
+
+    if(instance->nfc_dict_context.dict) {
+        keys_dict_free(instance->nfc_dict_context.dict);
+        instance->nfc_dict_context.dict = NULL;
+    }
+    if(instance->nfc_dict_context.key_cache) {
+        mfc_key_cache_free(instance->nfc_dict_context.key_cache);
+        instance->nfc_dict_context.key_cache = NULL;
+    }
+}
 
 // Key source for the phase in progress. The cache answers only for the sector the poller is on:
 // key A, then key B, then nothing, which is what moves the poller to the next sector. In this mode
@@ -186,28 +202,44 @@ NfcCommand nfc_dict_attack_worker_callback(NfcGenericEvent event, void* context)
     return command;
 }
 
-void nfc_dict_attack_dict_attack_result_callback(DictAttackEvent event, void* context) {
-    furi_assert(context);
-    NfcMagicApp* instance = context;
-
-    if(event == DictAttackEventSkipPressed) {
-        view_dispatcher_send_custom_event(
-            instance->view_dispatcher, NfcMagicAppCustomEventDictAttackSkip);
-    }
-}
-
 static void nfc_magic_scene_mf_classic_dict_attack_update_view(NfcMagicApp* instance) {
-    NfcMagicAppMfClassicDictAttackContext* mfc_dict = &instance->nfc_dict_context;
+    static const char* const phase_names[] = {
+        [DictAttackStateKeyCacheInProgress] = "Saved keys",
+        [DictAttackStateUserDictInProgress] = "User list",
+        [DictAttackStateSystemDictInProgress] = "System list",
+    };
+    const NfcMagicAppMfClassicDictAttackContext* mfc_dict = &instance->nfc_dict_context;
 
-    if(mfc_dict->is_key_attack) {
-        dict_attack_set_key_attack(instance->dict_attack, mfc_dict->key_attack_current_sector);
+    // Until the card answers there is nothing to count, so on_enter's request for it stays
+    if(mfc_dict->sectors_total == 0) return;
+
+    const MagicScreen screen = mfc_dict->is_card_lost ? MagicScreenMessage : MagicScreenKeySearch;
+    const bool is_shown = (magic_view_get_screen(instance->magic_view) == screen);
+
+    const uint32_t state =
+        scene_manager_get_scene_state(instance->scene_manager, NfcMagicSceneMfClassicDictAttack);
+    MagicModel* model =
+        nfc_magic_app_open_screen(instance, screen, "Key search", phase_names[state]);
+    model->left = "Stop";
+    model->ok = "Skip";
+    if(mfc_dict->is_card_lost) {
+        magic_model_set_message(
+            model, InkGlyphUnknown, "Card lost", "Hold it to the back,", "the search goes on");
     } else {
-        dict_attack_reset_key_attack(instance->dict_attack);
-        dict_attack_set_sectors_total(instance->dict_attack, mfc_dict->sectors_total);
-        dict_attack_set_sectors_read(instance->dict_attack, mfc_dict->sectors_read);
-        dict_attack_set_keys_found(instance->dict_attack, mfc_dict->keys_found);
-        dict_attack_set_current_dict_key(instance->dict_attack, mfc_dict->dict_keys_current);
-        dict_attack_set_current_sector(instance->dict_attack, mfc_dict->current_sector);
+        model->search.reuse = mfc_dict->is_key_attack;
+        model->search.sector = mfc_dict->is_key_attack ? mfc_dict->key_attack_current_sector :
+                                                         mfc_dict->current_sector;
+        model->search.key = mfc_dict->dict_keys_current;
+        model->search.keys_listed = mfc_dict->dict_keys_total;
+        model->search.keys_found = mfc_dict->keys_found;
+        model->search.sectors_read = mfc_dict->sectors_read;
+        model->search.sectors_total = mfc_dict->sectors_total;
+    }
+
+    if(is_shown) {
+        magic_view_commit(instance->magic_view);
+    } else {
+        nfc_magic_app_show_screen(instance);
     }
 }
 
@@ -222,9 +254,7 @@ static void nfc_magic_scene_mf_classic_dict_attack_prepare_view(NfcMagicApp* ins
         // one that never activated and so has no UID at all, run exactly as they did before.
         instance->nfc_dict_context.key_cache =
             mfc_key_cache_load(instance->storage, instance->card_uid, instance->card_uid_len);
-        if(instance->nfc_dict_context.key_cache != NULL) {
-            dict_attack_set_header(instance->dict_attack, "MF Classic Key Cache");
-        } else {
+        if(instance->nfc_dict_context.key_cache == NULL) {
             state = DictAttackStateUserDictInProgress;
         }
     }
@@ -242,14 +272,11 @@ static void nfc_magic_scene_mf_classic_dict_attack_prepare_view(NfcMagicApp* ins
                 state = DictAttackStateSystemDictInProgress;
                 break;
             }
-
-            dict_attack_set_header(instance->dict_attack, "MF Classic User Dictionary");
         } while(false);
     }
     if(state == DictAttackStateSystemDictInProgress) {
         instance->nfc_dict_context.dict = keys_dict_alloc(
             NFC_APP_MF_CLASSIC_DICT_SYSTEM_PATH, KeysDictModeOpenExisting, sizeof(MfClassicKey));
-        dict_attack_set_header(instance->dict_attack, "MF Classic System Dictionary");
     }
 
     // The cache offers at most an A/B pair for the sector in hand, so the bar is fixed to that
@@ -258,17 +285,12 @@ static void nfc_magic_scene_mf_classic_dict_attack_prepare_view(NfcMagicApp* ins
         (instance->nfc_dict_context.key_cache != NULL) ?
             DICT_ATTACK_CACHE_KEYS_PER_SECTOR :
             keys_dict_get_total_keys(instance->nfc_dict_context.dict);
-    dict_attack_set_total_dict_keys(
-        instance->dict_attack, instance->nfc_dict_context.dict_keys_total);
     instance->nfc_dict_context.dict_keys_current = 0;
     instance->nfc_dict_context.cache_key_index = 0;
 
-    dict_attack_set_callback(
-        instance->dict_attack, nfc_dict_attack_dict_attack_result_callback, instance);
-    nfc_magic_scene_mf_classic_dict_attack_update_view(instance);
-
     scene_manager_set_scene_state(
         instance->scene_manager, NfcMagicSceneMfClassicDictAttack, state);
+    nfc_magic_scene_mf_classic_dict_attack_update_view(instance);
 
     // The worker thread picks its key source off key_cache, on_event picks the phase off the
     // scene state, and this is the only place both are written -- an early return here splits them.
@@ -285,7 +307,7 @@ static void nfc_magic_scene_mf_classic_dict_attack_start_phase(
     DictAttackState next_state) {
     nfc_poller_stop(instance->poller);
     nfc_poller_free(instance->poller);
-    nfc_magic_app_free_dict_attack_keys(instance);
+    nfc_dict_attack_free_keys(instance);
     scene_manager_set_scene_state(
         instance->scene_manager, NfcMagicSceneMfClassicDictAttack, next_state);
     nfc_magic_scene_mf_classic_dict_attack_prepare_view(instance);
@@ -306,9 +328,8 @@ void nfc_magic_scene_mf_classic_dict_attack_on_enter(void* context) {
         instance->scene_manager,
         NfcMagicSceneMfClassicDictAttack,
         DictAttackStateKeyCacheInProgress);
+    nfc_magic_app_show_card_search(instance, true);
     nfc_magic_scene_mf_classic_dict_attack_prepare_view(instance);
-    dict_attack_set_card_state(instance->dict_attack, true);
-    view_dispatcher_switch_to_view(instance->view_dispatcher, NfcMagicAppViewDictAttack);
     nfc_magic_app_blink_start(instance);
     notification_message(instance->notifications, &sequence_display_backlight_enforce_on);
 
@@ -326,28 +347,36 @@ static void nfc_magic_scene_mf_classic_dict_attack_notify_read(NfcMagicApp* inst
     }
 }
 
-// A UID write skips the write-check warnings, which judge the whole card against a whole dump:
-// only sector 0 matters here, and a failure says which way it fell short.
+// A UID write skips the question about the whole card and a whole dump: only sector 0 matters here,
+// and a failure says which way it fell short.
 static void nfc_magic_scene_mf_classic_dict_attack_proceed_to_write_uid(NfcMagicApp* instance) {
     const MfClassicData* target = nfc_device_get_data(instance->target_dev, NfcProtocolMfClassic);
 
-    NfcMagicWriteFailReason reason = NfcMagicWriteFailReasonGeneric;
     switch(gen2_poller_check_uid_write(target, instance->new_uid_len)) {
     case Gen2PollerUidWriteReady:
         scene_manager_next_scene(instance->scene_manager, NfcMagicSceneWrite);
-        return;
+        break;
     case Gen2PollerUidWriteNotRead:
-        reason = NfcMagicWriteFailReasonUidNotRead;
+        nfc_magic_app_show_fail(instance, NfcMagicFailReasonUidNotRead);
         break;
     case Gen2PollerUidWriteLocked:
-        reason = NfcMagicWriteFailReasonUidLocked;
+        nfc_magic_app_show_fail(instance, NfcMagicFailReasonUidLocked);
         break;
     case Gen2PollerUidWriteWrongCard:
-        reason = NfcMagicWriteFailReasonUidWrongCard;
+        nfc_magic_app_show_fail(instance, NfcMagicFailReasonUidWrongCard);
         break;
     }
-    scene_manager_set_scene_state(instance->scene_manager, NfcMagicSceneWriteFail, reason);
-    scene_manager_next_scene(instance->scene_manager, NfcMagicSceneWriteFail);
+}
+
+// A Gen2 card that takes the whole file needs no question. A plain MIFARE Classic one always gets
+// it, since nothing so far has told whether its block 0 can be written.
+static bool nfc_magic_scene_mf_classic_dict_attack_needs_confirm(const NfcMagicApp* instance) {
+    if(instance->protocol != NfcMagicProtocolGen2) return true;
+
+    const MfcWritePlan plan = mfc_write_plan_make(
+        nfc_device_get_data(instance->target_dev, NfcProtocolMfClassic),
+        nfc_device_get_data(instance->source_dev, NfcProtocolMfClassic));
+    return plan.blocks_no_key || plan.blocks_locked || plan.blocks_not_in_file;
 }
 
 static void nfc_magic_scene_mf_classic_dict_attack_proceed_to_write(NfcMagicApp* instance) {
@@ -357,22 +386,22 @@ static void nfc_magic_scene_mf_classic_dict_attack_proceed_to_write(NfcMagicApp*
     }
 
     // A wipe authenticates each sector with a found key; with none found it can only fail. Skip the
-    // write-check warnings (which imply a workable "proceed") and report the real reason directly --
-    // ahead of the read-success cue/deed below, which would otherwise chirp success on a dead wipe.
+    // question (which implies a workable "proceed") and report the real reason directly -- ahead of
+    // the read-success cue/deed below, which would otherwise chirp success on a dead wipe.
     if(instance->gen2_poller_is_wipe_mode && instance->nfc_dict_context.keys_found == 0) {
-        scene_manager_set_scene_state(
-            instance->scene_manager, NfcMagicSceneWipeFail, NfcMagicWipeFailReasonNoKeys);
-        scene_manager_next_scene(instance->scene_manager, NfcMagicSceneWipeFail);
+        nfc_magic_app_show_fail(instance, NfcMagicFailReasonWipeNoKeys);
         return;
     }
 
     nfc_magic_scene_mf_classic_dict_attack_notify_read(instance);
     dolphin_deed(DolphinDeedNfcReadSuccess);
 
-    if(instance->protocol == NfcMagicProtocolGen2) {
-        scene_manager_next_scene(instance->scene_manager, NfcMagicSceneGen2WriteCheck);
+    if(instance->gen2_poller_is_wipe_mode) {
+        scene_manager_next_scene(instance->scene_manager, NfcMagicSceneWipeConfirm);
+    } else if(nfc_magic_scene_mf_classic_dict_attack_needs_confirm(instance)) {
+        scene_manager_next_scene(instance->scene_manager, NfcMagicSceneWriteConfirm);
     } else {
-        scene_manager_next_scene(instance->scene_manager, NfcMagicSceneMfClassicWriteCheck);
+        scene_manager_next_scene(instance->scene_manager, NfcMagicSceneWrite);
     }
 }
 
@@ -407,14 +436,19 @@ bool nfc_magic_scene_mf_classic_dict_attack_on_event(void* context, SceneManager
             nfc_magic_scene_mf_classic_dict_attack_advance(instance, state);
             consumed = true;
         } else if(event.event == NfcMagicAppCustomEventCardDetected) {
-            dict_attack_set_card_state(instance->dict_attack, true);
+            instance->nfc_dict_context.is_card_lost = false;
+            nfc_magic_scene_mf_classic_dict_attack_update_view(instance);
             consumed = true;
         } else if(event.event == NfcMagicAppCustomEventCardLost) {
-            dict_attack_set_card_state(instance->dict_attack, false);
+            instance->nfc_dict_context.is_card_lost = true;
+            nfc_magic_scene_mf_classic_dict_attack_update_view(instance);
             consumed = true;
         } else if(event.event == NfcMagicAppCustomEventDictAttackDataUpdate) {
             nfc_magic_scene_mf_classic_dict_attack_update_view(instance);
-        } else if(event.event == NfcMagicAppCustomEventDictAttackSkip) {
+            consumed = true;
+        } else if(event.event == MagicViewEventLeft) {
+            consumed = scene_manager_previous_scene(instance->scene_manager);
+        } else if(event.event == MagicViewEventOk) {
             const MfClassicData* mfc_data = nfc_poller_get_data(instance->poller);
             nfc_device_set_data(instance->target_dev, NfcProtocolMfClassic, mfc_data);
             // Skipping once the card is gone means the user is done, not that they want the
@@ -441,13 +475,12 @@ void nfc_magic_scene_mf_classic_dict_attack_on_exit(void* context) {
     nfc_poller_stop(instance->poller);
     nfc_poller_free(instance->poller);
 
-    dict_attack_reset(instance->dict_attack);
     scene_manager_set_scene_state(
         instance->scene_manager,
         NfcMagicSceneMfClassicDictAttack,
         DictAttackStateKeyCacheInProgress);
 
-    nfc_magic_app_free_dict_attack_keys(instance);
+    nfc_dict_attack_free_keys(instance);
 
     instance->nfc_dict_context.cache_key_index = 0;
     instance->nfc_dict_context.current_sector = 0;
@@ -459,6 +492,7 @@ void nfc_magic_scene_mf_classic_dict_attack_on_exit(void* context) {
     instance->nfc_dict_context.is_key_attack = false;
     instance->nfc_dict_context.key_attack_current_sector = 0;
     instance->nfc_dict_context.is_card_present = false;
+    instance->nfc_dict_context.is_card_lost = false;
 
     nfc_magic_app_blink_stop(instance);
     notification_message(instance->notifications, &sequence_display_backlight_enforce_auto);

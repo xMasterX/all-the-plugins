@@ -1,131 +1,147 @@
 #include "../nfc_magic_app_i.h"
-#include "../magic/protocols/iso15693/iso15693_info.h"
-#include <lib/nfc/protocols/iso15693_3/iso15693_3.h>
+#include "../helpers/mfc_write_plan.h"
 
-void nfc_magic_scene_write_confirm_widget_callback(
-    GuiButtonType result,
-    InputType type,
-    void* context) {
-    NfcMagicApp* instance = context;
+// The question before a file is written. With nothing to warn about OK writes. Blocks that will keep
+// what the card has now turn that into a hold, with every reason for them on the screen.
 
-    if(type == InputTypeShort) {
-        view_dispatcher_send_custom_event(instance->view_dispatcher, result);
+static void nfc_magic_scene_write_confirm_set_row(
+    MagicModel* model,
+    uint8_t row,
+    MagicFormRowType type,
+    const char* text,
+    const char* value) {
+    model->form[row].type = type;
+    strlcpy(model->form[row].text, text, MAGIC_TEXT_SIZE);
+    strlcpy(model->form[row].value, value ? value : "", MAGIC_TEXT_SIZE);
+}
+
+static MfcWritePlan nfc_magic_scene_write_confirm_get_plan(const NfcMagicApp* instance) {
+    MfcWritePlan plan = {};
+    if(nfc_device_get_protocol(instance->source_dev) != NfcProtocolMfClassic) return plan;
+
+    if(instance->protocol == NfcMagicProtocolGen2 ||
+       instance->protocol == NfcMagicProtocolClassic) {
+        plan = mfc_write_plan_make(
+            nfc_device_get_data(instance->target_dev, NfcProtocolMfClassic),
+            nfc_device_get_data(instance->source_dev, NfcProtocolMfClassic));
+    } else {
+        // Written through a backdoor: no keys, no access bits
+        plan.blocks_not_in_file = nfc_magic_app_get_missing_blocks(instance, NULL);
+    }
+    return plan;
+}
+
+// The two rows under the file name. One reason has room for its own numbers, several share them.
+static void nfc_magic_scene_write_confirm_set_warnings(
+    const NfcMagicApp* instance,
+    MagicModel* model,
+    const MfcWritePlan* plan) {
+    const uint16_t kept = plan->blocks_no_key + plan->blocks_locked + plan->blocks_not_in_file;
+    const uint8_t reasons = (plan->blocks_no_key ? 1 : 0) + (plan->blocks_locked ? 1 : 0) +
+                            (plan->blocks_not_in_file ? 1 : 0);
+    // Whether block 0 can be written shows only afterwards, except on a card that proved to be Gen 2
+    const bool uid_may_stay = (instance->protocol != NfcMagicProtocolGen2);
+    const char* uid_note = "Some cards keep the old UID";
+    char text[MAGIC_TEXT_SIZE];
+
+    if(reasons == 1) {
+        const char* note = uid_may_stay ? uid_note : "They stay as they are";
+        char kept_note[MAGIC_TEXT_SIZE];
+        if(plan->blocks_locked) {
+            snprintf(text, sizeof(text), "Access bits lock %u blocks", kept);
+        } else if(plan->blocks_not_in_file) {
+            snprintf(text, sizeof(text), "%u blocks not in the file", kept);
+        } else if(uid_may_stay) {
+            snprintf(text, sizeof(text), "No key for %u blocks", kept);
+        } else {
+            snprintf(
+                text,
+                sizeof(text),
+                "No key for %u sector%s",
+                plan->sectors_no_key,
+                (plan->sectors_no_key == 1) ? "" : "s");
+            snprintf(kept_note, sizeof(kept_note), "%u blocks won't be written", kept);
+            note = kept_note;
+        }
+        nfc_magic_scene_write_confirm_set_row(model, 1, MagicFormRowWarning, text, NULL);
+        nfc_magic_scene_write_confirm_set_row(model, 2, MagicFormRowNote, note, NULL);
+        return;
+    }
+
+    nfc_magic_scene_write_confirm_set_row(
+        model,
+        1,
+        MagicFormRowWarning,
+        plan->blocks_no_key ? "No key" : "Locked",
+        (plan->blocks_no_key && plan->blocks_locked) ? "Locked" : "File gaps");
+    if(reasons == 3) {
+        snprintf(text, sizeof(text), "%u stay", kept);
+        nfc_magic_scene_write_confirm_set_row(model, 2, MagicFormRowWarning, "File gaps", text);
+    } else {
+        snprintf(
+            text,
+            sizeof(text),
+            uid_may_stay ? "%u blocks stay, the UID may" : "%u blocks won't be written",
+            kept);
+        nfc_magic_scene_write_confirm_set_row(model, 2, MagicFormRowNote, text, NULL);
     }
 }
 
 void nfc_magic_scene_write_confirm_on_enter(void* context) {
     NfcMagicApp* instance = context;
-    Widget* widget = instance->widget;
 
-    const bool iso15693 = (instance->protocol == NfcMagicProtocolIso15693);
-    const bool iso15693_wipe = iso15693 && instance->iso15693_mode == NfcMagicIso15693ModeWipe;
-    const bool iso15693_write_uid = iso15693 &&
-                                    instance->iso15693_mode == NfcMagicIso15693ModeWriteUid;
+    size_t uid_len = 0;
+    const uint8_t* uid = nfc_device_get_uid(instance->source_dev, &uid_len);
+    char uid_text[NFC_MAGIC_TEXT_UID_SIZE];
 
-    // For the two variants whose body is computed rather than constant. The widget takes a copy of the
-    // string it is given, so this is freed before the view switch.
-    FuriString* body = furi_string_alloc();
+    const MfcWritePlan plan = nfc_magic_scene_write_confirm_get_plan(instance);
+    const bool has_warnings = plan.blocks_no_key || plan.blocks_locked || plan.blocks_not_in_file;
 
-    const char* title = instance->uscuid_ul_is_wipe_mode ? "Wipe card?" : "Risky operation";
-    const char* confirm_label = "Continue";
-    uint8_t text_height = 54;
-
-    const char* text;
-    if(iso15693_write_uid) {
-        // 8 spaced bytes overflow the 128px width and wrap, which would push the warning off-screen,
-        // so show the UID compactly (two 4-byte groups) on one line. Keep the whole box to 3 short
-        // lines (UID + 2 warning): a 4th line gets squashed into the ~38px the buttons leave below
-        // the title.
-        iso15693_info_cat_uid(body, instance->iso15693_target_uid, Iso15693UidFormatGrouped);
-        furi_string_cat_str(body, "\nOnly magic ISO15693\ntags accept this.");
-        title = "Write UID?";
-        confirm_label = "Write";
-        text_height = 38;
-        text = furi_string_get_cstr(body);
-    } else if(iso15693_wipe) {
-        // "Every" is literal: 56/57/62/63 are cleared too, because on a gen2 card they are ordinary
-        // user data and sparing them would leave data behind on the common card. On gen1 those same
-        // blocks are the backdoor registers, so the string does not promise the UID survives -- the
-        // wipe re-reads the UID afterwards and reports a move when it sees one. It cannot report
-        // the absence of a move: a card bricked past inventorying goes unreported, which is why
-        // uid_verified is a separate field. See the open question in iso15693_poller_wipe_blocks.
-        //
-        // The gen3 line is the only warning that names the COST; the title above it warns about scope
-        // only. The wipe performs NO magic detection -- menu, confirm, sweep -- so this cannot say
-        // "your card is gen3", only what a gen3 card would cost, which per 0x6r1an0y (who wrote
-        // proxmark's ISO15693 magic V3 support) is the card itself, permanently -- reported on
-        // their authority, not tried in testing. A pre-flight probe would go in #255; until then
-        // the static line is the whole mitigation.
-        //
-        // FontSecondary is u8g2_font_haxrcorp4089_tr, and two things follow. No `m` in the suffix means
-        // it is PROPORTIONAL (profont11_mr / FontKeyboard is the monospace one), so WHAT BINDS IS PIXEL
-        // WIDTH, NOT CHARACTER COUNT -- the three lines below run to 29, 23 and 27 characters against
-        // the ~24 an average mix allows, and canvas_string_width is the only way to check one. And the
-        // `_r` is u8g2's restricted set, ASCII 32-127, so there is no warning GLYPH to use: the
-        // smallest icon, Warning_30x23, is two text lines tall and 30 of the 128px wide. Hence "!".
-        //
-        // Hard line breaks: elements_text_box wraps on its own, but still splits a word that holds a \e#
-        // marker.
-        //
-        // THREE lines is the budget, and that part IS fixed -- the font advances 11px regardless of
-        // glyph, so they land at y=13/24/35, and a fourth is squeezed against them at height 38. At the
-        // default 54 the box runs to y=67, past the screen, so it would draw UNDER the button instead.
-        //
-        // Not shared with the USCUID-UL wipe below: that one is an Ultralight operation, so an ISO15693
-        // generation qualifier says nothing about the card in hand.
-        title = "Wipe? (gen1/gen2 only)";
-        text_height = 38;
-        text =
-            "Zeroes every block, including\ngen1 magic 56/57/62/63.\nThis can \e#brick\e# a gen3 card!";
-    } else if(instance->uscuid_ul_is_wipe_mode) {
-        text = "Blank factory dump: config &\npassword cleared, UID zeroed.";
-    } else if(nfc_magic_app_get_missing_blocks(instance, NULL) > 0) {
-        furi_string_printf(
-            body,
-            "The file has no data for\n%u blocks. They keep what\nthe card has now.",
-            nfc_magic_app_get_missing_blocks(instance, NULL));
-        title = "Incomplete file";
-        text_height = 38;
-        text = furi_string_get_cstr(body);
+    MagicModel* model = nfc_magic_app_open_screen(
+        instance, MagicScreenForm, "Write?", nfc_magic_app_get_card_name(instance));
+    nfc_magic_scene_write_confirm_set_row(
+        model, 0, MagicFormRowFile, furi_string_get_cstr(instance->file_name), NULL);
+    if(has_warnings) {
+        // The new UID takes the card's name's place
+        nfc_magic_text_uid_end(uid_text, sizeof(uid_text), uid, uid_len);
+        snprintf(model->info, sizeof(model->info), "UID %s", uid_text);
+        nfc_magic_scene_write_confirm_set_warnings(instance, model, &plan);
+        model->hold_key = InputKeyOk;
+        model->hold_action = "Write";
     } else {
-        text =
-            "Writing to this card will change manufacturer block. On some cards it may not be rewritten";
+        nfc_magic_text_uid_short(uid_text, sizeof(uid_text), uid, uid_len);
+        nfc_magic_scene_write_confirm_set_row(model, 1, MagicFormRowFact, "New UID", uid_text);
+        nfc_magic_scene_write_confirm_set_row(
+            model, 2, MagicFormRowNote, "Some cards keep the old UID", NULL);
+        model->left = "Back";
+        model->ok = "Write";
     }
-
-    widget_add_string_element(widget, 3, 0, AlignLeft, AlignTop, FontPrimary, title);
-    widget_add_text_box_element(widget, 0, 13, 128, text_height, AlignLeft, AlignTop, text, false);
-    widget_add_button_element(
-        widget,
-        GuiButtonTypeCenter,
-        confirm_label,
-        nfc_magic_scene_write_confirm_widget_callback,
-        instance);
-    widget_add_button_element(
-        widget, GuiButtonTypeLeft, "Back", nfc_magic_scene_write_confirm_widget_callback, instance);
-
-    furi_string_free(body);
-
-    // Setup and start worker
-    view_dispatcher_switch_to_view(instance->view_dispatcher, NfcMagicAppViewWidget);
+    nfc_magic_app_show_screen(instance);
 }
 
 bool nfc_magic_scene_write_confirm_on_event(void* context, SceneManagerEvent event) {
     NfcMagicApp* instance = context;
     bool consumed = false;
 
-    if(event.type == SceneManagerEventTypeCustom) {
-        if(event.event == GuiButtonTypeLeft) {
-            consumed = scene_manager_previous_scene(instance->scene_manager);
-        } else if(event.event == GuiButtonTypeCenter) {
-            scene_manager_next_scene(instance->scene_manager, NfcMagicSceneWrite);
-            consumed = true;
+    if(event.type == SceneManagerEventTypeCustom &&
+       (event.event == MagicViewEventOk || event.event == MagicViewEventHeld)) {
+        scene_manager_next_scene(instance->scene_manager, NfcMagicSceneWrite);
+        consumed = true;
+    } else if(
+        event.type == SceneManagerEventTypeBack ||
+        (event.type == SceneManagerEventTypeCustom && event.event == MagicViewEventLeft)) {
+        if(instance->protocol == NfcMagicProtocolGen2 ||
+           instance->protocol == NfcMagicProtocolClassic) {
+            // The scene below is the key search, which would start again
+            nfc_magic_app_switch_to_card_menu(instance);
+        } else {
+            scene_manager_previous_scene(instance->scene_manager);
         }
+        consumed = true;
     }
     return consumed;
 }
 
 void nfc_magic_scene_write_confirm_on_exit(void* context) {
-    NfcMagicApp* instance = context;
-
-    widget_reset(instance->widget);
+    UNUSED(context);
 }

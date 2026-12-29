@@ -1015,3 +1015,9 @@ void gen4_poller_set_new_uid(Gen4Poller* instance, const uint8_t* uid, uint8_t u
     memcpy(instance->new_uid, uid, uid_len);
     instance->new_uid_len = uid_len;
 }
+
+uint16_t gen4_poller_get_progress(const Gen4Poller* instance) {
+    furi_assert(instance);
+
+    return instance->current_block;
+}

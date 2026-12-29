@@ -446,3 +446,9 @@ void gen1a_poller_stop(Gen1aPoller* instance) {
     nfc_stop(instance->nfc);
     instance->session_state = Gen1aPollerSessionStateIdle;
 }
+
+uint16_t gen1a_poller_get_progress(const Gen1aPoller* instance) {
+    furi_assert(instance);
+
+    return instance->current_block;
+}

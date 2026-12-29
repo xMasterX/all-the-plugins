@@ -78,6 +78,9 @@ void gen1a_poller_start(Gen1aPoller* instance, Gen1aPollerCallback callback, voi
 
 void gen1a_poller_stop(Gen1aPoller* instance);
 
+// Blocks a running wipe, write or dump has been through. Safe to call from another thread.
+uint16_t gen1a_poller_get_progress(const Gen1aPoller* instance);
+
 #ifdef __cplusplus
 }
 #endif

@@ -29,22 +29,6 @@ typedef enum {
     Gen2TypeCuidStaticNonce, // CUID that also returns a static (non-random) nonce
 } Gen2Type;
 
-// Possible write problems, sorted by priority top to bottom
-typedef union {
-    uint8_t all_problems;
-    struct {
-        bool uid_locked : 1; // UID may be non-rewritable. Check data after writing
-        bool no_data    : 1; // Shouldn't happen, mfc_data missing in nfc device
-        bool locked_access_bits : 1; // Access bits on the target card don't allow writing in some cases
-        bool missing_target_keys : 1; // Keys to write some sectors are not available
-        bool missing_source_data : 1; // The source dump is incomplete
-    };
-} Gen2PollerWriteProblems;
-
-#define GEN2_POLLER_WRITE_PROBLEMS_LEN (5)
-
-extern const char* const gen2_problem_strings[];
-
 // Wipe/clone outcome is tracked per block, so the "not done" list is exact -- e.g. only block 0 of
 // a genuine MFC (read-only manufacturer block), not its whole sector. 4K has the most blocks (256).
 #define GEN2_POLLER_MAX_BLOCKS        (256)
@@ -169,9 +153,19 @@ typedef enum {
 Gen2PollerUidWriteStatus
     gen2_poller_check_uid_write(const MfClassicData* target_data, uint8_t uid_len);
 
-Gen2PollerWriteProblems gen2_poller_check_target_problems(NfcDevice* target_dev);
+// Whether a Write or a Wipe can write a block, judged from what the dict attack found on the card.
+// These are the tests the write engine itself makes, so a block that isn't Ok will be reported as not
+// written. An Ok one can still be refused by the card, like block 0 of an ordinary MIFARE Classic.
+typedef enum {
+    Gen2PollerBlockAccessOk,
+    Gen2PollerBlockAccessNoKey, // no key found for its sector, or the trailer wasn't read with it
+    Gen2PollerBlockAccessLocked, // no found key may write it, nor reset the access bits
+} Gen2PollerBlockAccess;
 
-Gen2PollerWriteProblems gen2_poller_check_source_problems(NfcDevice* source_dev);
+Gen2PollerBlockAccess gen2_poller_check_block(const MfClassicData* target_data, uint8_t block_num);
+
+// Blocks a running Write or Wipe has been through. Safe to call from another thread.
+uint16_t gen2_poller_get_progress(const Gen2Poller* instance);
 
 #ifdef __cplusplus
 }

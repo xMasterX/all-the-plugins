@@ -1,0 +1,171 @@
+#include "../nfc_magic_app_i.h"
+
+// Every operation that ended without its result, but for a clone, wipe or UID write of an NfcV card,
+// which has a scene of its own. The scene state is a NfcMagicFailReason.
+
+typedef struct {
+    const char* title;
+    const char* head;
+    const char* line1;
+    const char* line2;
+    bool no_retry;
+} NfcMagicFailText;
+
+static const NfcMagicFailText nfc_magic_fail_texts[NfcMagicFailReasonNum] = {
+    [NfcMagicFailReasonWrite] =
+        {
+            .title = "Not written",
+            .head = "Write stopped",
+            .line1 = "Hold the same card",
+            .line2 = "to the back, then retry",
+        },
+    [NfcMagicFailReasonWriteCardLost] =
+        {
+            .title = "Not written",
+            .head = "Card removed",
+            .line1 = "Nothing was written.",
+            .line2 = "Put it back, then retry",
+        },
+    // One that stopped partway can leave the UID and a BCC out of step. Writing it again to the same
+    // card puts both right.
+    [NfcMagicFailReasonWriteUid] =
+        {
+            .title = "UID not written",
+            .head = "Write stopped",
+            .line1 = "Hold the same card",
+            .line2 = "to the back, then retry",
+        },
+    [NfcMagicFailReasonWriteUidCardLost] =
+        {
+            .title = "UID not written",
+            .head = "Card removed",
+            .line1 = "Nothing was written.",
+            .line2 = "Put it back, then retry",
+        },
+    [NfcMagicFailReasonUidNotRead] =
+        {
+            .title = "UID not written",
+            .head = "Sector 0 stays shut",
+            .line1 = "None of the found keys",
+            .line2 = "can read it",
+        },
+    [NfcMagicFailReasonUidLocked] =
+        {
+            .title = "UID not written",
+            .head = "Block 0 is locked",
+            .line1 = "No key that was found",
+            .line2 = "may write it",
+        },
+    [NfcMagicFailReasonUidWrongCard] =
+        {
+            .title = "UID not written",
+            .head = "Another card",
+            .line1 = "Hold the card you",
+            .line2 = "scanned, then retry",
+        },
+    [NfcMagicFailReasonWipe] =
+        {
+            .title = "Not wiped",
+            .head = "Wipe stopped",
+            .line1 = "Hold the same card",
+            .line2 = "to the back, then retry",
+        },
+    [NfcMagicFailReasonWipeCardLost] =
+        {
+            .title = "Not wiped",
+            .head = "Card removed",
+            .line1 = "Nothing was wiped.",
+            .line2 = "Put it back, then retry",
+        },
+    [NfcMagicFailReasonWipeNoKeys] =
+        {
+            .title = "Not wiped",
+            .head = "No keys found",
+            .line1 = "Nothing was changed",
+        },
+    [NfcMagicFailReasonDump] =
+        {
+            .title = "Not read",
+            .head = "Reading stopped",
+            .line1 = "Hold the same card",
+            .line2 = "to the back, then retry",
+        },
+    [NfcMagicFailReasonSave] =
+        {
+            .title = "Not saved",
+            .head = "SD card error",
+            .line1 = "Check the SD card,",
+            .line2 = "then retry",
+        },
+    [NfcMagicFailReasonGen4] =
+        {
+            .title = "No answer",
+            .head = "Not a Gen 4 card?",
+            .line1 = "Or it needs another",
+            .line2 = "password",
+        },
+    [NfcMagicFailReasonGen4Password] =
+        {
+            .title = "Password not set",
+            .head = "No answer",
+            .line1 = "Hold the same card",
+            .line2 = "to the back, then retry",
+        },
+    // Sending a wrong password again uses up the tries the card allows, so there is no retry here.
+    // The way on is the menu, where the password can be typed again.
+    [NfcMagicFailReasonUnlock] =
+        {
+            .title = "Not written",
+            .head = "Not unlocked",
+            .line1 = "Wrong password, or the",
+            .line2 = "card moved. No change",
+            .no_retry = true,
+        },
+    [NfcMagicFailReasonNoNfcV] =
+        {
+            .title = "No card found",
+            .head = "No NfcV answered",
+            .line1 = "Hold the card flat",
+            .line2 = "to the back, then retry",
+        },
+};
+
+static const NfcMagicFailText* nfc_magic_scene_fail_get_text(NfcMagicApp* instance) {
+    const uint32_t reason =
+        scene_manager_get_scene_state(instance->scene_manager, NfcMagicSceneFail);
+    furi_check(reason < NfcMagicFailReasonNum);
+    return &nfc_magic_fail_texts[reason];
+}
+
+void nfc_magic_scene_fail_on_enter(void* context) {
+    NfcMagicApp* instance = context;
+
+    notification_message(instance->notifications, &sequence_error);
+
+    const NfcMagicFailText* text = nfc_magic_scene_fail_get_text(instance);
+    MagicModel* model = nfc_magic_app_open_screen(
+        instance, MagicScreenMessage, text->title, nfc_magic_app_get_card_name(instance));
+    magic_model_set_message(model, InkGlyphCross, text->head, text->line1, text->line2);
+    model->left = "Back";
+    if(!text->no_retry) model->ok = "Retry";
+    nfc_magic_app_show_screen(instance);
+}
+
+bool nfc_magic_scene_fail_on_event(void* context, SceneManagerEvent event) {
+    NfcMagicApp* instance = context;
+    bool consumed = false;
+
+    if(event.type == SceneManagerEventTypeCustom && event.event == MagicViewEventOk) {
+        consumed = nfc_magic_app_retry(instance);
+    } else if(
+        event.type == SceneManagerEventTypeBack ||
+        (event.type == SceneManagerEventTypeCustom && event.event == MagicViewEventLeft)) {
+        nfc_magic_app_switch_to_card_menu(instance);
+        consumed = true;
+    }
+    return consumed;
+}
+
+void nfc_magic_scene_fail_on_exit(void* context) {
+    UNUSED(context);
+}

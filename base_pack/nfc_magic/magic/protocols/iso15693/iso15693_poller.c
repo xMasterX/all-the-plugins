@@ -179,8 +179,8 @@ static bool iso15693_poller_is_uid_block(uint16_t block) {
 // ISO15693 Get System Info stores (block size - 1) in a 5-bit field, so a block is at most 32 bytes.
 #define ISO15693_MAX_BLOCK_SIZE (32U)
 
-// Give up after this many consecutive activation failures so neither the detect popup nor the write
-// popup can hang forever with no card. iso15693_3_poller_run delays exactly 100ms after each failed
+// Give up after this many consecutive activation failures so neither the detect screen nor the write
+// screen can hang forever with no card. iso15693_3_poller_run delays exactly 100ms after each failed
 // activation, so this is roughly a 4 second timeout plus each attempt's own airtime.
 #define ISO15693_POLLER_MAX_ACTIVATION_ERRORS (40U)
 
@@ -214,7 +214,7 @@ static bool iso15693_poller_is_uid_block(uint16_t block) {
 // inside nfc_poller_stop -> furi_thread_join waiting for this very worker, so it stops draining that
 // queue.
 // Emit more events than the queue can hold and the worker blocks forever, the join never returns,
-// and the device hangs with the write popup on screen.
+// and the device hangs with the write screen on screen.
 //
 // VIEW_DISPATCHER_QUEUE_LEN, the FuriWaitForever in the send, iso15693_3_poller_filter_error and
 // write_block_response_parse are not greppable from the shipped SDK headers: they are in the firmware
@@ -1265,7 +1265,7 @@ static bool iso15693_poller_write_source_blocks(
     bool any_failure_answered =
         false; // a failed block answered a read -> it exists, so no capacity edge
     uint16_t done =
-        0; // blocks attempted -- the NUMERATOR the progress popup shows; `total` above is
+        0; // blocks attempted -- the NUMERATOR the progress screen shows; `total` above is
     // its denominator, and report_progress takes them in that order
     // Same wall-clock bound the wipe sweep carries, and sharper here: Back is swallowed for the whole
     // ISO15693 write, so this loop is time the user cannot escape. It is bounded only by the source's
@@ -1398,7 +1398,7 @@ static bool iso15693_poller_write_source_blocks(
             instance, iso_poller, source_count, backdoor_failed, backdoor_over_capacity);
     }
     instance->clone_uid_recheck = uid_block_sent;
-    // The popup's last frame is not sent from here -- see iso15693_poller_finish_progress.
+    // The screen's last frame is not sent from here -- see iso15693_poller_finish_progress.
     instance->clone_blocks_done = counted_56 ? (uint16_t)(done - 1) : done;
 
     // Second half of the capacity test, answering a different question from the first. The per-block
@@ -1544,10 +1544,10 @@ static uint16_t iso15693_poller_wipe_blocks(
         return 0;
     }
 
-    // The advertised count, as a LIVE denominator for the progress popup: the scene reads blocks_total
+    // The advertised count, as a LIVE denominator for the progress screen: the scene reads blocks_total
     // on every WriteProgress event, so leaving it 0 until the sweep ends renders "Wiping 33 / 0" for the
     // whole pass. Overwritten at the end with what the card actually proved it holds, before any terminal
-    // event -- so the popup counts against the claim and the result reports against the measurement.
+    // event -- so the screen counts against the claim and the result reports against the measurement.
     //
     // Below the geometry guard, because a card that returns there leaves this unoverwritten and the
     // wiped == 0 path would carry the card's own claim into a terminal event -- which blocks_total's
@@ -1917,11 +1917,11 @@ static bool iso15693_poller_card_still_present(Iso15693_3Poller* iso_poller) {
 }
 
 // A clone's last progress frame, sent only once the card work is over -- after the survey, and after
-// Iso15693WriteStateVerifyClone where that runs. Sent any earlier, the popup reads 100% while the card
+// Iso15693WriteStateVerifyClone where that runs. Sent any earlier, the screen reads 100% while the card
 // is still being asked things, which is what invites the lift that loses the survey's notes or the
 // re-read.
 //
-// The numerator is the blocks ATTEMPTED only on a pass the clock cut: there the popup's last frame is
+// The numerator is the blocks ATTEMPTED only on a pass the clock cut: there the screen's last frame is
 // the last honest thing it can say, and a cut pass jumping to 100% would contradict the screen that
 // follows it. A pass that ran to the end attempted every block its total counts, so it shows the
 // total.
@@ -2293,7 +2293,7 @@ static NfcCommand iso15693_poller_nfc_callback(NfcGenericEvent event, void* cont
 
     Iso15693_3PollerEvent* iso_event = event.event_data;
 
-    // Activation error => no card in the field yet. Retry a bounded number of times so the popup can't
+    // Activation error => no card in the field yet. Retry a bounded number of times so the screen can't
     // hang forever, then report CardLost. Only the first activation can fail; a card that leaves later
     // is found by the passes and the verify states -- see ISO15693_POLLER_VERIFY_POLLS.
     if(iso_event->type == Iso15693_3PollerEventTypeError) {
@@ -2315,7 +2315,7 @@ static NfcCommand iso15693_poller_nfc_callback(NfcGenericEvent event, void* cont
     }
 
     // On the FIRST activation of any write mode (write_state still Start, before any write step), tell
-    // the scene a card was detected so its popup switches from "apply the card" to "writing". Fires
+    // the scene a card was detected so its screen switches from "apply the card" to "writing". Fires
     // once, because write_step advances the state.
     // No Info-mode test needed: Info returns unconditionally above, which is what guarantees the
     // "Not sent in Info mode" half of CardDetected's contract.

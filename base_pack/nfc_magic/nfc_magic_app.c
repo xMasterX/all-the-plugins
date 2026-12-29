@@ -35,6 +35,12 @@ void nfc_magic_app_show_loading_popup(void* context, bool show) {
     }
 }
 
+static void nfc_magic_app_magic_view_callback(void* context, uint32_t event) {
+    NfcMagicApp* instance = context;
+
+    view_dispatcher_send_custom_event(instance->view_dispatcher, event);
+}
+
 NfcMagicApp* nfc_magic_app_alloc() {
     NfcMagicApp* instance = malloc(sizeof(NfcMagicApp));
 
@@ -75,15 +81,12 @@ NfcMagicApp* nfc_magic_app_alloc() {
     // Open Storage
     instance->storage = furi_record_open(RECORD_STORAGE);
 
-    // Submenu
-    instance->submenu = submenu_alloc();
+    // The app's own screens
+    instance->magic_view = magic_view_alloc(nfc_magic_app_magic_view_callback, instance);
     view_dispatcher_add_view(
-        instance->view_dispatcher, NfcMagicAppViewMenu, submenu_get_view(instance->submenu));
-
-    // Popup
-    instance->popup = popup_alloc();
-    view_dispatcher_add_view(
-        instance->view_dispatcher, NfcMagicAppViewPopup, popup_get_view(instance->popup));
+        instance->view_dispatcher,
+        NfcMagicAppViewMagic,
+        magic_view_get_view(instance->magic_view));
 
     // Loading
     instance->loading = loading_alloc();
@@ -111,20 +114,6 @@ NfcMagicApp* nfc_magic_app_alloc() {
 
     instance->gen4_data = gen4_alloc();
 
-    // Dict attack
-    instance->dict_attack = dict_attack_alloc();
-    view_dispatcher_add_view(
-        instance->view_dispatcher,
-        NfcMagicAppViewDictAttack,
-        dict_attack_get_view(instance->dict_attack));
-
-    // Write problems
-    instance->write_problems = write_problems_alloc();
-    view_dispatcher_add_view(
-        instance->view_dispatcher,
-        NfcMagicAppViewWriteProblems,
-        write_problems_get_view(instance->write_problems));
-
     instance->nfc = nfc_alloc();
     // iso15693_poller is allocated on demand by the ISO15693 scenes (see nfc_magic_app_i.h).
     instance->iso15693_poller = NULL;
@@ -148,13 +137,9 @@ void nfc_magic_app_free(NfcMagicApp* instance) {
     // Nfc dump data
     mf_classic_free(instance->dump_data);
 
-    // Submenu
-    view_dispatcher_remove_view(instance->view_dispatcher, NfcMagicAppViewMenu);
-    submenu_free(instance->submenu);
-
-    // Popup
-    view_dispatcher_remove_view(instance->view_dispatcher, NfcMagicAppViewPopup);
-    popup_free(instance->popup);
+    // The app's own screens
+    view_dispatcher_remove_view(instance->view_dispatcher, NfcMagicAppViewMagic);
+    magic_view_free(instance->magic_view);
 
     // Loading
     view_dispatcher_remove_view(instance->view_dispatcher, NfcMagicAppViewLoading);
@@ -171,14 +156,6 @@ void nfc_magic_app_free(NfcMagicApp* instance) {
     // Custom Widget
     view_dispatcher_remove_view(instance->view_dispatcher, NfcMagicAppViewWidget);
     widget_free(instance->widget);
-
-    // Dict attack
-    view_dispatcher_remove_view(instance->view_dispatcher, NfcMagicAppViewDictAttack);
-    dict_attack_free(instance->dict_attack);
-
-    // Write problems
-    view_dispatcher_remove_view(instance->view_dispatcher, NfcMagicAppViewWriteProblems);
-    write_problems_free(instance->write_problems);
 
     // View Dispatcher
     view_dispatcher_free(instance->view_dispatcher);
@@ -209,23 +186,6 @@ void nfc_magic_app_free(NfcMagicApp* instance) {
     instance->storage = NULL;
 
     free(instance);
-}
-
-// The dict attack owns exactly one key source at a time: a KeysDict for a dictionary phase, a
-// MfcKeyCache for the key cache phase. Freeing through here and dropping the pointer keeps every
-// exit path -- the phase chain, the scene's on_exit, a write-check back-out -- from freeing the
-// same one twice.
-void nfc_magic_app_free_dict_attack_keys(NfcMagicApp* instance) {
-    furi_assert(instance);
-
-    if(instance->nfc_dict_context.dict) {
-        keys_dict_free(instance->nfc_dict_context.dict);
-        instance->nfc_dict_context.dict = NULL;
-    }
-    if(instance->nfc_dict_context.key_cache) {
-        mfc_key_cache_free(instance->nfc_dict_context.key_cache);
-        instance->nfc_dict_context.key_cache = NULL;
-    }
 }
 
 static const NotificationSequence nfc_magic_sequence_blink_start_cyan = {
@@ -389,18 +349,24 @@ bool nfc_magic_app_is_source_empty(const NfcMagicApp* instance) {
 void nfc_magic_app_switch_to_card_menu(NfcMagicApp* instance) {
     furi_assert(instance);
 
-    // Only one of these is ever on the stack: the scan leads to the menu of the card it found.
+    // Only one card's menu is ever on the stack: the scan leads to the menu of the card it found.
     static const uint32_t card_menus[] = {
         NfcMagicSceneGen1Menu,
         NfcMagicSceneGen2Menu,
-        NfcMagicSceneMfClassicMenu,
         NfcMagicSceneGen4Menu,
         NfcMagicSceneUscuidUlMenu,
         NfcMagicSceneIso15693,
+        NfcMagicSceneGen4ActionsMenu, // a reset needs no scan, so no card menu either
         NfcMagicSceneStart, // always there, should a menu ever be missing from this list
     };
     scene_manager_search_and_switch_to_previous_scene_one_of(
         instance->scene_manager, card_menus, COUNT_OF(card_menus));
+}
+
+void nfc_magic_app_switch_to_start(NfcMagicApp* instance) {
+    furi_assert(instance);
+
+    scene_manager_search_and_switch_to_previous_scene(instance->scene_manager, NfcMagicSceneStart);
 }
 
 bool nfc_magic_app_retry(NfcMagicApp* instance) {
@@ -412,6 +378,127 @@ bool nfc_magic_app_retry(NfcMagicApp* instance) {
         return true;
     }
     return scene_manager_previous_scene(instance->scene_manager);
+}
+
+void nfc_magic_app_show_success(NfcMagicApp* instance, NfcMagicSuccess success) {
+    furi_assert(instance);
+
+    scene_manager_set_scene_state(instance->scene_manager, NfcMagicSceneSuccess, success);
+    scene_manager_next_scene(instance->scene_manager, NfcMagicSceneSuccess);
+}
+
+void nfc_magic_app_show_fail(NfcMagicApp* instance, NfcMagicFailReason reason) {
+    furi_assert(instance);
+
+    scene_manager_set_scene_state(instance->scene_manager, NfcMagicSceneFail, reason);
+    scene_manager_next_scene(instance->scene_manager, NfcMagicSceneFail);
+}
+
+MagicModel* nfc_magic_app_open_screen(
+    NfcMagicApp* instance,
+    MagicScreen screen,
+    const char* title,
+    const char* info) {
+    furi_assert(instance);
+
+    return magic_view_open(instance->magic_view, screen, title, info);
+}
+
+void nfc_magic_app_show_screen(NfcMagicApp* instance) {
+    furi_assert(instance);
+
+    magic_view_commit(instance->magic_view);
+    view_dispatcher_switch_to_view(instance->view_dispatcher, NfcMagicAppViewMagic);
+}
+
+void nfc_magic_app_show_card_search(NfcMagicApp* instance, bool same_card) {
+    MagicModel* model = nfc_magic_app_open_screen(instance, MagicScreenCard, NULL, NULL);
+    magic_model_set_message(
+        model, InkGlyphNone, same_card ? "Same card" : "Hold a card", "to the back", NULL);
+    nfc_magic_app_show_screen(instance);
+}
+
+void nfc_magic_app_show_progress(
+    NfcMagicApp* instance,
+    const char* title,
+    const char* info,
+    const char* unit) {
+    MagicModel* model = nfc_magic_app_open_screen(instance, MagicScreenProgress, title, info);
+    model->progress.unit = unit;
+    model->progress.done = instance->write_progress_current;
+    model->progress.total = instance->write_progress_total;
+    // Back is off for ISO15693 once the card is found, see the write scene
+    model->footer = (instance->protocol == NfcMagicProtocolIso15693) ?
+                        "Keep still, it can't be stopped" :
+                        "Keep the card still";
+    nfc_magic_app_show_screen(instance);
+}
+
+void nfc_magic_app_update_progress(NfcMagicApp* instance) {
+    furi_assert(instance);
+
+    MagicModel* model = magic_view_lock(instance->magic_view);
+    model->progress.done = instance->write_progress_current;
+    model->progress.total = instance->write_progress_total;
+    magic_view_commit(instance->magic_view);
+}
+
+MagicModel* nfc_magic_app_open_card_menu(NfcMagicApp* instance) {
+    furi_assert(instance);
+
+    char info[NFC_MAGIC_TEXT_UID_SIZE];
+    if(instance->protocol == NfcMagicProtocolIso15693) {
+        strlcpy(info, "ISO15693", sizeof(info)); // the scan doesn't read its UID
+    } else {
+        nfc_magic_text_uid_end(info, sizeof(info), instance->card_uid, instance->card_uid_len);
+    }
+    return nfc_magic_app_open_screen(
+        instance, MagicScreenList, nfc_magic_app_get_card_name(instance), info);
+}
+
+const char* nfc_magic_app_get_card_name(const NfcMagicApp* instance) {
+    furi_assert(instance);
+
+    switch(instance->protocol) {
+    case NfcMagicProtocolClassic:
+        return "Classic";
+    case NfcMagicProtocolGen4:
+        return "Gen 4";
+    case NfcMagicProtocolUscuidUl:
+        // The variant, UL21 (Ultra) for one, is on the screen of the scan. This is the type that
+        // decides which files fit.
+        return instance->uscuid_ul_data.type_known ?
+                   uscuid_ul_type_name(instance->uscuid_ul_data.type) :
+                   nfc_magic_protocols_get_name(instance->protocol);
+    case NfcMagicProtocolUscuidUlNotDetected:
+        return "Ultralight";
+    case NfcMagicProtocolIso15693:
+        return "NfcV";
+    default:
+        return nfc_magic_protocols_get_name(instance->protocol);
+    }
+}
+
+const char* nfc_magic_app_get_source_unit(const NfcMagicApp* instance) {
+    furi_assert(instance);
+
+    return (nfc_device_get_protocol(instance->source_dev) == NfcProtocolMfUltralight) ? "pages" :
+                                                                                        "blocks";
+}
+
+uint16_t nfc_magic_app_get_source_size(const NfcMagicApp* instance) {
+    furi_assert(instance);
+
+    const NfcProtocol protocol = nfc_device_get_protocol(instance->source_dev);
+    if(protocol == NfcProtocolMfClassic) {
+        const MfClassicData* data = nfc_device_get_data(instance->source_dev, protocol);
+        return mf_classic_get_total_block_num(data->type);
+    }
+    if(protocol == NfcProtocolMfUltralight) {
+        const MfUltralightData* data = nfc_device_get_data(instance->source_dev, protocol);
+        return data->pages_read;
+    }
+    return 0;
 }
 
 void nfc_magic_app_start_write_uid(NfcMagicApp* instance) {
@@ -427,6 +514,12 @@ void nfc_magic_app_start_write_uid(NfcMagicApp* instance) {
         memset(instance->new_uid, 0, sizeof(instance->new_uid));
     }
     instance->write_uid_mode = true;
+}
+
+void nfc_magic_app_enter_write_uid(NfcMagicApp* instance) {
+    nfc_magic_app_start_write_uid(instance);
+    scene_manager_set_scene_state(instance->scene_manager, NfcMagicSceneWriteUidSource, 0);
+    scene_manager_next_scene(instance->scene_manager, NfcMagicSceneWriteUidSource);
 }
 
 int32_t nfc_magic_app(void* p) {

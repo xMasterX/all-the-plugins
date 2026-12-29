@@ -31,31 +31,17 @@ NfcCommand nfc_magic_scene_dump_gen1_poller_callback(Gen1aPollerEvent event, voi
     return command;
 }
 
-static void nfc_magic_scene_dump_setup_view(NfcMagicApp* instance) {
-    Popup* popup = instance->popup;
-    popup_reset(popup);
-    uint32_t state = scene_manager_get_scene_state(instance->scene_manager, NfcMagicSceneDump);
-
-    if(state == NfcMagicSceneDumpStateCardSearch) {
-        popup_set_icon(instance->popup, 0, 8, &I_NFC_manual_60x50);
-        popup_set_text(
-            instance->popup, "Apply the\nsame card\nto the back", 128, 32, AlignRight, AlignCenter);
-    } else {
-        popup_set_icon(popup, 12, 23, &I_Loading_24);
-        popup_set_header(popup, "Dumping\nDon't move...", 52, 32, AlignLeft, AlignCenter);
-    }
-
-    view_dispatcher_switch_to_view(instance->view_dispatcher, NfcMagicAppViewPopup);
-}
-
 void nfc_magic_scene_dump_on_enter(void* context) {
     NfcMagicApp* instance = context;
 
     scene_manager_set_scene_state(
         instance->scene_manager, NfcMagicSceneDump, NfcMagicSceneDumpStateCardSearch);
-    nfc_magic_scene_dump_setup_view(instance);
+    nfc_magic_app_show_card_search(instance, true);
 
     nfc_magic_app_blink_start(instance);
+
+    instance->write_progress_current = 0;
+    instance->write_progress_total = mf_classic_get_total_block_num(MfClassicType1k);
 
     if(instance->protocol == NfcMagicProtocolGen1) {
         instance->gen1a_poller = gen1a_poller_alloc(instance->nfc);
@@ -72,20 +58,23 @@ bool nfc_magic_scene_dump_on_event(void* context, SceneManagerEvent event) {
         if(event.event == NfcMagicCustomEventCardDetected) {
             scene_manager_set_scene_state(
                 instance->scene_manager, NfcMagicSceneDump, NfcMagicSceneDumpStateCardFound);
-            nfc_magic_scene_dump_setup_view(instance);
-            consumed = true;
-        } else if(event.event == NfcMagicCustomEventCardLost) {
-            scene_manager_set_scene_state(
-                instance->scene_manager, NfcMagicSceneDump, NfcMagicSceneDumpStateCardSearch);
-            nfc_magic_scene_dump_setup_view(instance);
+            nfc_magic_app_show_progress(
+                instance, "Reading", nfc_magic_app_get_card_name(instance), "blocks");
             consumed = true;
         } else if(event.event == NfcMagicCustomEventWorkerSuccess) {
             scene_manager_next_scene(instance->scene_manager, NfcMagicSceneGen1SaveName);
             consumed = true;
         } else if(event.event == NfcMagicCustomEventWorkerFail) {
-            scene_manager_next_scene(instance->scene_manager, NfcMagicSceneDumpFail);
+            nfc_magic_app_show_fail(instance, NfcMagicFailReasonDump);
             consumed = true;
         }
+    } else if(event.type == SceneManagerEventTypeTick) {
+        if(scene_manager_get_scene_state(instance->scene_manager, NfcMagicSceneDump) ==
+           NfcMagicSceneDumpStateCardFound) {
+            instance->write_progress_current = gen1a_poller_get_progress(instance->gen1a_poller);
+            nfc_magic_app_update_progress(instance);
+        }
+        consumed = true;
     }
 
     return consumed;
@@ -103,8 +92,6 @@ void nfc_magic_scene_dump_on_exit(void* context) {
 
     scene_manager_set_scene_state(
         instance->scene_manager, NfcMagicSceneDump, NfcMagicSceneDumpStateCardSearch);
-    // Clear view
-    popup_reset(instance->popup);
 
     nfc_magic_app_blink_stop(instance);
 }

@@ -68,14 +68,6 @@ static MfClassicBlock gen2_poller_default_sector_trailer_block = {
          0xFF},
 };
 
-const char* const gen2_problem_strings[] = {
-    "UID may be non-\nrewritable. Check data after writing",
-    "No data in selected file",
-    "Some sectors are locked",
-    "Can't find keys to some sectors",
-    "The selected file is incomplete",
-};
-
 static Gen2Poller* gen2_poller_alloc_internal(Nfc* nfc, bool with_write_ctx) {
     Gen2Poller* instance = malloc(sizeof(Gen2Poller));
     instance->poller = nfc_poller_alloc(nfc, NfcProtocolIso14443_3a);
@@ -992,44 +984,25 @@ Gen2PollerUidWriteStatus
     return Gen2PollerUidWriteReady;
 }
 
-Gen2PollerWriteProblems gen2_poller_check_target_problems(NfcDevice* target_dev) {
-    furi_assert(target_dev);
+Gen2PollerBlockAccess
+    gen2_poller_check_block(const MfClassicData* target_data, uint8_t block_num) {
+    furi_assert(target_data);
 
-    Gen2PollerWriteProblems problems = {0};
-    const MfClassicData* mfc_data = nfc_device_get_data(target_dev, NfcProtocolMfClassic);
-
-    if(mfc_data) {
-        uint16_t total_block_num = mf_classic_get_total_block_num(mfc_data->type);
-        for(uint16_t i = 0; i < total_block_num; i++) {
-            if(mf_classic_is_sector_trailer(i)) {
-                problems.all_problems |=
-                    gen2_poller_can_write_sector_trailer(mfc_data, i).all_problems;
-            } else {
-                problems.all_problems |=
-                    gen2_poller_can_write_data_block(mfc_data, i).all_problems;
-            }
-        }
-    } else {
-        problems.no_data = true;
+    if(!mf_classic_is_block_read(
+           target_data, mf_classic_get_sector_trailer_num_by_block(block_num))) {
+        return Gen2PollerBlockAccessNoKey;
     }
 
-    return problems;
+    MfClassicKeyType key_type;
+    if(gen2_poller_find_write_key(target_data, block_num, &key_type) ||
+       gen2_poller_find_reset_key(target_data, block_num, NULL)) {
+        return Gen2PollerBlockAccessOk;
+    }
+    return Gen2PollerBlockAccessLocked;
 }
 
-Gen2PollerWriteProblems gen2_poller_check_source_problems(NfcDevice* source_dev) {
-    furi_assert(source_dev);
+uint16_t gen2_poller_get_progress(const Gen2Poller* instance) {
+    furi_assert(instance);
 
-    Gen2PollerWriteProblems problems = {0};
-    const MfClassicData* mfc_data = nfc_device_get_data(source_dev, NfcProtocolMfClassic);
-
-    if(mfc_data) {
-        uint16_t total_block_num = mf_classic_get_total_block_num(mfc_data->type);
-        for(uint16_t i = 0; i < total_block_num; i++) {
-            if(!mf_classic_is_block_read(mfc_data, i)) {
-                problems.missing_source_data = true;
-            }
-        }
-    }
-
-    return problems;
+    return instance->mode_ctx.write_ctx.current_block;
 }

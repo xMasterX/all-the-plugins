@@ -33,15 +33,12 @@ void nfc_magic_scene_check_on_enter(void* context) {
     // previous tag's keys -- stale keys would auth nothing yet still report a clean wipe.
     nfc_device_clear(instance->target_dev);
 
-    popup_set_icon(instance->popup, 0, 8, &I_NFC_manual_60x50);
-    popup_set_text(instance->popup, "Apply card to\nthe back", 128, 32, AlignRight, AlignCenter);
-
     nfc_magic_app_blink_start(instance);
 
     nfc_magic_scanner_start(instance->scanner, nfc_magic_check_worker_callback, instance);
     nfc_magic_scanner_set_gen4_password(instance->scanner, instance->gen4_password);
 
-    view_dispatcher_switch_to_view(instance->view_dispatcher, NfcMagicAppViewPopup);
+    nfc_magic_app_show_card_search(instance, false);
 }
 
 bool nfc_magic_scene_check_on_event(void* context, SceneManagerEvent event) {
@@ -65,6 +62,5 @@ void nfc_magic_scene_check_on_exit(void* context) {
     NfcMagicApp* instance = context;
 
     nfc_magic_scanner_stop(instance->scanner);
-    popup_reset(instance->popup);
     nfc_magic_app_blink_stop(instance);
 }
