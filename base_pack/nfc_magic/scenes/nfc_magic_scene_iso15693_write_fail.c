@@ -94,8 +94,7 @@ static bool
         // and every answer it gets ends the run as something other than CardLost, so uid_recheck here
         // means the card left mid-pass or at the re-read without its UID being read back. The
         // uid_verified term is DEFENSIVE, not load-bearing: the flag is set only inside
-        // Iso15693WriteStateVerifyWipe, and both of that state's exits report success_or_partial (the
-        // case body, and the activation-error path that tests verifying_wipe), so a CardLost result
+        // Iso15693WriteStateVerifyWipe, whose only exit reports success_or_partial, so a CardLost result
         // always carries it false and the term cannot currently bite. It is kept because this scene
         // cannot enforce that invariant -- it reads a result struct it did not fill -- and a poller
         // that grew a CardLost exit from that state would need it.

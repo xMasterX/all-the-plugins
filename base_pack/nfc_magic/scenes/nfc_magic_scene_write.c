@@ -583,10 +583,9 @@ bool nfc_magic_scene_write_on_event(void* context, SceneManagerEvent event) {
         // than aborts" argument applies to them, because for them it would be a trap. Swallowing Back
         // is only safe where the write is guaranteed to report an outcome.
         //
-        // ISO15693 is: iso15693_poller_nfc_callback counts activation failures, against
-        // ISO15693_POLLER_MAX_ACTIVATION_ERRORS in general and the shorter
-        // ISO15693_POLLER_WIPE_VERIFY_ACTIVATIONS while a wipe's UID check is outstanding -- the first
-        // reports CardLost, the second reports the wipe's own result. Either way an outcome arrives.
+        // ISO15693 is: once a card is found every callback reaches the write step, whose passes are
+        // time-limited and whose verify states give up after ISO15693_POLLER_VERIFY_POLLS. Either way
+        // an outcome arrives.
         //
         // gen1a and the USCUID-UL backdoor engine would also be safe -- they run on raw nfc_start, so
         // PollerReady is a poll-cycle tick and their handlers reach Fail or Partial with no card -- and

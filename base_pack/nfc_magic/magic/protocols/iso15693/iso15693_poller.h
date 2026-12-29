@@ -89,7 +89,7 @@ void iso15693_poller_start(
 // Writes ONLY the gen2 backdoor sequence -- a harmless custom command on a non-magic tag. Before
 // the read-back it power-cycles the field, like proxmark's switch_off + getUID. There is no
 // power-up latch on the gen1 chips tested (see ISO15693_MAGIC_BLK_UNLOCK in the .c); it is kept
-// anyway because it re-activates the card for a clean read, and a gen2 UID lives in a register
+// anyway because it restarts the card for a clean read, and a gen2 UID lives in a register
 // space never tested for a latch.
 // Emits CardDetected, then Success (the read-back inventory returns the requested UID), Fail,
 // CardLost, or NotGen2 -- the last offering the destructive gen1 retry via
@@ -195,7 +195,7 @@ typedef struct {
     // Either way, any string naming where the run stopped has to read this, not blocks_total.
     uint16_t cut_block;
     // Wipe only: the post-power-cycle UID check reached an answer. When false it did not run -- the card
-    // did not come back, or did not answer the inventory -- so uid_changed being false is the absence of
+    // did not answer the inventory -- so uid_changed being false is the absence of
     // an observation rather than a clean result, and a caller reporting success should say so.
     bool uid_verified;
     // Clone only: the data pass sent a frame to block 56 or 57, which on a gen1 card IS the UID, so the
