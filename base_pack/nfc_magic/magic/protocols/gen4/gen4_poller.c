@@ -1016,6 +1016,12 @@ void gen4_poller_set_new_uid(Gen4Poller* instance, const uint8_t* uid, uint8_t u
     instance->new_uid_len = uid_len;
 }
 
+Gen4Password gen4_poller_get_password(const Gen4Poller* instance) {
+    furi_assert(instance);
+
+    return instance->password;
+}
+
 uint16_t gen4_poller_get_progress(const Gen4Poller* instance) {
     furi_assert(instance);
 

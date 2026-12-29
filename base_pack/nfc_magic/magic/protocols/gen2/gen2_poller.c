@@ -527,6 +527,16 @@ static Gen2PollerError gen2_poller_write_block_handler(
             break;
         }
         write_ctx->card_changed = true;
+
+        // Some cards ACK a block 0 write and keep the old block. A key that may write a data block may
+        // also read it. A read that fails proves nothing, so then the ACK has to do.
+        MfClassicBlock read_back = {};
+        if(block_num == 0 &&
+           gen2_poller_read_block(instance, 0, &read_back) == Gen2PollerErrorNone &&
+           memcmp(read_back.data, block->data, sizeof(read_back.data)) != 0) {
+            FURI_LOG_E(TAG, "Block 0 read back differs from the one written");
+            error = Gen2PollerErrorProtocol;
+        }
     } while(false);
     FURI_LOG_D(TAG, "Block %d finished, halting", block_num);
     gen2_poller_halt(instance);
