@@ -79,7 +79,7 @@ void nfc_magic_scene_iso15693_partial_details_on_enter(void* context) {
     // so on an uncut run scanning the whole bitmap prints only real failures, each at its true
     // index.
     nfc_magic_partial_details_append_indices(
-        message, instance->iso15693_result.failed_bitmap, list_upto, 0);
+        message, instance->iso15693_result.failed_bitmap, list_upto);
     // Separate the caveats from whatever precedes them, but don't open with a blank line when there is
     // no block list above (the notes-only case).
     if(instance->iso15693_result.pass_truncated && !card_lost) {

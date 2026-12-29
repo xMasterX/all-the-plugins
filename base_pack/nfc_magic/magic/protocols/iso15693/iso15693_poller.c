@@ -21,7 +21,7 @@
 // destructive on a non-magic tag -- only as an explicit user opt-in after gen2 leaves the UID
 // unchanged.
 //
-// Used only by the gen2 sequence (see iso15693_poller_build_gen2_frame), and LITERALLY rather than
+// Used only by the gen2 sequence (see iso15693_poller_send_gen2_frame), and LITERALLY rather than
 // through iso15693_poller_write_flags(): with OPTION set a gen2 card applies the write and answers
 // nothing -- on all four cards measured, two of which do not want the flag for ordinary writes.
 #define ISO15693_MAGIC_FLAGS (0x02U) // high data rate, unaddressed (ISO15_REQ_DATARATE_HIGH)
@@ -153,10 +153,6 @@ static uint16_t iso15693_poller_backdoor_blocks_below(uint16_t count) {
 static bool iso15693_poller_is_uid_block(uint16_t block) {
     return block == ISO15693_MAGIC_BLK_UID_7654 || block == ISO15693_MAGIC_BLK_UID_3210;
 }
-
-// Standard ISO15693 identity writes -- see iso15693_poller_write_identity for what they are for.
-#define ISO15693_MAGIC_CMD_WRITE_AFI   (0x27U) // ISO15693 WRITE AFI
-#define ISO15693_MAGIC_CMD_WRITE_DSFID (0x29U) // ISO15693 WRITE DSFID
 
 // gen2: magic write command (0xE0) with a 0x09 subcommand and a block reference; 4 data
 // bytes each. Frame layout: 02 E0 09 <ref> d0 d1 d2 d3 (+CRC).
@@ -334,7 +330,6 @@ typedef enum {
 
 struct Iso15693Poller {
     NfcPoller* poller;
-    Iso15693_3Data* data; // last read result (Info mode), kept for the info scene after poller free
     Iso15693PollerMode mode;
     uint8_t target_uid[ISO15693_3_UID_SIZE];
     uint8_t original_uid[ISO15693_3_UID_SIZE]; // UID before the write, to gate the gen1 fallback
@@ -355,7 +350,7 @@ struct Iso15693Poller {
     bool attempt_gen1;
     uint32_t activation_errors; // failures to activate a first card -> timeout
     uint32_t verify_misses; // polls the current verify state has gone unanswered
-    Iso15693_3Data* clone_source; // kept apart from `data` so start_internal's reset cannot wipe it
+    Iso15693_3Data* clone_source; // our own copy, so it outlives the caller's for the async write
     // Everything from here down to `callback` is this run's reporting state, and get_result copies
     // it into an Iso15693PollerResult one assignment per field -- except where a field notes that it
     // does not. THAT function is the mapping, and iso15693_poller.h owns what each
@@ -448,53 +443,53 @@ struct Iso15693Poller {
 // SO A BYSTANDER THAT IS ITSELF A GEN2 MAGIC CARD TAKES THESE FRAMES and nothing here prevents it.
 // Narrower than an unaddressed standard write, which any writable tag in the field takes, and not
 // zero.
-static void iso15693_poller_build_gen2_frame(
-    BitBuffer* tx,
+static void iso15693_poller_send_gen2_frame(
+    Iso15693Poller* instance,
+    Iso15693_3Poller* iso_poller,
     uint8_t ref,
     uint8_t d0,
     uint8_t d1,
     uint8_t d2,
     uint8_t d3) {
-    bit_buffer_reset(tx);
-    bit_buffer_append_byte(tx, ISO15693_MAGIC_FLAGS);
-    bit_buffer_append_byte(tx, ISO15693_MAGIC_CMD_WRITE_V2);
-    bit_buffer_append_byte(tx, ISO15693_MAGIC_V2_SUB);
-    bit_buffer_append_byte(tx, ref);
-    bit_buffer_append_byte(tx, d0);
-    bit_buffer_append_byte(tx, d1);
-    bit_buffer_append_byte(tx, d2);
-    bit_buffer_append_byte(tx, d3);
+    const uint8_t frame[] = {
+        ISO15693_MAGIC_FLAGS,
+        ISO15693_MAGIC_CMD_WRITE_V2,
+        ISO15693_MAGIC_V2_SUB,
+        ref,
+        d0,
+        d1,
+        d2,
+        d3,
+    };
+    bit_buffer_copy_bytes(instance->frame_tx, frame, sizeof(frame));
+    iso15693_3_poller_send_frame(
+        iso_poller, instance->frame_tx, instance->frame_rx, ISO15693_3_FDT_WRITE_POLL_FC);
 }
 
 // The gen2 CFG block also programs what the card *reports* for system-info geometry / IC ref. For a
 // clone these are the source's values (so the copy advertises the same chip identity); otherwise the
 // fixed magic defaults.
 static void iso15693_poller_send_backdoor_uid_gen2(
+    Iso15693Poller* instance,
     Iso15693_3Poller* iso_poller,
     const uint8_t* uid,
     uint8_t cfg_maxblock,
     uint8_t cfg_blocksize,
     uint8_t cfg_icref) {
-    BitBuffer* tx = bit_buffer_alloc(ISO15693_POLLER_BUF_SIZE);
-    BitBuffer* rx = bit_buffer_alloc(ISO15693_POLLER_BUF_SIZE);
-
-    iso15693_poller_build_gen2_frame(
-        tx, ISO15693_MAGIC_V2_BLK_CFG, cfg_maxblock, cfg_blocksize, cfg_icref, 0x00);
-    iso15693_3_poller_send_frame(iso_poller, tx, rx, ISO15693_3_FDT_WRITE_POLL_FC);
-
-    iso15693_poller_build_gen2_frame(tx, ISO15693_MAGIC_V2_BLK_CFG2, 0x00, 0x00, 0x00, 0x00);
-    iso15693_3_poller_send_frame(iso_poller, tx, rx, ISO15693_3_FDT_WRITE_POLL_FC);
-
-    iso15693_poller_build_gen2_frame(
-        tx, ISO15693_MAGIC_V2_BLK_UID_7654, uid[7], uid[6], uid[5], uid[4]);
-    iso15693_3_poller_send_frame(iso_poller, tx, rx, ISO15693_3_FDT_WRITE_POLL_FC);
-
-    iso15693_poller_build_gen2_frame(
-        tx, ISO15693_MAGIC_V2_BLK_UID_3210, uid[3], uid[2], uid[1], uid[0]);
-    iso15693_3_poller_send_frame(iso_poller, tx, rx, ISO15693_3_FDT_WRITE_POLL_FC);
-
-    bit_buffer_free(tx);
-    bit_buffer_free(rx);
+    iso15693_poller_send_gen2_frame(
+        instance,
+        iso_poller,
+        ISO15693_MAGIC_V2_BLK_CFG,
+        cfg_maxblock,
+        cfg_blocksize,
+        cfg_icref,
+        0x00);
+    iso15693_poller_send_gen2_frame(
+        instance, iso_poller, ISO15693_MAGIC_V2_BLK_CFG2, 0x00, 0x00, 0x00, 0x00);
+    iso15693_poller_send_gen2_frame(
+        instance, iso_poller, ISO15693_MAGIC_V2_BLK_UID_7654, uid[7], uid[6], uid[5], uid[4]);
+    iso15693_poller_send_gen2_frame(
+        instance, iso_poller, ISO15693_MAGIC_V2_BLK_UID_3210, uid[3], uid[2], uid[1], uid[0]);
 }
 
 // Did the tag refuse because the OPTION flag was clear, rather than for any of the other reasons a
@@ -590,11 +585,11 @@ static void
         attempt++) {
         if(!dsfid_ok) {
             iso15693_poller_send_identity_frame(
-                instance, iso_poller, ISO15693_MAGIC_CMD_WRITE_DSFID, sys->dsfid);
+                instance, iso_poller, ISO15693_3_CMD_WRITE_DSFID, sys->dsfid);
         }
         if(!afi_ok) {
             iso15693_poller_send_identity_frame(
-                instance, iso_poller, ISO15693_MAGIC_CMD_WRITE_AFI, sys->afi);
+                instance, iso_poller, ISO15693_3_CMD_WRITE_AFI, sys->afi);
         }
 
         Iso15693_3SystemInfo readback = {0};
@@ -2134,7 +2129,7 @@ static NfcCommand
 
         instance->uid_sent = true;
         iso15693_poller_send_backdoor_uid_gen2(
-            iso_poller, instance->target_uid, cfg_maxblock, cfg_blocksize, cfg_icref);
+            instance, iso_poller, instance->target_uid, cfg_maxblock, cfg_blocksize, cfg_icref);
         instance->write_state = Iso15693WriteStateVerifyGen2;
         return NfcCommandReset;
     }
@@ -2310,9 +2305,7 @@ static NfcCommand iso15693_poller_nfc_callback(NfcGenericEvent event, void* cont
     }
 
     if(instance->mode == Iso15693PollerModeInfo) {
-        // The poller filled Iso15693_3Data (UID + system info) during activation.
-        const Iso15693_3Data* poller_data = nfc_poller_get_data(instance->poller);
-        iso15693_3_copy(instance->data, poller_data);
+        // Activation has already read the card; iso15693_poller_get_data hands that read out.
         iso15693_poller_report(instance, Iso15693PollerEventSuccess);
         return NfcCommandStop;
     }
@@ -2338,7 +2331,6 @@ static NfcCommand iso15693_poller_nfc_callback(NfcGenericEvent event, void* cont
 Iso15693Poller* iso15693_poller_alloc(Nfc* nfc) {
     Iso15693Poller* instance = malloc(sizeof(Iso15693Poller));
     instance->poller = nfc_poller_alloc(nfc, NfcProtocolIso15693_3);
-    instance->data = iso15693_3_alloc();
     instance->clone_source = iso15693_3_alloc();
     instance->frame_tx = bit_buffer_alloc(ISO15693_POLLER_BUF_SIZE);
     instance->frame_rx = bit_buffer_alloc(ISO15693_POLLER_BUF_SIZE);
@@ -2364,7 +2356,6 @@ void iso15693_poller_free(Iso15693Poller* instance) {
         iso15693_poller_stop(instance);
     }
     nfc_poller_free(instance->poller);
-    iso15693_3_free(instance->data);
     iso15693_3_free(instance->clone_source);
     bit_buffer_free(instance->frame_tx);
     bit_buffer_free(instance->frame_rx);
@@ -2428,7 +2419,6 @@ static void iso15693_poller_start_internal(
     memset(instance->address_uid, 0, sizeof(instance->address_uid));
     instance->write_option = false; // re-asked on every run, since the card may be a different one
     memset(instance->clone_failed_bitmap, 0, sizeof(instance->clone_failed_bitmap));
-    iso15693_3_reset(instance->data);
     instance->stop_requested = false;
     instance->running = true;
     nfc_poller_start(instance->poller, iso15693_poller_nfc_callback, instance);
@@ -2571,5 +2561,5 @@ void iso15693_poller_stop(Iso15693Poller* instance) {
 
 const Iso15693_3Data* iso15693_poller_get_data(Iso15693Poller* instance) {
     furi_assert(instance);
-    return instance->data;
+    return nfc_poller_get_data(instance->poller);
 }

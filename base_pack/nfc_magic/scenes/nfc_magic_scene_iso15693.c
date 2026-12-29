@@ -72,7 +72,6 @@ bool nfc_magic_scene_iso15693_on_event(void* context, SceneManagerEvent event) {
             // Clone a saved ISO15693 .nfc onto the magic card, via the shared file-select + write
             // flow (same as Gen1/Gen2/USCUID-UL).
             app->iso15693_mode = NfcMagicIso15693ModeClone;
-            app->iso15693_force_gen1 = false; // a fresh clone always tries gen2 first
             scene_manager_next_scene(app->scene_manager, NfcMagicSceneFileSelect);
             consumed = true;
         } else if(event.event == SubmenuIndexIso15693Wipe) {
@@ -82,7 +81,6 @@ bool nfc_magic_scene_iso15693_on_event(void* context, SceneManagerEvent event) {
             consumed = true;
         } else if(event.event == SubmenuIndexIso15693WriteUid) {
             app->iso15693_mode = NfcMagicIso15693ModeWriteUid;
-            app->iso15693_force_gen1 = false; // a fresh Write-UID always tries gen2 first
             nfc_magic_scene_iso15693_seed_target_uid(app);
             scene_manager_next_scene(app->scene_manager, NfcMagicSceneIso15693WriteInput);
             consumed = true;

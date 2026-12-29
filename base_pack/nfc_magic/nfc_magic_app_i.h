@@ -185,14 +185,6 @@ typedef enum {
     NfcMagicIso15693ModeWriteUid, // write a hand-entered UID and nothing else
 } NfcMagicIso15693Mode;
 
-// Which flow reached the gen1 opt-in screen. The two consent to different things (a clone writes every
-// data block, a Write-UID writes only the UID registers) and return to different write scenes. Stored
-// as the opt-in scene's state by whichever scene routes to it.
-typedef enum {
-    NfcMagicIso15693Gen1OptinFromClone,
-    NfcMagicIso15693Gen1OptinFromWriteUid,
-} NfcMagicIso15693Gen1OptinSource;
-
 struct NfcMagicApp {
     ViewDispatcher* view_dispatcher;
     Gui* gui;
@@ -250,7 +242,7 @@ struct NfcMagicApp {
         iso15693_target_uid[ISO15693_3_UID_SIZE]; // MSB-first UID to write to a magic ISO15693 card
     NfcMagicIso15693Mode iso15693_mode; // which ISO15693 operation the shared write scene is running
     bool iso15693_force_gen1; // ISO15693 clone / Write-UID: run the opt-in gen1 attempt (set by the
-        // gen1 opt-in scene, cleared when a fresh clone or Write-UID is started from the menu)
+        // gen1 opt-in scene, consumed by the write scene it goes straight to)
     // Outcome of the last ISO15693 clone or wipe, fetched on every WriteProgress event and once per
     // terminal event -- mid-run it carries the live progress figures, see blocks_total. See
     // Iso15693PollerResult in iso15693_poller.h for the per-field meaning and its mode dependence.

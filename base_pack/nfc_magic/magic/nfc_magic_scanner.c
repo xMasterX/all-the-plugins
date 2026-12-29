@@ -141,8 +141,8 @@ static bool nfc_magic_scanner_detect_gen4(NfcMagicScanner* instance) {
     return false;
 }
 
-static bool nfc_magic_scanner_detect_mf_classic(Nfc* nfc) {
-    NfcPoller* poller = nfc_poller_alloc(nfc, NfcProtocolMfClassic);
+static bool nfc_magic_scanner_detect_protocol(Nfc* nfc, NfcProtocol protocol) {
+    NfcPoller* poller = nfc_poller_alloc(nfc, protocol);
     bool detected = nfc_poller_detect(poller);
     nfc_poller_free(poller);
     return detected;
@@ -192,24 +192,9 @@ static void nfc_magic_scanner_load_mfc_probe_keys(
     mfc_key_cache_free(key_cache);
 }
 
-static bool nfc_magic_scanner_detect_iso15693(Nfc* nfc) {
-    // ISO15693 (NfcV) is a different RF technology from ISO14443-3A, so it gets its own
-    // activation probe. There is no reliable non-destructive backdoor probe for a magic
-    // ISO15693 tag, so any ISO15693 tag that activates is treated as an ISO15693 *candidate* --
-    // magic-ness is proven at write time via a UID read-back. This mirrors how a generic
-    // MIFARE Classic is reported as an unconfirmed candidate.
-    NfcPoller* poller = nfc_poller_alloc(nfc, NfcProtocolIso15693_3);
-    bool detected = nfc_poller_detect(poller);
-    nfc_poller_free(poller);
-    return detected;
-}
-
 static bool nfc_magic_scanner_detect_not_magic(Nfc* nfc) {
     for(size_t i = 0; i < COUNT_OF(nfc_magic_scanner_not_magic_protocols); i++) {
-        NfcPoller* poller = nfc_poller_alloc(nfc, nfc_magic_scanner_not_magic_protocols[i]);
-        bool detected = nfc_poller_detect(poller);
-        nfc_poller_free(poller);
-        if(detected) {
+        if(nfc_magic_scanner_detect_protocol(nfc, nfc_magic_scanner_not_magic_protocols[i])) {
             return true;
         }
     }
@@ -231,9 +216,12 @@ static bool nfc_magic_scanner_detect_pass(NfcMagicScanner* instance, NfcMagicPro
         return true;
     }
 
-    // ISO15693 magic candidate. Different RF tech, so it does not depend on the
-    // ISO14443-3A identity read above.
-    if(nfc_magic_scanner_detect_iso15693(instance->nfc)) {
+    // ISO15693 (NfcV) is a different RF technology from ISO14443-3A, so it gets its own activation
+    // probe and does not depend on the identity read above. There is no reliable non-destructive
+    // backdoor probe for a magic ISO15693 tag, so any that activates is treated as a *candidate* --
+    // magic-ness is proven at write time via a UID read-back. This mirrors how a generic MIFARE
+    // Classic is reported as an unconfirmed candidate.
+    if(nfc_magic_scanner_detect_protocol(instance->nfc, NfcProtocolIso15693_3)) {
         *protocol = NfcMagicProtocolIso15693;
         return true;
     }
@@ -280,7 +268,7 @@ static bool nfc_magic_scanner_detect_pass(NfcMagicScanner* instance, NfcMagicPro
             *protocol = NfcMagicProtocolGen2;
             return true;
         }
-        if(nfc_magic_scanner_detect_mf_classic(instance->nfc)) {
+        if(nfc_magic_scanner_detect_protocol(instance->nfc, NfcProtocolMfClassic)) {
             *protocol = NfcMagicProtocolClassic;
             return true;
         }

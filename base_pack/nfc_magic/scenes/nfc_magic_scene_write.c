@@ -162,56 +162,58 @@ NfcCommand
     return command;
 }
 
-// ISO15693 clone: our iso15693 poller uses a simpler event callback than the SDK-style pollers
-// above. Map its outcome onto the shared write events; the per-block partial stats are stashed for
-// the fail/partial screen.
+// ISO15693: our iso15693 poller uses a simpler event callback than the SDK-style pollers above. Map its
+// outcome onto the shared write events.
 static void
     nfc_magic_scene_write_iso15693_poller_callback(Iso15693PollerEvent event, void* context) {
     NfcMagicApp* instance = context;
 
-    if(event == Iso15693PollerEventWriteProgress) {
-        // Same live counter the USCUID-UL clone drives, through the same app fields and event.
-        iso15693_poller_get_result(instance->iso15693_poller, &instance->iso15693_result);
-        instance->write_progress_current = instance->iso15693_result.blocks_done;
-        instance->write_progress_total = instance->iso15693_result.blocks_total;
-        view_dispatcher_send_custom_event(
-            instance->view_dispatcher, NfcMagicCustomEventWorkerProgress);
-    } else if(event == Iso15693PollerEventCardDetected) {
+    // Before every event, terminal or not: the result screens read this copy, a lost card's included,
+    // since it may already have had its UID or its gen1 registers written.
+    iso15693_poller_get_result(instance->iso15693_poller, &instance->iso15693_result);
+
+    // No default, so -Wswitch makes an event added without a mapping a build error. One that went
+    // unmapped would leave the popup up with Back swallowed.
+    uint32_t custom_event = NfcMagicCustomEventWorkerFail;
+    switch(event) {
+    case Iso15693PollerEventCardDetected:
         // First activation: flip the popup off "Apply the same card" to "Writing" (mirrors the other
         // magic pollers, which all emit a card-detected event).
-        view_dispatcher_send_custom_event(
-            instance->view_dispatcher, NfcMagicCustomEventCardDetected);
-    } else if(event == Iso15693PollerEventSuccess) {
-        // Read the clone stats on success too: the Success handler below needs them to choose between
-        // the bare popup and the result screen.
-        iso15693_poller_get_result(instance->iso15693_poller, &instance->iso15693_result);
-        view_dispatcher_send_custom_event(
-            instance->view_dispatcher, NfcMagicCustomEventWorkerSuccess);
-    } else if(event == Iso15693PollerEventPartial) {
-        iso15693_poller_get_result(instance->iso15693_poller, &instance->iso15693_result);
-        view_dispatcher_send_custom_event(
-            instance->view_dispatcher, NfcMagicCustomEventWorkerPartial);
-    } else if(event == Iso15693PollerEventCardLost) {
-        // Read the result here too: a card lost DURING an opt-in gen1 run has still had the destructive
-        // sequence written at blocks 56/57/62/63, and the card-lost screen is the only report the user
-        // gets. Without this, gen1_attempted is stale and that damage goes unmentioned -- the same gap
-        // the gen1-failure screen exists to close, on the path where the card left instead of refusing.
-        // A clone lost after its pass reached 56/57 needs it too, for the note that its UID was never
-        // read back (uid_recheck).
-        iso15693_poller_get_result(instance->iso15693_poller, &instance->iso15693_result);
-        view_dispatcher_send_custom_event(instance->view_dispatcher, NfcMagicCustomEventCardLost);
-    } else if(event == Iso15693PollerEventNotGen2) {
-        // gen2 left the UID unchanged (not a gen2 magic card). Offer the opt-in gen1 retry; nothing
-        // has been written, so the card is untouched.
-        view_dispatcher_send_custom_event(
-            instance->view_dispatcher, NfcMagicCustomEventIso15693NotGen2);
-    } else if(event == Iso15693PollerEventFail) {
-        // Stash the result: every Fail carries its reason, and the fail handler picks the screen.
-        iso15693_poller_get_result(instance->iso15693_poller, &instance->iso15693_result);
-        view_dispatcher_send_custom_event(
-            instance->view_dispatcher, NfcMagicCustomEventWorkerFail);
+        custom_event = NfcMagicCustomEventCardDetected;
+        break;
+    case Iso15693PollerEventWriteProgress:
+        // Same live counter the USCUID-UL clone drives, through the same app fields and event.
+        instance->write_progress_current = instance->iso15693_result.blocks_done;
+        instance->write_progress_total = instance->iso15693_result.blocks_total;
+        custom_event = NfcMagicCustomEventWorkerProgress;
+        break;
+    case Iso15693PollerEventSuccess:
+        custom_event = NfcMagicCustomEventWorkerSuccess;
+        break;
+    case Iso15693PollerEventPartial:
+        custom_event = NfcMagicCustomEventWorkerPartial;
+        break;
+    case Iso15693PollerEventCardLost:
+        custom_event = NfcMagicCustomEventCardLost;
+        break;
+    case Iso15693PollerEventNotGen2:
+        // gen2 left the UID unchanged (not a gen2 magic card). Offer the opt-in gen1 retry.
+        custom_event = NfcMagicCustomEventIso15693NotGen2;
+        break;
+    case Iso15693PollerEventFail:
+        custom_event = NfcMagicCustomEventWorkerFail;
+        break;
     }
-    // Any other event is not expected from the clone/wipe poller and is intentionally ignored.
+    view_dispatcher_send_custom_event(instance->view_dispatcher, custom_event);
+}
+
+// Every ISO15693 outcome but a plain Success ends on the same result screen, told which one it is
+// through its scene state.
+static void nfc_magic_scene_write_show_iso15693_result(
+    NfcMagicApp* instance,
+    NfcMagicIso15693WriteFailReason reason) {
+    scene_manager_set_scene_state(instance->scene_manager, NfcMagicSceneIso15693WriteFail, reason);
+    scene_manager_next_scene(instance->scene_manager, NfcMagicSceneIso15693WriteFail);
 }
 
 // "Wiping" vs "Writing": the USCUID-UL and ISO15693 wipes each set their own flag. Resolved here
@@ -387,11 +389,8 @@ bool nfc_magic_scene_write_on_event(void* context, SceneManagerEvent event) {
         } else if(event.event == NfcMagicCustomEventCardLost) {
             if(instance->protocol == NfcMagicProtocolIso15693) {
                 // ISO15693 treats card-lost as terminal (not a resumable search).
-                scene_manager_set_scene_state(
-                    instance->scene_manager,
-                    NfcMagicSceneIso15693WriteFail,
-                    NfcMagicIso15693WriteFailReasonCardLost);
-                scene_manager_next_scene(instance->scene_manager, NfcMagicSceneIso15693WriteFail);
+                nfc_magic_scene_write_show_iso15693_result(
+                    instance, NfcMagicIso15693WriteFailReasonCardLost);
             } else {
                 scene_manager_set_scene_state(
                     instance->scene_manager,
@@ -445,13 +444,11 @@ bool nfc_magic_scene_write_on_event(void* context, SceneManagerEvent event) {
                                                    instance->iso15693_result.gen1_blocks_skipped));
             if(iso15693_wipe || (iso15693 && instance->iso15693_result.over_capacity > 0) ||
                clone_notes) {
-                scene_manager_set_scene_state(
-                    instance->scene_manager,
-                    NfcMagicSceneIso15693WriteFail,
+                nfc_magic_scene_write_show_iso15693_result(
+                    instance,
                     iso15693_wipe ? NfcMagicIso15693WriteFailReasonWipeComplete :
                     clone_notes   ? NfcMagicIso15693WriteFailReasonCloneComplete :
                                     NfcMagicIso15693WriteFailReasonOverCapacity);
-                scene_manager_next_scene(instance->scene_manager, NfcMagicSceneIso15693WriteFail);
             } else {
                 scene_manager_next_scene(instance->scene_manager, NfcMagicSceneSuccess);
             }
@@ -487,9 +484,7 @@ bool nfc_magic_scene_write_on_event(void* context, SceneManagerEvent event) {
                 } else {
                     partial_reason = NfcMagicIso15693WriteFailReasonPartial;
                 }
-                scene_manager_set_scene_state(
-                    instance->scene_manager, NfcMagicSceneIso15693WriteFail, partial_reason);
-                scene_manager_next_scene(instance->scene_manager, NfcMagicSceneIso15693WriteFail);
+                nfc_magic_scene_write_show_iso15693_result(instance, partial_reason);
             } else {
                 scene_manager_next_scene(instance->scene_manager, NfcMagicSceneUscuidUlPartial);
             }
@@ -543,23 +538,13 @@ bool nfc_magic_scene_write_on_event(void* context, SceneManagerEvent event) {
                 } else {
                     reason = NfcMagicIso15693WriteFailReasonNotMagic;
                 }
-                scene_manager_set_scene_state(
-                    instance->scene_manager, NfcMagicSceneIso15693WriteFail, reason);
-                scene_manager_next_scene(instance->scene_manager, NfcMagicSceneIso15693WriteFail);
+                nfc_magic_scene_write_show_iso15693_result(instance, reason);
             } else {
                 scene_manager_next_scene(instance->scene_manager, NfcMagicSceneWriteFail);
             }
             consumed = true;
         } else if(event.event == NfcMagicCustomEventIso15693NotGen2) {
-            // gen2 left the UID unchanged -> offer the opt-in gen1 retry on a dedicated screen. Tell
-            // it which flow it came from: a clone consents to a full data-block write, a Write-UID only
-            // to the four gen1 registers.
-            scene_manager_set_scene_state(
-                instance->scene_manager,
-                NfcMagicSceneIso15693Gen1Optin,
-                (instance->iso15693_mode == NfcMagicIso15693ModeWriteUid) ?
-                    NfcMagicIso15693Gen1OptinFromWriteUid :
-                    NfcMagicIso15693Gen1OptinFromClone);
+            // gen2 left the UID unchanged -> offer the opt-in gen1 retry on a dedicated screen.
             scene_manager_next_scene(instance->scene_manager, NfcMagicSceneIso15693Gen1Optin);
             consumed = true;
         }
