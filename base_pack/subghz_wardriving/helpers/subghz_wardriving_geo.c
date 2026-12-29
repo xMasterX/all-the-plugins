@@ -13,6 +13,12 @@ static float subghz_geo_cos(float degrees) {
            x2 * (-0.5f + x2 * (1.0f / 24.0f + x2 * (-1.0f / 720.0f + x2 * (1.0f / 40320.0f))));
 }
 
+bool subghz_geo_is_known(SubGhzGeoPoint point) {
+    // Written so that NAN fails
+    return (fabsf(point.latitude) <= 90.0f) && (fabsf(point.longitude) <= 180.0f) &&
+           ((point.latitude != 0.0f) || (point.longitude != 0.0f));
+}
+
 SubGhzGeoWay subghz_geo_way(SubGhzGeoPoint from, SubGhzGeoPoint to) {
     float east = to.longitude - from.longitude;
     // The short way around, over the date line

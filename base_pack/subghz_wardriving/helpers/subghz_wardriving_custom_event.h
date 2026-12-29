@@ -1,15 +1,11 @@
 #pragma once
 
 typedef enum {
-    SubGhzCustomEventSceneDeleteSuccess = 100,
+    SubGhzCustomEventSceneDeleteSuccess = 100, // below are the rows of Config
     SubGhzCustomEventSceneSaveName,
     SubGhzCustomEventSceneSaveSuccess,
     SubGhzCustomEventSceneNeedSavingNext,
     SubGhzCustomEventSceneSettingRepeater,
-    SubGhzCustomEventSceneSettingRemoveDuplicates,
-    SubGhzCustomEventSceneSettingGps,
-    SubGhzCustomEventSceneSettingLock,
-    SubGhzCustomEventSceneSettingResetToDefault,
 
     SubGhzCustomEventViewReceiverOK,
     SubGhzCustomEventViewReceiverOKLong,
@@ -17,7 +13,6 @@ typedef enum {
     SubGhzCustomEventViewReceiverConfig,
     SubGhzCustomEventViewReceiverOffDisplay,
     SubGhzCustomEventViewReceiverUnlock,
-    SubGhzCustomEventViewReceiverDeleteItem,
 
     SubGhzCustomEventViewRepeaterStart,
     SubGhzCustomEventViewRepeaterStop,

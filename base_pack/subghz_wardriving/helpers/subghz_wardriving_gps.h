@@ -13,7 +13,7 @@
 // The app and the plugin share the structs below: raise it whenever one of them changes
 #define SUBGHZ_GPS_PLUGIN_VERSION 6
 
-// Order matches the config menu.
+// Stored in the settings file, same order as source_text
 typedef enum {
     SubGhzGpsProtocolOff,
     SubGhzGpsProtocolRpc,
@@ -22,7 +22,12 @@ typedef enum {
     SubGhzGpsProtocolCount,
 } SubGhzGpsProtocol;
 
-// UART pins the GPS module is wired to. Order matches the config menu.
+/** Is it a module on the pins? */
+static inline bool subghz_gps_is_wired(SubGhzGpsProtocol protocol) {
+    return (protocol == SubGhzGpsProtocolNmea) || (protocol == SubGhzGpsProtocolUbox);
+}
+
+// UART pins the GPS module is wired to. Stored in the settings file, same order as pins_text
 typedef enum {
     SubGhzGpsPinsUsart, // 13/14 (TX/RX)
     SubGhzGpsPinsLpuart, // 15/16 (TX/RX), e.g. boards with an ESP32 on 13/14
@@ -90,7 +95,7 @@ typedef struct {
 typedef struct SubGhzGPS SubGhzGPS;
 
 struct SubGhzGPS {
-    PluginManager* plugin; // set for the UART plugin, NULL for inline RPC
+    PluginManager* plugin; // NULL for a phone
     FuriThread* thread;
     FuriStreamBuffer* rx_stream;
     char line[SUBGHZ_GPS_LINE_SIZE];
@@ -108,7 +113,7 @@ struct SubGhzGPS {
     FuriMutex* mutex; // guards the facts, except the two that the interrupt writes
     SubGhzGpsFacts facts;
 
-    void (*deinit)(SubGhzGPS* subghz_gps);
+    void (*deinit)(SubGhzGPS* subghz_gps); // ends what the source has started
 };
 
 /** The entry point of the plugin. protocol, baudrate and pins are set */
@@ -127,14 +132,18 @@ SubGhzGpsState
 /** A source that has told nothing yet */
 void subghz_gps_facts_reset(SubGhzGpsFacts* facts, uint32_t now);
 
-/** Load the plugin for a module on the UART pins and start it. NULL if that fails */
-SubGhzGPS*
-    subghz_gps_plugin_start(SubGhzGpsProtocol protocol, uint32_t baudrate, SubGhzGpsPins pins);
-void subghz_gps_plugin_stop(SubGhzGPS* subghz_gps);
+/** Inline: the plugin cannot call the app */
+static inline void
+    subghz_gps_facts_set_point(SubGhzGpsFacts* facts, SubGhzGeoPoint point, SubGhzGpsTime time) {
+    if(!subghz_geo_is_known(point)) return;
+    facts->point = point;
+    facts->time = time;
+    facts->point_at = furi_get_tick();
+    facts->point_seen = true;
+}
 
 /** Take positions from a phone, over USB or BLE */
 SubGhzGPS* subghz_gps_rpc_start(void);
-void subghz_gps_rpc_stop(SubGhzGPS* subghz_gps);
 
 /** Stop and free the source, whichever it is. NULL is fine */
 void subghz_gps_stop(SubGhzGPS* subghz_gps);

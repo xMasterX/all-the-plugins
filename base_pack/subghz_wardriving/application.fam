@@ -20,6 +20,11 @@ App(
     apptype=FlipperAppType.PLUGIN,
     entry_point="subghz_gps_plugin_ep",
     requires=["subghz_wardriving"],
-    sources=["helpers/subghz_wardriving_gps.c", "helpers/minmea.c", "helpers/ubox.c"],
+    sources=[
+        "helpers/subghz_wardriving_gps.c",
+        "helpers/subghz_wardriving_geo.c",
+        "helpers/minmea.c",
+        "helpers/ubox.c",
+    ],
     fal_embedded=True,
 )

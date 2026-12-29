@@ -95,7 +95,7 @@ void subghz_wardriving_last_settings_load(SubGhzLastSettings* instance, size_t p
     instance->frequency = SUBGHZ_LAST_SETTING_DEFAULT_FREQUENCY;
     instance->preset_index = SUBGHZ_LAST_SETTING_DEFAULT_PRESET;
 
-    // See bin_raw_value in scenes/subghz_scene_receiver_config.c
+    // See bin_raw_value in scenes/subghz_wardriving_scene_receiver_config.c
     instance->filter = SubGhzProtocolFlag_Decodable;
     instance->rssi = SUBGHZ_RAW_THRESHOLD_MIN;
     instance->hopping_threshold = -90.0f;
@@ -155,7 +155,7 @@ void subghz_wardriving_last_settings_load(SubGhzLastSettings* instance, size_t p
         instance->gps_pins = SubGhzGpsPinsUsart;
     }
     if(instance->tx_power >= SUBGHZ_TX_POWER_COUNT) instance->tx_power = 0;
-    if(instance->repeater_state > SubGhzRepeaterStateOnShort) {
+    if(instance->repeater_state >= SubGhzRepeaterStateCount) {
         instance->repeater_state = SubGhzRepeaterStateOff;
     }
 

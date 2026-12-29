@@ -32,11 +32,7 @@ typedef struct {
 } SubGhzGeoWay;
 
 /** Both numbers there, in range, and not 0/0, which is what a missing position turns into */
-static inline bool subghz_geo_is_known(SubGhzGeoPoint point) {
-    // Written so that NAN fails
-    return (fabsf(point.latitude) <= 90.0f) && (fabsf(point.longitude) <= 180.0f) &&
-           ((point.latitude != 0.0f) || (point.longitude != 0.0f));
-}
+bool subghz_geo_is_known(SubGhzGeoPoint point);
 
 /** How far and which way it is from one known position to another */
 SubGhzGeoWay subghz_geo_way(SubGhzGeoPoint from, SubGhzGeoPoint to);

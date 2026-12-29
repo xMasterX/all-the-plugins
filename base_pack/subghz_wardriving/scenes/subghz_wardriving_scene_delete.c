@@ -2,17 +2,14 @@
 
 void subghz_scene_delete_on_enter(void* context) {
     SubGhz* subghz = context;
-    FuriString* name = furi_string_alloc();
-    path_extract_filename(subghz->file_path, name, true);
     const SubGhzRadioPreset preset = subghz_wardriving_txrx_get_preset(subghz->txrx);
 
     SubGhzPanelModel* model = subghz_panel_open(subghz->panel, subghz_screen_delete);
     // The protocol is all that is needed of it
     subghz_panel_set_signal(subghz, model);
-    strlcpy(model->text, furi_string_get_cstr(name), sizeof(model->text));
+    subghz_file_name_get(subghz, model->text, sizeof(model->text));
     subghz_panel_set_radio(model, &preset);
     subghz_panel_unlock(subghz->panel);
-    furi_string_free(name);
 
     view_dispatcher_switch_to_view(subghz->view_dispatcher, SubGhzViewIdPanel);
 }

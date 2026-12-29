@@ -24,8 +24,6 @@ struct SubGhzWarDrivingTxRx {
     const SubGhzDevice* radio_device;
     SubGhzRadioDeviceType radio_device_type;
 
-    //TX of own fff_data, only that one may be saved back to file after TX
-
     // Kept here so the lazily (re)allocated receiver can be restored to the
     // filter/callback the app last asked for.
     SubGhzProtocolFlag filter;

@@ -112,12 +112,10 @@ uint8_t* subghz_wardriving_txrx_set_tx_power(
 /**
  * Get name of preset
  * 
- * @param instance Pointer to a SubGhzTxRx
  * @param preset String of preset 
- * @return const char*  Name of preset
+ * @return const char*  Name of preset, empty if it is not known
  */
-const char*
-    subghz_wardriving_txrx_get_preset_name(SubGhzWarDrivingTxRx* instance, const char* preset);
+const char* subghz_wardriving_txrx_get_preset_name(const char* preset);
 
 /**
  * Get of preset
@@ -185,32 +183,11 @@ void subghz_wardriving_txrx_hopper_set_state(
     SubGhzHopperState state);
 
 /**
- * Speaker on
- * 
- * @param instance Pointer to a SubGhzTxRx 
- */
-void subghz_wardriving_txrx_speaker_on(SubGhzWarDrivingTxRx* instance);
-
-/**
  * Speaker off
  * 
  * @param instance Pointer to a SubGhzTxRx 
  */
 void subghz_wardriving_txrx_speaker_off(SubGhzWarDrivingTxRx* instance);
-
-/**
- * Speaker mute
- * 
- * @param instance Pointer to a SubGhzTxRx 
- */
-void subghz_wardriving_txrx_speaker_mute(SubGhzWarDrivingTxRx* instance);
-
-/**
- * Speaker unmute
- * 
- * @param instance Pointer to a SubGhzTxRx 
- */
-void subghz_wardriving_txrx_speaker_unmute(SubGhzWarDrivingTxRx* instance);
 
 /**
  * Set state speaker
@@ -221,14 +198,6 @@ void subghz_wardriving_txrx_speaker_unmute(SubGhzWarDrivingTxRx* instance);
 void subghz_wardriving_txrx_speaker_set_state(
     SubGhzWarDrivingTxRx* instance,
     SubGhzSpeakerState state);
-
-/**
- * Get state speaker
- * 
- * @param instance Pointer to a SubGhzTxRx 
- * @return SubGhzSpeakerState 
- */
-SubGhzSpeakerState subghz_wardriving_txrx_speaker_get_state(SubGhzWarDrivingTxRx* instance);
 
 /**
  * load decoder by name protocol
@@ -313,8 +282,11 @@ bool subghz_wardriving_txrx_radio_device_is_external_connected(
     SubGhzWarDrivingTxRx* instance,
     const char* name);
 
-/** The external module receives, or should, but does not answer any more */
+/** The external module is set, but does not answer any more */
 bool subghz_wardriving_txrx_radio_device_is_lost(SubGhzWarDrivingTxRx* instance);
+
+/** Use the radio inside, but leave the 5 V on: a GPS module may run on them */
+void subghz_wardriving_txrx_radio_device_drop_external(SubGhzWarDrivingTxRx* instance);
 
 /* Set the selected radio device to use
 *
@@ -351,16 +323,7 @@ bool subghz_wardriving_txrx_radio_device_is_frequency_valid(
 
 void subghz_wardriving_txrx_reset_dynamic_and_custom_btns(SubGhzWarDrivingTxRx* instance);
 
-SubGhzReceiver* subghz_wardriving_txrx_get_receiver(
-    SubGhzWarDrivingTxRx* instance); // TODO use only in DecodeRaw
-
-/**
- * @brief Set current preset AM650 without additional params
- * 
- * @param instance - instance Pointer to a SubGhzTxRx
- * @param frequency - frequency of preset, if pass 0 then taking default frequency 433.92MHz
- */
-void subghz_wardriving_txrx_set_default_preset(SubGhzWarDrivingTxRx* instance, uint32_t frequency);
+SubGhzReceiver* subghz_wardriving_txrx_get_receiver(SubGhzWarDrivingTxRx* instance);
 
 /**
  * @brief Set current preset by index

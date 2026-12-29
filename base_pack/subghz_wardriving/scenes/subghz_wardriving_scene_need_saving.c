@@ -11,11 +11,9 @@ static bool subghz_scene_need_saving_leaves(SubGhz* subghz) {
 static void subghz_scene_need_saving_go_on(SubGhz* subghz) {
     furi_mutex_acquire(subghz->history_mutex, FuriWaitForever);
     subghz_wardriving_history_reset(subghz->history);
-    subghz->history_full = false; // for the LED, until Read looks again
     furi_mutex_release(subghz->history_mutex);
 
     if(subghz_scene_need_saving_leaves(subghz)) {
-        subghz_wardriving_txrx_set_default_preset(subghz->txrx, subghz->last_settings->frequency);
         scene_manager_search_and_switch_to_previous_scene(subghz->scene_manager, SubGhzSceneStart);
     } else {
         scene_manager_previous_scene(subghz->scene_manager);
@@ -87,10 +85,7 @@ bool subghz_scene_need_saving_on_event(void* context, SceneManagerEvent event) {
         if(scene_manager_get_scene_state(subghz->scene_manager, SubGhzSceneNeedSaving)) {
             return true;
         }
-        if(event.event == SUBGHZ_PANEL_HELD) {
-            if(subghz_panel_take_held(subghz->panel)) subghz_scene_need_saving_go_on(subghz);
-            return true;
-        } else if(event.event == SUBGHZ_PANEL_KEY(InputKeyLeft, InputTypeShort)) {
+        if(event.event == SUBGHZ_PANEL_KEY(InputKeyLeft, InputTypeShort)) {
             scene_manager_previous_scene(subghz->scene_manager);
             return true;
         } else if(event.event == SUBGHZ_PANEL_KEY(InputKeyOk, InputTypeShort)) {
@@ -98,6 +93,10 @@ bool subghz_scene_need_saving_on_event(void* context, SceneManagerEvent event) {
             return true;
         }
     } else if(event.type == SceneManagerEventTypeTick) {
+        if(subghz_panel_take_held(subghz->panel)) {
+            subghz_scene_need_saving_go_on(subghz);
+            return true;
+        }
         // Behind "Clear list?" new ones still come in
         furi_mutex_acquire(subghz->history_mutex, FuriWaitForever);
         subghz_scene_need_saving_count(subghz, subghz_panel_lock(subghz->panel));

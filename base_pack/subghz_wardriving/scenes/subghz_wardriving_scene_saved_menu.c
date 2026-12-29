@@ -10,18 +10,14 @@ static const uint32_t rows[] = {
 
 void subghz_scene_saved_menu_on_enter(void* context) {
     SubGhz* subghz = context;
-    FuriString* name = furi_string_alloc();
-    path_extract_filename(subghz->file_path, name, true);
-
     SubGhzPanelModel* model = subghz_panel_open(subghz->panel, subghz_screen_file);
-    strlcpy(model->title, furi_string_get_cstr(name), sizeof(model->title));
+    subghz_file_name_get(subghz, model->title, sizeof(model->title));
     model->rows = model->count = COUNT_OF(rows);
     model->list.selected =
         scene_manager_get_scene_state(subghz->scene_manager, SubGhzSceneSavedMenu);
     model->heard = subghz->file_point;
     subghz_panel_set_gps(subghz, model);
     subghz_panel_unlock(subghz->panel);
-    furi_string_free(name);
 
     view_dispatcher_switch_to_view(subghz->view_dispatcher, SubGhzViewIdPanel);
 }

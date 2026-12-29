@@ -2,32 +2,32 @@
 
 #include <furi/core/log.h>
 #include <subghz/types.h>
-#include <lib/toolbox/path.h>
 #include "subghz_wardriving_i.h"
 
 #include <expansion/expansion.h>
 
 #define TAG "SubGhzWarDrivingApp"
 
-bool subghz_custom_event_callback(void* context, uint32_t event) {
+static bool subghz_custom_event_callback(void* context, uint32_t event) {
     furi_assert(context);
     SubGhz* subghz = context;
     return scene_manager_handle_custom_event(subghz->scene_manager, event);
 }
 
-bool subghz_back_event_callback(void* context) {
+static bool subghz_back_event_callback(void* context) {
     furi_assert(context);
     SubGhz* subghz = context;
     return scene_manager_handle_back_event(subghz->scene_manager);
 }
 
-void subghz_tick_event_callback(void* context) {
+static void subghz_tick_event_callback(void* context) {
     furi_assert(context);
     SubGhz* subghz = context;
     subghz_radio_tick(subghz);
     subghz_rx_tick(subghz);
-    subghz_autosave(subghz);
     scene_manager_handle_tick_event(subghz->scene_manager);
+    // Last: it can take a while, and the scenes count on it that all keys are read by now
+    subghz_autosave(subghz);
 }
 
 SubGhz* subghz_alloc() {
@@ -37,12 +37,9 @@ SubGhz* subghz_alloc() {
     furi_record_close(RECORD_EXPANSION);
 
     subghz->file_path = furi_string_alloc();
-    subghz->file_path_tmp = furi_string_alloc();
 
     Storage* storage = furi_record_open(RECORD_STORAGE);
-    storage_simply_mkdir(storage, EXT_PATH("subghz"));
-    storage_simply_mkdir(storage, SUBGHZ_WARDR_APP_FOLDER);
-    storage_simply_mkdir(storage, SUBGHZ_WARDR_APP_FOLDER "/autosaved");
+    subghz_make_folders(storage);
     furi_record_close(RECORD_STORAGE);
 
     // GUI
@@ -97,12 +94,9 @@ SubGhz* subghz_alloc() {
         SubGhzViewIdVariableItemList,
         variable_item_list_get_view(subghz->variable_item_list));
 
-    //init TxRx & Protocol & History & KeyBoard
-    subghz_unlock(subghz);
-
     SubGhzSetting* setting = subghz_wardriving_txrx_get_setting(subghz->txrx);
 
-    // Load last used values for Read, Read RAW, etc. or default
+    // Load last used values for Read or default
     subghz->last_settings = subghz_wardriving_last_settings_alloc();
     size_t preset_count = subghz_setting_get_preset_count(setting);
     subghz_wardriving_last_settings_load(subghz->last_settings, preset_count);
@@ -135,8 +129,6 @@ SubGhz* subghz_alloc() {
         subghz->last_settings->tx_power);
     subghz->history = subghz_wardriving_history_alloc();
     subghz->history_mutex = furi_mutex_alloc(FuriMutexTypeNormal);
-
-    subghz_rx_key_state_set(subghz, SubGhzRxKeyStateIDLE);
 
     subghz->ignore_list = subghz_ignore_list_alloc();
 
@@ -202,7 +194,6 @@ void subghz_free(SubGhz* subghz) {
 
     // Path strings
     furi_string_free(subghz->file_path);
-    furi_string_free(subghz->file_path_tmp);
 
     // GPS
     subghz_gps_stop(subghz->gps);
@@ -233,6 +224,9 @@ int32_t subghz_app() {
     view_dispatcher_run(subghz->view_dispatcher);
     // Closed over USB: the open scene still has a send to end or settings to save
     scene_manager_stop(subghz->scene_manager);
+    // and a signal may still wait for the tick
+    subghz_wardriving_txrx_stop(subghz->txrx);
+    subghz_autosave(subghz);
 
     if(subghz->timer) {
         furi_timer_stop(subghz->timer);

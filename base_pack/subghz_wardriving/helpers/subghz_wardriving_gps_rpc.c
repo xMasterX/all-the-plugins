@@ -15,15 +15,11 @@ static void subghz_gps_rpc_callback(GpsStatus status, const GpsLocation* locatio
     if(status == GpsStatusOk && location) {
         const SubGhzGeoPoint point = {location->latitude * 1e-7f, location->longitude * 1e-7f};
         facts->satellites = location->satellites;
-        if(subghz_geo_is_known(point)) {
-            // A phone sends no time
-            DateTime datetime;
-            furi_hal_rtc_get_datetime(&datetime);
-            facts->point = point;
-            facts->time = (SubGhzGpsTime){datetime.hour, datetime.minute, datetime.second};
-            facts->point_at = furi_get_tick();
-            facts->point_seen = true;
-        }
+        // A phone sends no time
+        DateTime datetime;
+        furi_hal_rtc_get_datetime(&datetime);
+        const SubGhzGpsTime time = {datetime.hour, datetime.minute, datetime.second};
+        subghz_gps_facts_set_point(facts, point, time);
     } else {
         // Turned off or forbidden: that is news, unlike a pause
         facts->point_seen = false;
@@ -52,9 +48,19 @@ static void subghz_gps_rpc_poll(void* context) {
     }
 }
 
+static void subghz_gps_rpc_deinit(SubGhzGPS* subghz_gps) {
+    furi_timer_stop(subghz_gps->rpc_timer);
+    furi_timer_free(subghz_gps->rpc_timer);
+
+    gps_stop_stream(subghz_gps->rpc);
+    gps_set_location_callback(subghz_gps->rpc, NULL, NULL);
+    furi_record_close(RECORD_GPS);
+}
+
 SubGhzGPS* subghz_gps_rpc_start(void) {
     SubGhzGPS* subghz_gps = malloc(sizeof(SubGhzGPS));
     subghz_gps->protocol = SubGhzGpsProtocolRpc;
+    subghz_gps->deinit = subghz_gps_rpc_deinit;
     subghz_gps->mutex = furi_mutex_alloc(FuriMutexTypeNormal);
     subghz_gps_facts_reset(&subghz_gps->facts, furi_get_tick());
 
@@ -67,18 +73,4 @@ SubGhzGPS* subghz_gps_rpc_start(void) {
     furi_timer_start(subghz_gps->rpc_timer, furi_ms_to_ticks(RPC_POLL_PERIOD_MS));
 
     return subghz_gps;
-}
-
-void subghz_gps_rpc_stop(SubGhzGPS* subghz_gps) {
-    furi_assert(subghz_gps);
-
-    furi_timer_stop(subghz_gps->rpc_timer);
-    furi_timer_free(subghz_gps->rpc_timer);
-
-    gps_stop_stream(subghz_gps->rpc);
-    gps_set_location_callback(subghz_gps->rpc, NULL, NULL);
-    furi_record_close(RECORD_GPS);
-
-    furi_mutex_free(subghz_gps->mutex);
-    free(subghz_gps);
 }

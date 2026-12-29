@@ -65,7 +65,7 @@ const char* subghz_tx_error_text(SubGhzTxRxStartTxState state) {
     case SubGhzTxRxStartTxStateErrorOnlyRx:
         return "Blocked";
     case SubGhzTxRxStartTxStateErrorNoEncoder:
-        return "Receive only";
+        return "Not supported";
     case SubGhzTxRxStartTxStateErrorNoAnswer:
         return "No answer";
     case SubGhzTxRxStartTxStateErrorNoMemory:
@@ -169,11 +169,9 @@ void subghz_signal_release(SubGhz* subghz) {
     subghz_block_generic_global.endless_tx = false;
 }
 
-bool subghz_signal_sending(SubGhz* subghz) {
-    furi_assert(subghz);
-    if(subghz->state_notifications != SubGhzNotificationStateTx) return false;
+bool subghz_signal_tick(SubGhz* subghz) {
     if(subghz_tx_is_running(subghz)) return true;
-    subghz_rx_restart(subghz);
+    subghz_signal_stop(subghz);
     return false;
 }
 
@@ -198,11 +196,27 @@ void subghz_rx_restart(SubGhz* subghz) {
     subghz->state_notifications = SubGhzNotificationStateRx;
 }
 
+void subghz_radio_stop(SubGhz* subghz) {
+    furi_assert(subghz);
+    subghz_signal_release(subghz);
+    subghz_wardriving_txrx_stop(subghz->txrx);
+    subghz->state_notifications = SubGhzNotificationStateIDLE;
+}
+
+bool subghz_list_is_full(SubGhz* subghz) {
+    furi_assert(subghz);
+    return !subghz->last_settings->delete_old_signals &&
+           subghz_wardriving_history_was_full(subghz->history);
+}
+
 void subghz_radio_tick(SubGhz* subghz) {
     furi_assert(subghz);
-    if(!subghz_wardriving_txrx_radio_device_is_lost(subghz->txrx)) return;
+    if((subghz->txrx->txrx_state != SubGhzTxRxStateRx) ||
+       !subghz_wardriving_txrx_radio_device_is_lost(subghz->txrx)) {
+        return;
+    }
     subghz_wardriving_txrx_stop(subghz->txrx);
-    subghz_wardriving_txrx_radio_device_set(subghz->txrx, SubGhzRadioDeviceTypeInternal);
+    subghz_wardriving_txrx_radio_device_drop_external(subghz->txrx);
     subghz_rx_restart(subghz);
     subghz_view_receiver_show_message(
         subghz->subghz_receiver, "Module lost", "now internal", true);
@@ -211,7 +225,7 @@ void subghz_radio_tick(SubGhz* subghz) {
 
 // Green: signals get a position, red: they do not, cyan: GPS is off, dark: the list has no room
 static void subghz_rx_blink(SubGhz* subghz) {
-    if(subghz->history_full) return;
+    if(subghz_list_is_full(subghz)) return;
     const SubGhzGpsState state = subghz_gps_get_report(subghz).state;
     notification_message(
         subghz->notifications,
@@ -233,9 +247,9 @@ void subghz_rx_tick(SubGhz* subghz) {
                           SubGhzSceneReceiver;
         notification_message(
             subghz->notifications,
-            !read                    ? &sequence_blink_green_100 :
-            subghz_is_locked(subghz) ? &subghz_sequence_rx_locked :
-                                       &subghz_sequence_rx);
+            !read          ? &sequence_blink_green_100 :
+            subghz->locked ? &subghz_sequence_rx_locked :
+                             &subghz_sequence_rx);
         subghz->state_notifications = SubGhzNotificationStateRx;
     }
 }
@@ -314,7 +328,7 @@ void subghz_settings_save(SubGhz* subghz) {
     }
 }
 
-bool subghz_key_load(SubGhz* subghz, const char* file_path) {
+static bool subghz_key_load(SubGhz* subghz, const char* file_path) {
     furi_assert(subghz);
     furi_assert(file_path);
 
@@ -330,6 +344,7 @@ bool subghz_key_load(SubGhz* subghz, const char* file_path) {
         stream_clean(flipper_format_get_raw_stream(fff_data));
         if(!flipper_format_file_open_existing(fff_data_file, file_path)) {
             FURI_LOG_E(TAG, "Error open file %s", file_path);
+            error = "Cannot open\nfile";
             break;
         }
 
@@ -363,8 +378,7 @@ bool subghz_key_load(SubGhz* subghz, const char* file_path) {
         }
 
         furi_string_set_str(
-            temp_str,
-            subghz_wardriving_txrx_get_preset_name(subghz->txrx, furi_string_get_cstr(temp_str)));
+            temp_str, subghz_wardriving_txrx_get_preset_name(furi_string_get_cstr(temp_str)));
         if(furi_string_empty(temp_str)) break;
         SubGhzSetting* setting = subghz_wardriving_txrx_get_setting(subghz->txrx);
 
@@ -402,19 +416,8 @@ bool subghz_key_load(SubGhz* subghz, const char* file_path) {
         size_t preset_index =
             subghz_setting_get_inx_preset_by_name(setting, furi_string_get_cstr(temp_str));
 
-        //Edit TX power, if necessary.
-        uint8_t* preset_data = subghz_setting_get_preset_data(setting, preset_index);
-        size_t preset_data_size = subghz_setting_get_preset_data_size(setting, preset_index);
-        subghz_wardriving_txrx_set_tx_power(
-            preset_data, preset_data_size, subghz->last_settings->tx_power);
-
-        //Set the Updated Preset.
-        subghz_wardriving_txrx_set_preset(
-            subghz->txrx,
-            furi_string_get_cstr(temp_str),
-            temp_data32,
-            preset_data,
-            preset_data_size);
+        subghz_wardriving_txrx_set_preset_internal(
+            subghz->txrx, temp_data32, preset_index, subghz->last_settings->tx_power);
 
         //Load protocol
         if(!flipper_format_read_string(fff_data_file, "Protocol", temp_str)) {
@@ -485,65 +488,77 @@ static bool subghz_write_signal(
     return written;
 }
 
+void subghz_make_folders(Storage* storage) {
+    storage_simply_mkdir(storage, EXT_PATH("subghz"));
+    storage_simply_mkdir(storage, SUBGHZ_WARDR_APP_FOLDER);
+    storage_simply_mkdir(storage, SUBGHZ_WARDR_APP_FOLDER "/autosaved");
+}
+
 bool subghz_save_protocol_to_file(
     FlipperFormat* flipper_format,
     SubGhzGeoPoint point,
-    const char* dev_file_name) {
+    const char* dev_file_name,
+    bool replaces) {
     furi_assert(flipper_format);
     furi_assert(dev_file_name);
 
     Storage* storage = furi_record_open(RECORD_STORAGE);
-    FuriString* file_dir = furi_string_alloc();
-    path_extract_dirname(dev_file_name, file_dir);
 
     //removing additional fields
     flipper_format_delete_key(flipper_format, "Repeat");
     //flipper_format_delete_key(flipper_format, "Manufacture");
 
-    bool saved = false;
     // Not over a file that is there: that one stays as it is until all of the new one is written
     FuriString* part = furi_string_alloc_set_str(dev_file_name);
-    const bool replaces = storage_file_exists(storage, dev_file_name);
     if(replaces) furi_string_cat_str(part, ".part");
     const char* part_path = furi_string_get_cstr(part);
-    // It makes only the last folder of a path
-    storage_simply_mkdir(storage, SUBGHZ_WARDR_APP_FOLDER);
-    if(storage_simply_mkdir(storage, furi_string_get_cstr(file_dir))) {
+    bool saved = subghz_write_signal(flipper_format, point, storage, part_path);
+    if(!saved) {
+        // Another card since the app was started?
+        subghz_make_folders(storage);
         saved = subghz_write_signal(flipper_format, point, storage, part_path);
-        if(!saved) {
-            // Half a signal would look saved
-            storage_simply_remove(storage, part_path);
-        } else if(replaces) {
-            saved = storage_common_rename(storage, part_path, dev_file_name) == FSE_OK;
-        }
+    }
+    if(!saved) {
+        // Half a signal would look saved
+        storage_simply_remove(storage, part_path);
+    } else if(replaces) {
+        saved = storage_common_rename(storage, part_path, dev_file_name) == FSE_OK;
     }
 
     furi_string_free(part);
-    furi_string_free(file_dir);
     furi_record_close(RECORD_STORAGE);
     return saved;
 }
 
-void subghz_file_name_clean(char* name) {
+void subghz_file_name_make(SubGhz* subghz, uint16_t idx, bool detailed, char* name) {
+    furi_assert(subghz);
+    const char* prefix = subghz->last_settings->protocol_file_names ?
+                             subghz_wardriving_history_get_protocol_name(subghz->history, idx) :
+                             SUBGHZ_APP_FILENAME_PREFIX;
+    DateTime time = subghz_wardriving_history_get_datetime(subghz->history, idx);
+    if(detailed) {
+        name_generator_make_detailed_datetime(name, SUBGHZ_MAX_LEN_NAME, prefix, &time);
+    } else {
+        name_generator_make_auto_datetime(name, SUBGHZ_MAX_LEN_NAME, prefix, &time);
+    }
+    // "Telcoma/Cardin EDGE" would be a file in another folder
     for(char* c = name; (c = strchr(c, '/')) != NULL; c++) {
         *c = '_';
     }
 }
 
-const char* subghz_file_name_prefix(SubGhz* subghz, uint16_t idx) {
+void subghz_file_name_get(SubGhz* subghz, char* name, size_t size) {
     furi_assert(subghz);
-    return subghz->last_settings->protocol_file_names ?
-               subghz_wardriving_history_get_protocol_name(subghz->history, idx) :
-               SUBGHZ_APP_FILENAME_PREFIX;
+    FuriString* text = furi_string_alloc();
+    path_extract_filename(subghz->file_path, text, true);
+    strlcpy(name, furi_string_get_cstr(text), size);
+    furi_string_free(text);
 }
 
 bool subghz_save_history_item(SubGhz* subghz, uint16_t idx, const char* folder) {
     furi_assert(subghz);
     char file[SUBGHZ_MAX_LEN_NAME] = {0};
-    const char* prefix = subghz_file_name_prefix(subghz, idx);
-    DateTime time = subghz_wardriving_history_get_datetime(subghz->history, idx);
-    name_generator_make_detailed_datetime(file, sizeof(file), prefix, &time);
-    subghz_file_name_clean(file);
+    subghz_file_name_make(subghz, idx, true, file);
 
     // One that is not taken
     const char* extension = SUBGHZ_APP_FILENAME_EXTENSION;
@@ -557,7 +572,8 @@ bool subghz_save_history_item(SubGhz* subghz, uint16_t idx, const char* folder) 
     const bool saved = subghz_save_protocol_to_file(
         subghz_wardriving_history_get_raw_data(subghz->history, idx),
         subghz_wardriving_history_get_point(subghz->history, idx),
-        furi_string_get_cstr(path));
+        furi_string_get_cstr(path),
+        false);
     furi_string_free(path);
     subghz_wardriving_history_set_save_state(
         subghz->history, idx, saved ? SubGhzSaveStateSaved : SubGhzSaveStateNone);
@@ -617,26 +633,16 @@ bool subghz_load_protocol_from_file(SubGhz* subghz) {
     return res;
 }
 
-bool subghz_rename_file(SubGhz* subghz) {
+bool subghz_rename_file(SubGhz* subghz, const char* path) {
     furi_assert(subghz);
-    bool ret = true;
-
     Storage* storage = furi_record_open(RECORD_STORAGE);
-
-    if(furi_string_cmp(subghz->file_path_tmp, subghz->file_path)) {
-        FS_Error fs_result = storage_common_rename(
-            storage,
-            furi_string_get_cstr(subghz->file_path_tmp),
-            furi_string_get_cstr(subghz->file_path));
-
-        if(fs_result != FSE_OK) {
-            dialog_message_show_storage_error(subghz->dialogs, "Cannot rename\n file/directory");
-            ret = false;
-        }
-    }
+    const bool renamed =
+        storage_common_rename(storage, furi_string_get_cstr(subghz->file_path), path) == FSE_OK;
     furi_record_close(RECORD_STORAGE);
-
-    return ret;
+    if(!renamed) {
+        dialog_message_show_storage_error(subghz->dialogs, "Cannot rename\n file/directory");
+    }
+    return renamed;
 }
 
 bool subghz_delete_file(SubGhz* subghz) {
@@ -654,34 +660,4 @@ bool subghz_delete_file(SubGhz* subghz) {
 void subghz_file_name_clear(SubGhz* subghz) {
     furi_assert(subghz);
     furi_string_set(subghz->file_path, SUBGHZ_WARDR_APP_FOLDER);
-    furi_string_reset(subghz->file_path_tmp);
-}
-
-bool subghz_path_is_file(FuriString* path) {
-    return furi_string_end_with(path, SUBGHZ_APP_FILENAME_EXTENSION);
-}
-
-void subghz_lock(SubGhz* subghz) {
-    furi_assert(subghz);
-    subghz->lock = SubGhzLockOn;
-}
-
-void subghz_unlock(SubGhz* subghz) {
-    furi_assert(subghz);
-    subghz->lock = SubGhzLockOff;
-}
-
-bool subghz_is_locked(SubGhz* subghz) {
-    furi_assert(subghz);
-    return subghz->lock == SubGhzLockOn;
-}
-
-void subghz_rx_key_state_set(SubGhz* subghz, SubGhzRxKeyState state) {
-    furi_assert(subghz);
-    subghz->rx_key_state = state;
-}
-
-SubGhzRxKeyState subghz_rx_key_state_get(SubGhz* subghz) {
-    furi_assert(subghz);
-    return subghz->rx_key_state;
 }

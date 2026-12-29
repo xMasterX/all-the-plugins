@@ -1,7 +1,7 @@
 #include "../subghz_wardriving_i.h" // IWYU pragma: keep
 #include "../helpers/subghz_wardriving_custom_event.h"
 
-void subghz_scene_delete_success_popup_callback(void* context) {
+static void subghz_scene_delete_success_popup_callback(void* context) {
     SubGhz* subghz = context;
     view_dispatcher_send_custom_event(
         subghz->view_dispatcher, SubGhzCustomEventSceneDeleteSuccess);

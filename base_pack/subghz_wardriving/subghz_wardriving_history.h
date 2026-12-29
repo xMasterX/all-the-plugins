@@ -1,7 +1,6 @@
 
 #pragma once
 
-#include <math.h>
 #include <furi.h>
 #include <furi_hal.h>
 #include <lib/flipper_format/flipper_format.h>
@@ -121,7 +120,7 @@ SubGhzHistoryRoom subghz_wardriving_history_get_room(SubGhzHistory* instance);
 bool subghz_wardriving_history_is_echo(SubGhzHistory* instance, void* context);
 
 /** Instead of adding a signal that is in the list already, count it there, move it to the end and
- * set its time and position. Keeps no memory, but needs some to compare
+ * set its time, and its position if one is known. Keeps no memory, but needs some to compare
  *
  * @param instance - SubGhzHistory instance
  * @param context  - SubGhzProtocolCommon context
@@ -169,6 +168,9 @@ void subghz_wardriving_history_remove_duplicates(SubGhzHistory* instance);
 
 // Check if memory/history is full
 bool subghz_wardriving_history_full(SubGhzHistory* instance, uint8_t type);
+
+/** What the last of these looks found, without another one: the answer moves with the heap */
+bool subghz_wardriving_history_was_full(SubGhzHistory* instance);
 
 // Is what the history is short of plain heap, which dropping a record always returns, or a
 // block wide enough for a big signal, which dropping small ones never gives?

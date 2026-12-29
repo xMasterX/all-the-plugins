@@ -32,7 +32,6 @@ struct SubGhzPanelModel {
     bool external; // radio module
     bool asks_to_hold; // Right only counts when it is held until the bar is full
     InkHold hold;
-    bool held; // until the bar was full, and not let go since
 
     char title[64];
     char info[24];
@@ -49,9 +48,6 @@ struct SubGhzPanelModel {
  * it reaches the scene as SceneManagerEventTypeBack */
 #define SUBGHZ_PANEL_KEY(key, type) \
     ((uint32_t)(SUBGHZ_PANEL_EVENT + (key) * InputTypeMAX + (type)))
-
-/** Right was held until the bar was full. Act on it if subghz_panel_take_held() agrees */
-#define SUBGHZ_PANEL_HELD SUBGHZ_PANEL_KEY(InputKeyMAX, 0)
 
 typedef void (*SubGhzPanelCallback)(void* context, uint32_t event);
 
@@ -70,6 +66,6 @@ void subghz_panel_unlock(SubGhzPanel* panel);
 
 uint16_t subghz_panel_get_selected(SubGhzPanel* panel);
 
-/** Is Right still down? The event waits behind a slow card, and then a tap looks like a hold: the
- * bar goes on filling until the release is read. True once per hold */
+/** Was Right held until the bar was full? True once per hold. Only ask on the tick, it comes after
+ * all keys are read: behind a slow card the bar goes on filling until the release is */
 bool subghz_panel_take_held(SubGhzPanel* panel);

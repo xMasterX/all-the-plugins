@@ -11,7 +11,7 @@
 #define PLUGIN_BLOCK (4 * 1024)
 #define PLUGIN_HEAP  (10 * 1024)
 
-SubGhzGPS*
+static SubGhzGPS*
     subghz_gps_plugin_start(SubGhzGpsProtocol protocol, uint32_t baudrate, SubGhzGpsPins pins) {
     if((memmgr_heap_get_max_free_block() < PLUGIN_BLOCK) ||
        (memmgr_get_free_heap() < PLUGIN_HEAP)) {
@@ -38,20 +38,12 @@ SubGhzGPS*
     return subghz_gps;
 }
 
-void subghz_gps_plugin_stop(SubGhzGPS* subghz_gps) {
-    subghz_gps->deinit(subghz_gps);
-    plugin_manager_free(subghz_gps->plugin);
-    furi_mutex_free(subghz_gps->mutex);
-    free(subghz_gps);
-}
-
 void subghz_gps_stop(SubGhzGPS* subghz_gps) {
     if(!subghz_gps) return;
-    if(subghz_gps->plugin) {
-        subghz_gps_plugin_stop(subghz_gps);
-    } else {
-        subghz_gps_rpc_stop(subghz_gps);
-    }
+    subghz_gps->deinit(subghz_gps);
+    if(subghz_gps->plugin) plugin_manager_free(subghz_gps->plugin);
+    furi_mutex_free(subghz_gps->mutex);
+    free(subghz_gps);
 }
 
 SubGhzGPS* subghz_gps_apply(
@@ -59,7 +51,7 @@ SubGhzGPS* subghz_gps_apply(
     SubGhzGpsProtocol protocol,
     uint32_t baudrate,
     SubGhzGpsPins pins) {
-    const bool wired = protocol >= SubGhzGpsProtocolNmea;
+    const bool wired = subghz_gps_is_wired(protocol);
     if(current && (current->protocol == protocol) &&
        (!wired || ((current->baudrate == baudrate) && (current->pins == pins)))) {
         return current;

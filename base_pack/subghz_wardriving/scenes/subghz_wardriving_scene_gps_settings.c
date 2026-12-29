@@ -16,7 +16,7 @@ static const char* const source_text[SubGhzGpsProtocolCount] = {"OFF", "Phone", 
 static const char* const pins_text[SubGhzGpsPinsCount] = {"13,14", "15,16"};
 
 static void subghz_scene_gps_settings_lock_rows(SubGhz* subghz) {
-    const bool wired = subghz->last_settings->gps_protocol >= SubGhzGpsProtocolNmea;
+    const bool wired = subghz_gps_is_wired(subghz->last_settings->gps_protocol);
     variable_item_set_locked(
         variable_item_list_get(subghz->variable_item_list, SubGhzGpsSettingBaudrate),
         !wired,

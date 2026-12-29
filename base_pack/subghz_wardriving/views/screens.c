@@ -180,7 +180,7 @@ void subghz_screen_start(Canvas* canvas, const SubGhzPanelModel* model) {
 
 void subghz_screen_gps(Canvas* canvas, const SubGhzPanelModel* model) {
     const SubGhzGpsTime* time = &model->gps.time;
-    const bool module = model->source.protocol >= SubGhzGpsProtocolNmea;
+    const bool module = subghz_gps_is_wired(model->source.protocol);
     char info[24];
     if((model->gps.state == SubGhzGpsStateReady) && (time->hour >= 0)) {
         snprintf(
@@ -318,11 +318,12 @@ static void draw_file_header(Canvas* canvas, const char* name) {
     ink_header(canvas, NULL, NULL);
     canvas_set_font(canvas, FontSecondary);
     int32_t x = 2;
-    if(canvas_string_width(canvas, name) > INK_W - 4) {
+    int32_t width = canvas_string_width(canvas, name);
+    if(width > INK_W - 4) {
         canvas_draw_str(canvas, x, 10, "..");
         x += 6;
-        while(canvas_string_width(canvas, name) > INK_W - 12) {
-            name++;
+        while(width > INK_W - 12) {
+            width -= canvas_glyph_width(canvas, (uint8_t)*name++);
         }
     }
     canvas_draw_str(canvas, x, 10, name);

@@ -17,8 +17,6 @@
 #include <gui/modules/text_input.h>
 
 #include "scenes/subghz_wardriving_scene.h"
-#include <lib/subghz/subghz_worker.h>
-#include <lib/subghz/subghz_file_encoder_worker.h>
 #include <lib/subghz/subghz_ignore_list.h>
 #include <lib/subghz/subghz_setting.h>
 #include <lib/subghz/receiver.h>
@@ -29,8 +27,6 @@
 
 #include <gui/modules/variable_item_list.h>
 #include <lib/toolbox/path.h>
-
-#include <power/power_service/power.h>
 
 #include "helpers/subghz_wardriving_txrx.h"
 #include "helpers/subghz_wardriving_gps.h"
@@ -55,7 +51,6 @@ struct SubGhz {
     TextInput* text_input;
     DialogsApp* dialogs;
     FuriString* file_path;
-    FuriString* file_path_tmp;
     char file_name_tmp[SUBGHZ_MAX_LEN_NAME];
     SubGhzNotificationState state_notifications;
 
@@ -67,7 +62,7 @@ struct SubGhz {
     // The list of the Sub-GHz app, with a switch of our own in last_settings
     SubGhzIgnoreList* ignore_list;
 
-    SubGhzLock lock;
+    bool locked;
 
     SubGhzRxKeyState rx_key_state;
 
@@ -80,9 +75,6 @@ struct SubGhz {
     // The signal that is open or being sent, 0 for none. New ones never push it out
     uint16_t open_id;
 
-    // No room at the last status update. The answer moves with the heap, so asking again for the
-    // LED could contradict the screen
-    bool history_full;
     SubGhzGPS* gps;
 
     // Of the opened file
@@ -128,20 +120,27 @@ void subghz_signal_tune(SubGhz* subghz, uint16_t idx);
  * Receives again if that fails */
 bool subghz_signal_send(SubGhz* subghz);
 
-/** OK was let go: the signal is sent to its end, subghz_signal_sending() tells when that is */
+/** OK was let go: the signal is sent to its end, subghz_signal_tick() tells when that is */
 void subghz_signal_release(SubGhz* subghz);
 
 /** Call on every tick. Receives again once everything is sent
  *
  * @return true for as long as the radio sends
  */
-bool subghz_signal_sending(SubGhz* subghz);
+bool subghz_signal_tick(SubGhz* subghz);
 
 /** Stop at once, wherever the signal is, and receive again */
 void subghz_signal_stop(SubGhz* subghz);
 
 /** Receive on the frequency and modulation set for Read, not those of the last opened signal */
 void subghz_rx_restart(SubGhz* subghz);
+
+/** Neither send nor receive */
+void subghz_radio_stop(SubGhz* subghz);
+
+/** Is there no room for the next signal, and no old one that gives way? As the last look at the
+ * memory found it: the LED must not say something else than the screen */
+bool subghz_list_is_full(SubGhz* subghz);
 
 /** Go on with the radio inside if the module is gone while it receives: that reads back as a steady
  * signal level, so nothing else would tell. Called on every tick */
@@ -177,17 +176,24 @@ VariableItem* subghz_row_add_switch(SubGhz* subghz, const char* label, bool* val
 /** Write the settings, and say so if that fails */
 void subghz_settings_save(SubGhz* subghz);
 
-bool subghz_key_load(SubGhz* subghz, const char* file_path);
+/** The folders of the app, also on a card that was put in later */
+void subghz_make_folders(Storage* storage);
+
+/** @param replaces  there is a file of that name already */
 bool subghz_save_protocol_to_file(
     FlipperFormat* flipper_format,
     SubGhzGeoPoint point,
-    const char* dev_file_name);
+    const char* dev_file_name,
+    bool replaces);
 
-/** What the name of a new file starts with. Called with history_mutex held or RX stopped */
-const char* subghz_file_name_prefix(SubGhz* subghz, uint16_t idx);
+/** A name for a new file, SUBGHZ_MAX_LEN_NAME long. Called with history_mutex held or RX stopped
+ *
+ * @param detailed  with the time even if the names of the Flipper are set to random words
+ */
+void subghz_file_name_make(SubGhz* subghz, uint16_t idx, bool detailed, char* name);
 
-/** "Telcoma/Cardin EDGE" would be a file in another folder */
-void subghz_file_name_clean(char* name);
+/** The name of the opened file without its extension */
+void subghz_file_name_get(SubGhz* subghz, char* name, size_t size);
 
 /** Save a signal of the list under a name made from its time. Called with history_mutex held */
 bool subghz_save_history_item(SubGhz* subghz, uint16_t idx, const char* folder);
@@ -195,17 +201,9 @@ bool subghz_save_history_item(SubGhz* subghz, uint16_t idx, const char* folder);
 /** Write the signals that wait for it. Called on every tick */
 void subghz_autosave(SubGhz* subghz);
 bool subghz_load_protocol_from_file(SubGhz* subghz);
-bool subghz_rename_file(SubGhz* subghz);
+bool subghz_rename_file(SubGhz* subghz, const char* path);
 bool subghz_delete_file(SubGhz* subghz);
 void subghz_file_name_clear(SubGhz* subghz);
-bool subghz_path_is_file(FuriString* path);
-
-void subghz_lock(SubGhz* subghz);
-void subghz_unlock(SubGhz* subghz);
-bool subghz_is_locked(SubGhz* subghz);
-
-void subghz_rx_key_state_set(SubGhz* subghz, SubGhzRxKeyState state);
-SubGhzRxKeyState subghz_rx_key_state_get(SubGhz* subghz);
 
 extern const NotificationSequence subghz_sequence_rx;
 extern const NotificationSequence subghz_sequence_rx_locked;

@@ -14,15 +14,6 @@ static void subghz_gps_uart_message(SubGhzGpsFacts* facts) {
     facts->bytes_unread = 0;
 }
 
-static void
-    subghz_gps_uart_point(SubGhzGpsFacts* facts, SubGhzGeoPoint point, SubGhzGpsTime time) {
-    if(!subghz_geo_is_known(point)) return;
-    facts->point = point;
-    facts->time = time;
-    facts->point_at = furi_get_tick();
-    facts->point_seen = true;
-}
-
 static void subghz_gps_uart_parse_nmea(SubGhzGPS* subghz_gps, const char* line) {
     const enum minmea_sentence_id id = minmea_sentence_id(line, false);
     if(id == MINMEA_INVALID) return;
@@ -61,7 +52,7 @@ static void subghz_gps_uart_parse_nmea(SubGhzGPS* subghz_gps, const char* line) 
     subghz_gps_uart_message(&subghz_gps->facts);
     if(satellites >= 0) subghz_gps->facts.satellites = satellites;
     if(valid) {
-        subghz_gps_uart_point(
+        subghz_gps_facts_set_point(
             &subghz_gps->facts,
             (SubGhzGeoPoint){minmea_tocoord(latitude), minmea_tocoord(longitude)},
             (SubGhzGpsTime){time->hours, time->minutes, time->seconds});
@@ -99,7 +90,7 @@ static void subghz_gps_uart_ubox_byte(SubGhzGPS* subghz_gps, uint8_t byte) {
     if(result == UboxRxResultPvt) {
         subghz_gps->facts.satellites = pvt.sats;
         if(pvt.valid) {
-            subghz_gps_uart_point(
+            subghz_gps_facts_set_point(
                 &subghz_gps->facts,
                 (SubGhzGeoPoint){pvt.lat * 1e-7f, pvt.lon * 1e-7f},
                 (SubGhzGpsTime){pvt.time_valid ? pvt.hour : -1, pvt.min, pvt.sec});

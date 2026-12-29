@@ -54,6 +54,8 @@ void subghz_view_receiver_show_message(
     const char* info,
     bool failure);
 
+void subghz_view_receiver_drop_message(SubGhzViewReceiver* subghz_receiver);
+
 void subghz_view_receiver_set_lock(SubGhzViewReceiver* subghz_receiver, bool lock);
 
 /** Show the signals of history. Call it after every change there, with history_mutex held or RX

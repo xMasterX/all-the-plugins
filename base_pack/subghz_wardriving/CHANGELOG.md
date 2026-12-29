@@ -2,7 +2,7 @@
 
 New screens, made with [Ink](https://github.com/DarkFlippers/flipper-ink). The scanning screen keeps its look and its meter.
 
-- The app says what GPS is doing and what is wrong with it: on the start menu, in the list, in `Geo` and on a new `GPS` screen (Right in the start menu, or `Config` > `GPS`). Its settings moved there from `Radio Settings` and work at once. If the data of a module cannot be read, `Next baud` tries the next speed.
+- The app says what GPS is doing and what is wrong with it: on the start menu, in the list, in `Geo` and on a new `GPS` screen (Right in the start menu, or `Config` > `GPS`). Its settings moved there from `Radio Settings` and work at once; the source `RPC` is now called `Phone`. If the data of a module cannot be read, `Next baud` tries the next speed.
 - The list shows the serial number of each remote, or its code if it has none, and how far you are from where you heard it.
 - `Geo` shows how far it is to where you heard a signal, with an arrow. North is up: the arrow does not turn with the Flipper.
 - Holding Right in the list fills a bar, and the signal is deleted when it is full. Let go earlier to keep it.
@@ -20,7 +20,8 @@ Fixed in the list and in saving:
 - Autosave did not notice when a signal could not be written, for example on a full SD card. A failed save could also leave half a file.
 - If the new counter could not be saved after `Emulate`, the saved file was deleted.
 - A rolling code that you send from the list counts as unsaved again, because its file has the old counter.
-- Signals of protocols with a `/` in their name could not be saved.
+- With `Protocol Names` on, signals of protocols with a `/` in their name were saved in another folder, under half a name.
+- After you left `Rename` with Back, `Delete` did nothing and `Emulate` did not save the new counter.
 - Holding Back in `Read` left it without asking about unsaved signals.
 
 Fixed in sending and receiving:
@@ -29,11 +30,12 @@ Fixed in sending and receiving:
 - The app went on sending after you left the screen with OK still held.
 - Signals heard while `Config` was open were stored with the wrong frequency and modulation after you changed them there.
 - With the repeater on, many signals in a short time could hang the app, and with hopping it could repeat on the wrong frequency.
-- The repeater could not be turned on in `Config` once there were signals in the list. `Normal` sent for as long as `Short`, and `Short` for as long as `Long`.
+- The repeater could not be turned on in `Config` once there were signals in the list. `Normal` was as short as `Short` should be, and `Short` as long as `Long`.
 
 Fixed in GPS:
 
 - A wrong baud rate stopped GPS until the app was restarted, and could crash it.
+- u-blox 7 modules never gave a position with the source `Ubox`.
 - With the clock of the Flipper a few seconds off, good positions were dropped, so signals could be stored without one.
 - `Geo` said "0.00m" without a position, and named wrong directions far from the equator.
 - The LED turned green as soon as there were satellites, without a position. Green now means that signals get one.

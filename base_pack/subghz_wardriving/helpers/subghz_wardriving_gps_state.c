@@ -34,6 +34,7 @@ SubGhzGpsState
         case GpsStatusDisabled:
             return SubGhzGpsStatePhoneDisabled;
         case GpsStatusNotSupported:
+        case GpsStatusUnknown:
             return SubGhzGpsStatePhoneUnsupported;
         default:
             return SubGhzGpsStatePhoneQuiet;

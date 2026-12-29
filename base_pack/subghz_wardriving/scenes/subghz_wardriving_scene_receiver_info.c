@@ -54,19 +54,9 @@ static void subghz_scene_receiver_info_page(SubGhz* subghz, int32_t delta) {
     if(moved) subghz_scene_receiver_info_show(subghz);
 }
 
-static bool subghz_scene_receiver_info_can(SubGhz* subghz, bool save) {
-    SubGhzPanelModel* model = subghz_panel_lock(subghz->panel);
-    const bool can = save ? model->can_save : model->can_send;
-    subghz_panel_unlock(subghz->panel);
-    return can;
-}
-
 static void subghz_scene_receiver_info_save(SubGhz* subghz) {
     // The list stays as it is while the name is typed. Back from there receives again
-    subghz_signal_release(subghz);
-    subghz_wardriving_txrx_stop(subghz->txrx);
-    subghz->state_notifications = SubGhzNotificationStateIDLE;
-
+    subghz_radio_stop(subghz);
     scene_manager_next_scene(subghz->scene_manager, SubGhzSceneSaveName);
 }
 
@@ -81,7 +71,8 @@ bool subghz_scene_receiver_info_on_event(void* context, SceneManagerEvent event)
     if(event.type == SceneManagerEventTypeCustom) {
         switch(event.event) {
         case SUBGHZ_PANEL_KEY(InputKeyOk, InputTypePress):
-            if(subghz_scene_receiver_info_can(subghz, false) && subghz_signal_send(subghz)) {
+            if(subghz_wardriving_txrx_protocol_is_transmittable(subghz->txrx) &&
+               subghz_signal_send(subghz)) {
                 subghz_scene_receiver_info_tick(subghz, true);
             }
             return true;
@@ -97,7 +88,7 @@ bool subghz_scene_receiver_info_on_event(void* context, SceneManagerEvent event)
             subghz_scene_receiver_info_page(subghz, 1);
             return true;
         case SUBGHZ_PANEL_KEY(InputKeyRight, InputTypeShort):
-            if(subghz_scene_receiver_info_can(subghz, true)) {
+            if(subghz_wardriving_txrx_protocol_is_serializable(subghz->txrx)) {
                 subghz_scene_receiver_info_save(subghz);
             }
             return true;
@@ -109,7 +100,7 @@ bool subghz_scene_receiver_info_on_event(void* context, SceneManagerEvent event)
         }
     } else if(event.type == SceneManagerEventTypeTick) {
         const bool sent = subghz->state_notifications == SubGhzNotificationStateTx;
-        const bool sending = subghz_signal_sending(subghz);
+        const bool sending = subghz_signal_tick(subghz);
         if(sent && !sending) {
             // The counter may have moved
             subghz_scene_receiver_info_show(subghz);

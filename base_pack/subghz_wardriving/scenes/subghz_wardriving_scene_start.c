@@ -1,5 +1,6 @@
 #include "../subghz_wardriving_i.h"
 
+// Same order as in subghz_screen_start()
 static const uint32_t rows[] = {
     SubGhzSceneReceiver,
     SubGhzSceneSaved,
@@ -23,15 +24,13 @@ void subghz_scene_start_on_enter(void* context) {
 bool subghz_scene_start_on_event(void* context, SceneManagerEvent event) {
     SubGhz* subghz = context;
     if(event.type == SceneManagerEventTypeBack) {
-        //exit app
-        scene_manager_stop(subghz->scene_manager);
         view_dispatcher_stop(subghz->view_dispatcher);
         return true;
     } else if(event.type == SceneManagerEventTypeCustom) {
         if(event.event == SUBGHZ_PANEL_KEY(InputKeyOk, InputTypeShort)) {
             const uint16_t row = subghz_panel_get_selected(subghz->panel);
             // A new Read starts with an empty list
-            subghz_rx_key_state_set(subghz, SubGhzRxKeyStateIDLE);
+            subghz->rx_key_state = SubGhzRxKeyStateIDLE;
             scene_manager_next_scene(subghz->scene_manager, rows[row]);
             return true;
         } else if(event.event == SUBGHZ_PANEL_KEY(InputKeyRight, InputTypeShort)) {

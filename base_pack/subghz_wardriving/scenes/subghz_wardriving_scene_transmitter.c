@@ -2,7 +2,6 @@
 #include <dolphin/dolphin.h>
 
 #include <lib/subghz/blocks/custom_btn.h>
-#include <lib/subghz/blocks/generic.h>
 
 static bool subghz_scene_transmitter_show(SubGhz* subghz) {
     SubGhzProtocolDecoderBase* decoder = subghz_wardriving_txrx_get_decoder(subghz->txrx);
@@ -41,9 +40,7 @@ void subghz_scene_transmitter_on_enter(void* context) {
 
 static void subghz_scene_transmitter_stop(SubGhz* subghz) {
     if(subghz->state_notifications != SubGhzNotificationStateTx) return;
-    subghz->state_notifications = SubGhzNotificationStateIDLE;
-    subghz_signal_release(subghz);
-    subghz_wardriving_txrx_stop(subghz->txrx);
+    subghz_radio_stop(subghz);
 
     FlipperFormat* signal = subghz_wardriving_txrx_get_fff_data(subghz->txrx);
     if(subghz_custom_btn_get() != SUBGHZ_CUSTOM_BTN_OK) {
@@ -63,7 +60,7 @@ static void subghz_scene_transmitter_stop(SubGhz* subghz) {
     if((subghz_wardriving_txrx_get_decoder(subghz->txrx)->protocol->type ==
         SubGhzProtocolTypeDynamic) &&
        !subghz_save_protocol_to_file(
-           signal, SUBGHZ_GEO_NONE, furi_string_get_cstr(subghz->file_path))) {
+           signal, SUBGHZ_GEO_NONE, furi_string_get_cstr(subghz->file_path), true)) {
         dialog_message_show_storage_error(subghz->dialogs, "Cannot save\nnew counter");
     }
 }

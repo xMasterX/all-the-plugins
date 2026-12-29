@@ -35,7 +35,6 @@ typedef enum {
 
 /** SubGhzRadioDeviceType */
 typedef enum {
-    SubGhzRadioDeviceTypeAuto,
     SubGhzRadioDeviceTypeInternal,
     SubGhzRadioDeviceTypeExternalCC1101,
 } SubGhzRadioDeviceType;
@@ -47,13 +46,7 @@ typedef enum {
     SubGhzRxKeyStateTX, // the repeater sends
 } SubGhzRxKeyState;
 
-/** SubGhzLock */
-typedef enum {
-    SubGhzLockOff,
-    SubGhzLockOn,
-} SubGhzLock;
-
-#define SUBGHZ_TX_POWER_COUNT 9 // 0 is what the preset has
+#define SUBGHZ_TX_POWER_COUNT 9 // 0 is the most, over the preset too
 
 typedef enum {
     SubGhzViewIdReceiver,
@@ -69,4 +62,5 @@ typedef enum {
     SubGhzRepeaterStateOn,
     SubGhzRepeaterStateOnLong,
     SubGhzRepeaterStateOnShort,
+    SubGhzRepeaterStateCount,
 } SubGhzRepeaterState;

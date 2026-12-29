@@ -4,18 +4,18 @@
 #include <applications/drivers/subghz/cc1101_ext/cc1101_ext_interconnect.h>
 
 #define RADIO_DEVICE_COUNT 2
-const char* const radio_device_text[RADIO_DEVICE_COUNT] = {
+static const char* const radio_device_text[RADIO_DEVICE_COUNT] = {
     "Internal",
     "External",
 };
 
-const uint32_t radio_device_value[RADIO_DEVICE_COUNT] = {
+static const uint32_t radio_device_value[RADIO_DEVICE_COUNT] = {
     SubGhzRadioDeviceTypeInternal,
     SubGhzRadioDeviceTypeExternalCC1101,
 };
 
 #define DEBUG_COUNTER_COUNT 17
-const char* const debug_counter_text[DEBUG_COUNTER_COUNT] = {
+static const char* const debug_counter_text[DEBUG_COUNTER_COUNT] = {
     "+1",
     "+2",
     "+3",
@@ -34,7 +34,7 @@ const char* const debug_counter_text[DEBUG_COUNTER_COUNT] = {
     "-10",
     "-50",
 };
-const int32_t debug_counter_val[DEBUG_COUNTER_COUNT] = {
+static const int32_t debug_counter_val[DEBUG_COUNTER_COUNT] = {
     1,
     2,
     3,
@@ -55,7 +55,7 @@ const int32_t debug_counter_val[DEBUG_COUNTER_COUNT] = {
 };
 
 //TX Power
-const char* const tx_power_text[SUBGHZ_TX_POWER_COUNT] = {
+static const char* const tx_power_text[SUBGHZ_TX_POWER_COUNT] = {
     "Preset",
     "10dBm +",
     "7dBm",
@@ -71,14 +71,11 @@ static void subghz_scene_radio_settings_set_device(VariableItem* item) {
     SubGhz* subghz = variable_item_get_context(item);
     uint8_t index = variable_item_get_current_value_index(item);
 
-    if(!subghz_wardriving_txrx_radio_device_is_external_connected(
-           subghz->txrx, SUBGHZ_DEVICE_CC1101_EXT_NAME) &&
-       radio_device_value[index] == SubGhzRadioDeviceTypeExternalCC1101) {
-        //ToDo correct if there is more than 1 module
-        index = 0;
-    }
-    variable_item_set_current_value_text(item, radio_device_text[index]);
-    subghz_wardriving_txrx_radio_device_set(subghz->txrx, radio_device_value[index]);
+    // It takes the internal one if no module answers
+    const bool external =
+        subghz_wardriving_txrx_radio_device_set(subghz->txrx, radio_device_value[index]) !=
+        SubGhzRadioDeviceTypeInternal;
+    variable_item_set_current_value_text(item, radio_device_text[external]);
 }
 
 static void subghz_scene_radio_settings_set_tx_power(VariableItem* item) {

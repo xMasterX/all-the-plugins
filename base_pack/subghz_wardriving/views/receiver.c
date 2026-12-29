@@ -67,7 +67,6 @@ typedef struct {
     uint16_t count;
 
     InkHold hold; // of Right
-    bool held; // until the bar was full, and not let go since
     uint16_t picked;
     bool pinned; // OK or Right is down, so the cursor stays where it is
     bool sending;
@@ -167,14 +166,27 @@ void subghz_view_receiver_show_message(
         subghz_receiver->view,
         SubGhzViewReceiverModel * model,
         {
-            if(failure ||
-               !(model->message_waits || (model->message_failure && has_message(model)))) {
+            const bool failure_shows = model->message_waits ||
+                                       (model->message_failure && has_message(model));
+            if(failure || !failure_shows) {
                 model->message_title = title;
                 model->message_info = info;
                 model->message_at = furi_get_tick();
                 model->message_failure = failure;
                 model->message_waits = failure;
             }
+        },
+        false);
+}
+
+void subghz_view_receiver_drop_message(SubGhzViewReceiver* subghz_receiver) {
+    furi_assert(subghz_receiver);
+    with_view_model(
+        subghz_receiver->view,
+        SubGhzViewReceiverModel * model,
+        {
+            model->message_title = NULL;
+            model->message_waits = false;
         },
         false);
 }
@@ -469,24 +481,11 @@ static void subghz_view_receiver_lock_callback(void* context) {
     subghz_receiver->lock_count = 0;
 }
 
+// Draws the bar while it fills
 static void subghz_view_receiver_hold_callback(void* context) {
     SubGhzViewReceiver* subghz_receiver = context;
-    bool full = false;
     with_view_model(
-        subghz_receiver->view,
-        SubGhzViewReceiverModel * model,
-        {
-            full = ink_hold_progress(&model->hold, furi_get_tick()) >= 1.0f;
-            if(full) {
-                ink_hold_set(&model->hold, false, 0);
-                model->held = true;
-            }
-        },
-        true);
-    if(full) {
-        subghz_receiver->callback(
-            SubGhzCustomEventViewReceiverDeleteItem, subghz_receiver->context);
-    }
+        subghz_receiver->view, SubGhzViewReceiverModel * model, { UNUSED(model); }, true);
 }
 
 static void
@@ -515,7 +514,6 @@ static void
             // Any other key lets go of Right as well
             holds = down && (key == InputKeyRight) && model->count && !model->sending;
             ink_hold_set(&model->hold, holds, furi_get_tick());
-            model->held = false;
             if((key == InputKeyOk) || (key == InputKeyRight)) {
                 model->pinned = down;
                 if(down) model->picked = model->count ? model->rows[model->list.selected].id : 0;
@@ -595,7 +593,6 @@ static void subghz_view_receiver_exit(void* context) {
         SubGhzViewReceiverModel * model,
         {
             ink_hold_set(&model->hold, false, 0);
-            model->held = false;
             model->pinned = false;
             model->sending = false;
         },
@@ -648,10 +645,11 @@ bool subghz_view_receiver_take_held(SubGhzViewReceiver* subghz_receiver) {
         subghz_receiver->view,
         SubGhzViewReceiverModel * model,
         {
-            held = model->held;
-            model->held = false;
+            held = ink_hold_progress(&model->hold, furi_get_tick()) >= 1.0f;
+            if(held) ink_hold_set(&model->hold, false, 0);
         },
-        false);
+        held);
+    if(held) furi_timer_stop(subghz_receiver->hold_timer);
     return held;
 }
 

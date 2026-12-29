@@ -23,10 +23,7 @@ static void subghz_panel_hold(SubGhzPanel* panel, bool down) {
     with_view_model(
         panel->view,
         SubGhzPanelModel * model,
-        {
-            ink_hold_set(&model->hold, down, furi_get_tick());
-            model->held = false;
-        },
+        { ink_hold_set(&model->hold, down, furi_get_tick()); },
         true);
     if(down) {
         furi_timer_start(panel->timer, HOLD_FRAME_MS);
@@ -35,21 +32,10 @@ static void subghz_panel_hold(SubGhzPanel* panel, bool down) {
     }
 }
 
+// Draws the bar while it fills
 static void subghz_panel_timer(void* context) {
     SubGhzPanel* panel = context;
-    bool full = false;
-    with_view_model(
-        panel->view,
-        SubGhzPanelModel * model,
-        {
-            full = ink_hold_progress(&model->hold, furi_get_tick()) >= 1.0f;
-            if(full) {
-                ink_hold_set(&model->hold, false, 0);
-                model->held = true;
-            }
-        },
-        true);
-    if(full) panel->callback(panel->context, SUBGHZ_PANEL_HELD);
+    with_view_model(panel->view, SubGhzPanelModel * model, { UNUSED(model); }, true);
 }
 
 static bool subghz_panel_input(InputEvent* event, void* context) {
@@ -155,9 +141,9 @@ bool subghz_panel_take_held(SubGhzPanel* panel) {
         panel->view,
         SubGhzPanelModel * model,
         {
-            held = model->held;
-            model->held = false;
+            held = ink_hold_progress(&model->hold, furi_get_tick()) >= 1.0f;
+            if(held) ink_hold_set(&model->hold, false, 0);
         },
-        false);
+        held);
     return held;
 }
