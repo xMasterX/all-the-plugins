@@ -233,7 +233,8 @@ struct NfcMagicApp {
     Gen2Poller* gen2_poller;
     bool gen2_poller_is_wipe_mode;
     bool gen2_card_changed; // the last failed run wrote something: search the keys again on a retry
-    uint16_t gen2_partial_blocks_total; // Gen2 wipe/clone partial: blocks on the card/dump
+    // Gen2 wipe/clone partial, or a Gen1/Gen4 clone of a dump that lacks blocks
+    uint16_t gen2_partial_blocks_total; // blocks on the card/dump
     uint16_t gen2_partial_failed_count; // blocks that couldn't be written (no key / read-only)
     uint8_t gen2_partial_failed_bitmap[GEN2_POLLER_BLOCK_BITMAP_SIZE]; // bit N = block N not written
 
@@ -297,6 +298,15 @@ void nfc_magic_app_blink_stop(NfcMagicApp* nfc_magic);
 void nfc_magic_app_show_loading_popup(void* context, bool show);
 
 bool nfc_magic_load_from_file_select(NfcMagicApp* instance);
+
+// Counts the blocks a loaded MIFARE Classic dump lacks: the NFC app saves a card whose keys it did
+// not find all the same. A write leaves them alone on every card. bitmap, when not NULL, gets bit N
+// set for block N and holds GEN2_POLLER_BLOCK_BITMAP_SIZE bytes. 0 for a dump of another protocol.
+uint16_t nfc_magic_app_get_missing_blocks(const NfcMagicApp* instance, uint8_t* bitmap);
+
+// True for a loaded MIFARE Classic dump without a single block, saved by the NFC app when no key was
+// found. There is nothing to write, and a Gen4 card would still get the dump's type and UID length.
+bool nfc_magic_app_is_source_empty(const NfcMagicApp* instance);
 
 // Leaves an operation for the menu it was started from. Its own scenes stay out of the way back:
 // entering one of them again starts its work again, a key search or the write itself.

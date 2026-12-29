@@ -358,6 +358,34 @@ uint8_t nfc_magic_app_get_write_uid_len(const NfcMagicApp* instance) {
     }
 }
 
+uint16_t nfc_magic_app_get_missing_blocks(const NfcMagicApp* instance, uint8_t* bitmap) {
+    furi_assert(instance);
+
+    if(bitmap) memset(bitmap, 0, GEN2_POLLER_BLOCK_BITMAP_SIZE);
+    if(nfc_device_get_protocol(instance->source_dev) != NfcProtocolMfClassic) return 0;
+
+    const MfClassicData* mfc_data =
+        nfc_device_get_data(instance->source_dev, NfcProtocolMfClassic);
+    const uint16_t total_blocks = mf_classic_get_total_block_num(mfc_data->type);
+    uint16_t missing = 0;
+    for(uint16_t i = 0; i < total_blocks; i++) {
+        if(mf_classic_is_block_read(mfc_data, i)) continue;
+        if(bitmap) bitmap[i >> 3] |= (1u << (i & 7u));
+        missing++;
+    }
+    return missing;
+}
+
+bool nfc_magic_app_is_source_empty(const NfcMagicApp* instance) {
+    furi_assert(instance);
+
+    if(nfc_device_get_protocol(instance->source_dev) != NfcProtocolMfClassic) return false;
+    const MfClassicData* mfc_data =
+        nfc_device_get_data(instance->source_dev, NfcProtocolMfClassic);
+    return nfc_magic_app_get_missing_blocks(instance, NULL) ==
+           mf_classic_get_total_block_num(mfc_data->type);
+}
+
 void nfc_magic_app_switch_to_card_menu(NfcMagicApp* instance) {
     furi_assert(instance);
 

@@ -220,6 +220,21 @@ static void nfc_magic_scene_write_show_iso15693_result(
     scene_manager_next_scene(instance->scene_manager, NfcMagicSceneIso15693WriteFail);
 }
 
+// A MIFARE Classic clone that wrote every block its dump holds. When the dump lacks some, those kept
+// the card's old data, so say so on the partial screen: Gen1 and Gen4 have no other use for it.
+static void nfc_magic_scene_write_show_mf_classic_result(NfcMagicApp* instance) {
+    if(nfc_magic_app_get_missing_blocks(instance, NULL) == 0) {
+        scene_manager_next_scene(instance->scene_manager, NfcMagicSceneSuccess);
+        return;
+    }
+
+    const MfClassicData* source = nfc_device_get_data(instance->source_dev, NfcProtocolMfClassic);
+    instance->gen2_partial_blocks_total = mf_classic_get_total_block_num(source->type);
+    instance->gen2_partial_failed_count = 0;
+    memset(instance->gen2_partial_failed_bitmap, 0, sizeof(instance->gen2_partial_failed_bitmap));
+    scene_manager_next_scene(instance->scene_manager, NfcMagicSceneGen2WipePartial);
+}
+
 // "Wiping" vs "Writing": the USCUID-UL and ISO15693 wipes each set their own flag. Resolved here
 // once, because the header and the live progress line below both need it and must not diverge --
 // a progress line testing only the USCUID-UL flag would call an ISO15693 wipe "Writing".
@@ -269,6 +284,8 @@ void nfc_magic_scene_write_on_enter(void* context) {
     instance->write_failed_count = 0;
     instance->card_lost = false;
     instance->gen2_card_changed = false;
+    // This scene never runs a MIFARE Classic wipe, and the partial screen it leads to reads the flag.
+    instance->gen2_poller_is_wipe_mode = false;
 
     scene_manager_set_scene_state(
         instance->scene_manager, NfcMagicSceneWrite, NfcMagicSceneWriteStateCardSearch);
@@ -455,6 +472,12 @@ bool nfc_magic_scene_write_on_event(void* context, SceneManagerEvent event) {
                     iso15693_wipe ? NfcMagicIso15693WriteFailReasonWipeComplete :
                     clone_notes   ? NfcMagicIso15693WriteFailReasonCloneComplete :
                                     NfcMagicIso15693WriteFailReasonOverCapacity);
+            } else if(
+                !instance->write_uid_mode && (instance->protocol == NfcMagicProtocolGen1 ||
+                                              instance->protocol == NfcMagicProtocolGen2 ||
+                                              instance->protocol == NfcMagicProtocolClassic ||
+                                              instance->protocol == NfcMagicProtocolGen4)) {
+                nfc_magic_scene_write_show_mf_classic_result(instance);
             } else {
                 scene_manager_next_scene(instance->scene_manager, NfcMagicSceneSuccess);
             }

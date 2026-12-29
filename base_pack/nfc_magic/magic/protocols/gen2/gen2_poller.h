@@ -84,8 +84,9 @@ typedef struct {
 
 // Wipe/clone soft-failure: every block was written/cleared except those that couldn't be (no key,
 // or a read-only block). failed_bitmap bit N set = block N could not be written.
-// Invariant: 0 < failed_count < blocks_total -- the all-failed and none-failed cases are reported
-// as Fail/Success, never Partial (so a blocks_total - failed_count subtraction never underflows).
+// A block the dump lacks is neither written nor failed. Invariant: 0 < failed_count < blocks_total
+// minus the blocks the dump lacks -- the all-failed and none-failed cases are reported as
+// Fail/Success, never Partial (so subtracting both from blocks_total never underflows).
 typedef struct {
     uint16_t blocks_total;
     uint16_t failed_count;

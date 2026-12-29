@@ -616,17 +616,27 @@ static const MfClassicData* gen2_poller_get_reference(const Gen2Poller* instance
                                                     write_ctx->mfc_data_source;
 }
 
-// Picks the outcome once no block is left to visit. Failed means nothing landed, so a retry loses
-// nothing.
+// A wipe is for every block of the card, a write only for the blocks the dump holds.
+static bool gen2_poller_is_block_wanted(const Gen2Poller* instance, uint16_t block_num) {
+    return instance->mode == Gen2PollerModeWipe ||
+           mf_classic_is_block_read(gen2_poller_get_reference(instance), block_num);
+}
+
+// Picks the outcome once no block is left to visit. Failed means nothing landed, a dump without a
+// single block included.
 static void gen2_poller_finish(Gen2Poller* instance) {
     const Gen2PollerWriteContext* write_ctx = &instance->mode_ctx.write_ctx;
     const uint16_t total_blocks =
         mf_classic_get_total_block_num(gen2_poller_get_reference(instance)->type);
+    uint16_t wanted_blocks = 0;
+    for(uint16_t i = 0; i < total_blocks; i++) {
+        if(gen2_poller_is_block_wanted(instance, i)) wanted_blocks++;
+    }
 
-    if(write_ctx->failed_block_count == 0) {
-        instance->state = Gen2PollerStateSuccess;
-    } else if(write_ctx->failed_block_count >= total_blocks) {
+    if(write_ctx->failed_block_count >= wanted_blocks) {
         instance->state = Gen2PollerStateFail;
+    } else if(write_ctx->failed_block_count == 0) {
+        instance->state = Gen2PollerStateSuccess;
     } else {
         instance->state = Gen2PollerStatePartial;
     }
@@ -699,11 +709,8 @@ NfcCommand gen2_poller_write_handler(Gen2Poller* instance) {
     bool block_failed = false;
 
     do {
-        // Nothing to write here -> benign skip, not a failure.
-        if(!mf_classic_is_block_read(write_ctx->mfc_data_source, block_num)) {
-            // FURI_LOG_E(TAG, "Block %d not present in source data", block_num);
-            break;
-        }
+        // Nothing to write here: neither written nor failed. The app counts these from the dump.
+        if(!gen2_poller_is_block_wanted(instance, block_num)) break;
 
         // Source has data for this block but the dict attack found no key for its sector -> we
         // can't auth, so it can't be written. Count it as a failure rather than skipping silently,
@@ -751,14 +758,12 @@ NfcCommand gen2_poller_write_handler(Gen2Poller* instance) {
 // The card is gone: every block not visited yet counts as failed, and what did land is reported.
 static void gen2_poller_finish_card_lost(Gen2Poller* instance) {
     Gen2PollerWriteContext* write_ctx = &instance->mode_ctx.write_ctx;
-    const MfClassicData* reference = gen2_poller_get_reference(instance);
-    const uint16_t total_blocks = mf_classic_get_total_block_num(reference->type);
+    const uint16_t total_blocks =
+        mf_classic_get_total_block_num(gen2_poller_get_reference(instance)->type);
 
     FURI_LOG_E(TAG, "Card removed before block %u", write_ctx->current_block);
     for(; write_ctx->current_block < total_blocks; write_ctx->current_block++) {
-        // A block the dump lacks was never going to be written, card or no card.
-        if(instance->mode == Gen2PollerModeWipe ||
-           mf_classic_is_block_read(reference, write_ctx->current_block)) {
+        if(gen2_poller_is_block_wanted(instance, write_ctx->current_block)) {
             gen2_poller_mark_block_failed(write_ctx, write_ctx->current_block);
         }
     }
