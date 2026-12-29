@@ -1,48 +1,17 @@
 #include "../nfc_magic_app_i.h"
-#include "../helpers/mfc_write_plan.h"
+#include "../helpers/nfc_magic_plan.h"
 
 // The question before a file is written. With nothing to warn about OK writes. Blocks that will keep
 // what the card has now turn that into a hold, with every reason for them on the screen.
 
-static void nfc_magic_scene_write_confirm_set_row(
-    MagicModel* model,
-    uint8_t row,
-    MagicFormRowType type,
-    const char* text,
-    const char* value) {
-    model->form[row].type = type;
-    strlcpy(model->form[row].text, text, MAGIC_TEXT_SIZE);
-    strlcpy(model->form[row].value, value ? value : "", MAGIC_TEXT_SIZE);
-}
+// For a file whose block 0 can't be written. A Gen 4 card still takes the length and the type of its UID
+// from the file, so it answers to another one unless it has both already.
+static bool nfc_magic_scene_write_confirm_keeps_uid(const NfcMagicApp* instance, size_t uid_len) {
+    if(instance->protocol != NfcMagicProtocolGen4) return true;
 
-static bool nfc_magic_scene_write_confirm_has_keys(const NfcMagicApp* instance) {
-    return instance->protocol == NfcMagicProtocolGen2 ||
-           instance->protocol == NfcMagicProtocolClassic;
-}
-
-static MfcWritePlan nfc_magic_scene_write_confirm_get_plan(const NfcMagicApp* instance) {
-    if(nfc_magic_scene_write_confirm_has_keys(instance)) {
-        return mfc_write_plan_make(
-            nfc_device_get_data(instance->target_dev, NfcProtocolMfClassic),
-            nfc_device_get_data(instance->source_dev, NfcProtocolMfClassic));
-    }
-    // No keys, no access bits: nothing but the file's own gaps
-    MfcWritePlan plan = {};
-    if(!nfc_magic_app_is_only_password_missing(instance)) {
-        plan.blocks_not_in_file = nfc_magic_app_get_source_gaps(instance);
-    }
-    return plan;
-}
-
-// Block 0, or the first pages, hold the UID
-static bool nfc_magic_scene_write_confirm_is_uid_written(const NfcMagicApp* instance) {
-    if(!nfc_magic_scene_write_confirm_has_keys(instance)) {
-        return nfc_magic_app_is_in_source(instance, 0);
-    }
-    return mfc_write_plan_get_block(
-               nfc_device_get_data(instance->target_dev, NfcProtocolMfClassic),
-               nfc_device_get_data(instance->source_dev, NfcProtocolMfClassic),
-               0) == MfcBlockOk;
+    const Gen4Config* config = &instance->gen4_data->config;
+    return config->data_parsed.protocol == Gen4ProtocolMfClassic &&
+           gen4_config_get_write_uid_len(config) == uid_len;
 }
 
 // The two rows under the file name. One reason has room for its own numbers, several share them.
@@ -83,25 +52,30 @@ static void nfc_magic_scene_write_confirm_set_warnings(
             snprintf(note, sizeof(note), "%u %s won't be written", kept, unit);
         }
         if(uid_may_stay) strlcpy(note, "Some cards keep the old UID", sizeof(note));
-        nfc_magic_scene_write_confirm_set_row(model, 1, MagicFormRowWarning, text, NULL);
-        nfc_magic_scene_write_confirm_set_row(model, 2, MagicFormRowNote, note, NULL);
+        magic_model_set_row(model, 1, MagicFormRowWarning, text, NULL);
+        magic_model_set_row(model, 2, MagicFormRowNote, note, NULL);
         return;
     }
 
-    nfc_magic_scene_write_confirm_set_row(model, 1, MagicFormRowWarning, reasons[0], reasons[1]);
+    magic_model_set_row(model, 1, MagicFormRowWarning, reasons[0], reasons[1]);
     if(count == 2) {
         snprintf(
             text,
             sizeof(text),
-            uid_may_stay ? "%u old %s, UID may stay" : "%u %s won't be written",
+            uid_may_stay ? "%u left out, UID may stay" : "%u %s won't be written",
             kept,
             unit);
-        nfc_magic_scene_write_confirm_set_row(model, 2, MagicFormRowNote, text, NULL);
+        magic_model_set_row(model, 2, MagicFormRowNote, text, NULL);
         return;
     }
-    snprintf(text, sizeof(text), "%u stay", kept);
-    nfc_magic_scene_write_confirm_set_row(
-        model, 2, MagicFormRowWarning, reasons[2], (count == 3) ? text : reasons[3]);
+    snprintf(text, sizeof(text), "Skips %u", kept);
+    if(count == 3) {
+        magic_model_set_row(model, 2, MagicFormRowWarning, reasons[2], text);
+    } else {
+        // The count needs a place too, so the two that a key could change share one
+        magic_model_set_row(model, 1, MagicFormRowWarning, "No access", reasons[2]);
+        magic_model_set_row(model, 2, MagicFormRowWarning, reasons[3], text);
+    }
 }
 
 void nfc_magic_scene_write_confirm_on_enter(void* context) {
@@ -111,17 +85,25 @@ void nfc_magic_scene_write_confirm_on_enter(void* context) {
     const uint8_t* uid = nfc_device_get_uid(instance->source_dev, &uid_len);
     char uid_text[NFC_MAGIC_TEXT_UID_SIZE];
 
-    const MfcWritePlan plan = nfc_magic_scene_write_confirm_get_plan(instance);
+    MfcWritePlan plan = nfc_magic_plan_make(instance, false);
+    // The password pages are left out of nearly every dump, so only the result tells
+    if(nfc_magic_app_is_only_password_missing(instance)) plan.blocks_not_in_file = 0;
 
     MagicModel* model = nfc_magic_app_open_screen(
         instance, MagicScreenForm, "Write?", nfc_magic_app_get_card_name(instance));
-    nfc_magic_scene_write_confirm_set_row(
+    magic_model_set_row(
         model, 0, MagicFormRowFile, furi_string_get_cstr(instance->file_name), NULL);
     if(mfc_write_plan_get_kept(&plan)) {
         // The new UID takes the card's name's place
-        const bool is_uid_written = nfc_magic_scene_write_confirm_is_uid_written(instance);
+        const bool is_uid_written = (nfc_magic_plan_get_block(instance, false, 0) == MfcBlockOk);
         nfc_magic_text_uid_end(uid_text, sizeof(uid_text), uid, uid_len);
-        snprintf(model->info, sizeof(model->info), "UID %s", is_uid_written ? uid_text : "stays");
+        snprintf(
+            model->info,
+            sizeof(model->info),
+            "UID %s",
+            is_uid_written                                             ? uid_text :
+            nfc_magic_scene_write_confirm_keeps_uid(instance, uid_len) ? "stays" :
+                                                                         "changes");
         // Whether block 0 can be written shows only afterwards, except on a card that proved to be
         // Gen 2
         nfc_magic_scene_write_confirm_set_warnings(
@@ -130,9 +112,8 @@ void nfc_magic_scene_write_confirm_on_enter(void* context) {
         model->hold_action = "Write";
     } else {
         nfc_magic_text_uid_short(uid_text, sizeof(uid_text), uid, uid_len);
-        nfc_magic_scene_write_confirm_set_row(model, 1, MagicFormRowFact, "New UID", uid_text);
-        nfc_magic_scene_write_confirm_set_row(
-            model, 2, MagicFormRowNote, "Some cards keep the old UID", NULL);
+        magic_model_set_row(model, 1, MagicFormRowFact, "New UID", uid_text);
+        magic_model_set_row(model, 2, MagicFormRowNote, "Some cards keep the old UID", NULL);
         model->left = "Back";
         model->ok = "Write";
     }
@@ -147,10 +128,8 @@ bool nfc_magic_scene_write_confirm_on_event(void* context, SceneManagerEvent eve
        (event.event == MagicViewEventOk || event.event == MagicViewEventHeld)) {
         scene_manager_next_scene(instance->scene_manager, NfcMagicSceneWrite);
         consumed = true;
-    } else if(
-        event.type == SceneManagerEventTypeBack ||
-        (event.type == SceneManagerEventTypeCustom && event.event == MagicViewEventLeft)) {
-        if(nfc_magic_scene_write_confirm_has_keys(instance)) {
+    } else if(event.type == SceneManagerEventTypeBack) {
+        if(nfc_magic_app_has_keys(instance)) {
             // The scene below is the key search, which would start again
             nfc_magic_app_switch_to_card_menu(instance);
         } else {

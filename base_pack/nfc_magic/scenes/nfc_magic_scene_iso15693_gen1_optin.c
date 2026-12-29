@@ -44,9 +44,7 @@ bool nfc_magic_scene_iso15693_gen1_optin_on_event(void* context, SceneManagerEve
         instance->iso15693_force_gen1 = true;
         scene_manager_next_scene(instance->scene_manager, NfcMagicSceneWrite);
         consumed = true;
-    } else if(
-        event.type == SceneManagerEventTypeBack ||
-        (event.type == SceneManagerEventTypeCustom && event.event == MagicViewEventLeft)) {
+    } else if(event.type == SceneManagerEventTypeBack) {
         // Decline: leave the card untouched.
         nfc_magic_app_switch_to_card_menu(instance);
         consumed = true;

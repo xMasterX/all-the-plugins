@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../nfc_magic_app_i.h"
+#include "nfc_magic_plan.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -11,17 +11,13 @@ typedef struct {
     bool is_wipe;
     bool is_card_lost;
     bool is_pages; // of an Ultralight, and not the blocks of a MIFARE Classic
-    uint16_t total;
-    uint16_t failed; // should have been written, and were not
-    uint16_t not_in_file; // the dump lacks them, so they were left alone
-    // Of the failed ones, and only on a Gen2 or plain MIFARE Classic card:
-    uint16_t no_key;
-    uint16_t locked;
-    uint16_t not_on_card; // the dump is of a larger card
-    uint8_t sectors_no_key;
     bool is_uid_only; // block 0 is all that was refused, as an ordinary card does
+    uint16_t failed; // should have been written, and were not
+    uint16_t kept; // the failed ones, and those that the file lacks
+    MfcWritePlan plan; // all that it leaves out but the blocks not in the file are among the failed
 } NfcMagicPartial;
 
+// Only from the Partial scene on: whether it was a wipe is in that scene's state.
 void nfc_magic_partial_get(const NfcMagicApp* instance, NfcMagicPartial* partial);
 
 // The main reason in one line.

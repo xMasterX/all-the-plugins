@@ -88,8 +88,13 @@ void gen4_poller_free(Gen4Poller* instance);
 
 void gen4_poller_set_password(Gen4Poller* instance, Gen4Password password);
 
-// The password the card had last: a wipe resets it before the first block. Only while stopped.
+// The password the card has now: a run can change it, and a wipe resets it before the first block. Only
+// while stopped.
 Gen4Password gen4_poller_get_password(const Gen4Poller* instance);
+
+// Brings config up to date with what the run read from the card or wrote to it: a write and a wipe set a
+// new one before the first block. Only while stopped.
+void gen4_poller_update_config(const Gen4Poller* instance, Gen4Config* config);
 
 void gen4_poller_start(Gen4Poller* instance, Gen4PollerCallback callback, void* context);
 

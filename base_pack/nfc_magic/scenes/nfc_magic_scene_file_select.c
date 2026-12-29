@@ -95,19 +95,14 @@ static bool nfc_magic_scene_file_select_is_uid_len_mismatch(NfcMagicApp* instanc
 void nfc_magic_scene_file_select_on_enter(void* context) {
     NfcMagicApp* instance = context;
 
-    instance->source_uid_mismatch = false;
-
     if(nfc_magic_load_from_file_select(instance)) {
         if(!nfc_magic_scene_file_select_is_file_suitable(instance)) {
-            scene_manager_next_scene(instance->scene_manager, NfcMagicSceneWrongCard);
+            nfc_magic_app_show_wrong_file(instance, NfcMagicWrongFileType);
         } else if(nfc_magic_scene_file_select_is_uid_len_mismatch(instance)) {
-            instance->source_uid_mismatch = true;
-            scene_manager_next_scene(instance->scene_manager, NfcMagicSceneWrongCard);
+            nfc_magic_app_show_wrong_file(instance, NfcMagicWrongFileUidLength);
         } else if(nfc_magic_app_is_source_empty(instance)) {
-            scene_manager_next_scene(instance->scene_manager, NfcMagicSceneWrongCard);
-        } else if(
-            instance->protocol == NfcMagicProtocolClassic ||
-            instance->protocol == NfcMagicProtocolGen2) {
+            nfc_magic_app_show_wrong_file(instance, NfcMagicWrongFileEmpty);
+        } else if(nfc_magic_app_has_keys(instance)) {
             scene_manager_next_scene(instance->scene_manager, NfcMagicSceneMfClassicDictAttack);
         } else if(instance->protocol == NfcMagicProtocolIso15693) {
             // ISO15693 clone goes straight to the write. The gen2 backdoor write is a harmless custom

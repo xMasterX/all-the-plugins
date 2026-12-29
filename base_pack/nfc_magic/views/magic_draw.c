@@ -127,23 +127,10 @@ static void magic_draw_key_search(Canvas* canvas, const MagicModel* model) {
         model->search.sector);
     snprintf(value, sizeof(value), "%lu of %lu", model->search.key, model->search.keys_listed);
     ink_fact(canvas, 2, 25, INK_W - 4, what, model->search.reuse ? NULL : value);
-    if(model->search.reuse) {
-        ink_gauge(
-            canvas,
-            2,
-            29,
-            BUSY_WIDTH,
-            magic_draw_level(model->search.sector, model->search.sectors_total),
-            -1.f);
-    } else {
-        ink_gauge(
-            canvas,
-            2,
-            29,
-            BUSY_WIDTH,
-            magic_draw_level(model->search.key, model->search.keys_listed),
-            -1.f);
-    }
+    const float level = model->search.reuse ?
+                            magic_draw_level(model->search.sector, model->search.sectors_total) :
+                            magic_draw_level(model->search.key, model->search.keys_listed);
+    ink_gauge(canvas, 2, 29, BUSY_WIDTH, level, -1.f);
     snprintf(
         value, sizeof(value), "%u/%u", model->search.keys_found, model->search.sectors_total * 2);
     ink_fact(canvas, 2, 47, 54, "Keys", value);
@@ -231,6 +218,19 @@ void magic_model_set_message(
     strlcpy(model->message.head, head ? head : "", sizeof(model->message.head));
     strlcpy(model->message.line1, line1 ? line1 : "", sizeof(model->message.line1));
     strlcpy(model->message.line2, line2 ? line2 : "", sizeof(model->message.line2));
+}
+
+void magic_model_set_row(
+    MagicModel* model,
+    uint8_t row,
+    MagicFormRowType type,
+    const char* text,
+    const char* value) {
+    furi_assert(row < MAGIC_FORM_ROWS);
+
+    model->form[row].type = type;
+    strlcpy(model->form[row].text, text, MAGIC_TEXT_SIZE);
+    strlcpy(model->form[row].value, value ? value : "", MAGIC_TEXT_SIZE);
 }
 
 void magic_model_add_item(MagicModel* model, uint8_t id, const char* label, const char* value) {

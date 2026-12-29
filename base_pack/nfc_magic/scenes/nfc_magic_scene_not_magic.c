@@ -21,9 +21,6 @@ bool nfc_magic_scene_not_magic_on_event(void* context, SceneManagerEvent event) 
     if(event.type == SceneManagerEventTypeCustom) {
         if(event.event == MagicViewEventOk) {
             consumed = scene_manager_previous_scene(instance->scene_manager);
-        } else if(event.event == MagicViewEventLeft) {
-            nfc_magic_app_switch_to_start(instance);
-            consumed = true;
         }
     } else if(event.type == SceneManagerEventTypeBack) {
         nfc_magic_app_switch_to_start(instance);

@@ -1022,6 +1022,13 @@ Gen4Password gen4_poller_get_password(const Gen4Poller* instance) {
     return instance->password;
 }
 
+void gen4_poller_update_config(const Gen4Poller* instance, Gen4Config* config) {
+    furi_assert(instance);
+    furi_assert(config);
+
+    memcpy(config->data_raw, instance->known_config.data_raw, instance->known_config_size);
+}
+
 uint16_t gen4_poller_get_progress(const Gen4Poller* instance) {
     furi_assert(instance);
 

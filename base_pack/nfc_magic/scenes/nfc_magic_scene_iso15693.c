@@ -19,7 +19,6 @@ static void nfc_magic_scene_iso15693_seed_target_uid(NfcMagicApp* app) {
 
 void nfc_magic_scene_iso15693_on_enter(void* context) {
     NfcMagicApp* app = context;
-    app->write_uid_mode = false; // the other families' Write UID; this menu's is iso15693_mode
 
     MagicModel* model = nfc_magic_app_open_card_menu(app);
     magic_model_add_item(model, ItemIndexWrite, "Write", NULL);

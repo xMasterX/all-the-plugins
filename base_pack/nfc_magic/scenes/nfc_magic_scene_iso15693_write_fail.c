@@ -15,8 +15,8 @@
 //
 // So the two are not halves of one count, and they can disagree: the tail-drop's keep branch can count
 // a proven-present block as failed while blocks_total stops at the highest block the card proved,
-// rendering "0 of 20 clear, 44 not" -- the example that branch describes in its own comment. That
-// is guarded where it happens, in the sweep; this is what reaches the user if the guard fails. The
+// rendering "0 of 20 blocks", "44 not cleared" -- the example in that branch's own comment. That is
+// guarded where it happens, in the sweep; this is what reaches the user if the guard fails. The
 // counts are unsigned, so an inversion would otherwise print near 65535.
 static uint16_t nfc_magic_iso15693_blocks_ok(uint16_t total, uint16_t bad) {
     return (total >= bad) ? (uint16_t)(total - bad) : 0;
@@ -224,8 +224,8 @@ static void nfc_magic_scene_iso15693_write_fail_set_partial(
         // No block failed, but the four that a gen1 card has no room for were not empty in the file.
         // blocks_total leaves them out, so "60 of 60" would say that nothing is missing.
         snprintf(model->message.head, MAGIC_TEXT_SIZE, "%u blocks written", total);
-        strlcpy(model->message.line1, "No room for the data of", MAGIC_TEXT_SIZE);
-        strlcpy(line2, "blocks 56, 57, 62, 63", MAGIC_TEXT_SIZE);
+        strlcpy(model->message.line1, "Its UID blocks took no", MAGIC_TEXT_SIZE);
+        strlcpy(line2, "data: 56, 57, 62, 63", MAGIC_TEXT_SIZE);
     } else if(result->pass_truncated) {
         // A cut clone. First, since most of the count above is then blocks that nothing was sent to
         snprintf(line2, MAGIC_TEXT_SIZE, "Out of time at block %u", result->cut_block);
@@ -234,7 +234,7 @@ static void nfc_magic_scene_iso15693_write_fail_set_partial(
         strlcpy(line2, "The card is too small", MAGIC_TEXT_SIZE);
     } else if(result->used_gen1 && result->gen1_data_lost) {
         snprintf(model->message.line1, MAGIC_TEXT_SIZE, "%u not written,", bad);
-        strlcpy(line2, "nor 56, 57, 62, 63", MAGIC_TEXT_SIZE);
+        strlcpy(line2, "nor data in UID blocks", MAGIC_TEXT_SIZE);
     } else if(result->identity_failed) {
         strlcpy(line2, "AFI, DSFID not set", MAGIC_TEXT_SIZE);
     }
@@ -402,9 +402,7 @@ bool nfc_magic_scene_iso15693_write_fail_on_event(void* context, SceneManagerEve
     } else if(event.type == SceneManagerEventTypeCustom && event.event == MagicViewEventRight) {
         scene_manager_next_scene(instance->scene_manager, NfcMagicSceneIso15693PartialDetails);
         consumed = true;
-    } else if(
-        event.type == SceneManagerEventTypeBack ||
-        (event.type == SceneManagerEventTypeCustom && event.event == MagicViewEventLeft)) {
+    } else if(event.type == SceneManagerEventTypeBack) {
         const uint32_t reason =
             scene_manager_get_scene_state(instance->scene_manager, NfcMagicSceneIso15693WriteFail);
         if(nfc_magic_scene_iso15693_write_fail_is_finished(instance, reason)) {

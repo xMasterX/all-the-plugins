@@ -11,26 +11,21 @@ void nfc_magic_scene_partial_details_on_enter(void* context) {
 
     MagicModel* model = nfc_magic_app_open_screen(
         instance, MagicScreenText, partial.is_wipe ? "Not wiped" : "Not written", NULL);
-    const uint16_t kept = partial.failed + partial.not_in_file;
     snprintf(
         model->info,
         sizeof(model->info),
         "%u %s",
-        kept,
-        nfc_magic_text_unit(partial.is_pages, kept));
+        partial.kept,
+        nfc_magic_text_unit(partial.is_pages, partial.kept));
     model->left = "Back";
     nfc_magic_partial_cat_details(instance, &partial, magic_view_get_text(instance->magic_view));
     nfc_magic_app_show_screen(instance);
 }
 
 bool nfc_magic_scene_partial_details_on_event(void* context, SceneManagerEvent event) {
-    NfcMagicApp* instance = context;
-    bool consumed = false;
-
-    if(event.type == SceneManagerEventTypeCustom && event.event == MagicViewEventLeft) {
-        consumed = scene_manager_previous_scene(instance->scene_manager);
-    }
-    return consumed;
+    UNUSED(context);
+    UNUSED(event);
+    return false;
 }
 
 void nfc_magic_scene_partial_details_on_exit(void* context) {

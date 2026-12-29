@@ -70,7 +70,7 @@ bool nfc_magic_scene_gen4_run_on_event(void* context, SceneManagerEvent event) {
             // Too short to count
             instance->write_progress_total = 0;
             nfc_magic_app_show_progress(
-                instance, nfc_magic_gen4_actions[instance->gen4_action].title, NULL, NULL);
+                instance, nfc_magic_gen4_actions[instance->gen4_action].title, NULL, false);
             consumed = true;
         } else if(event.event == NfcMagicCustomEventWorkerSuccess) {
             if(instance->gen4_action == NfcMagicGen4ActionGetInfo) {
@@ -79,9 +79,6 @@ bool nfc_magic_scene_gen4_run_on_event(void* context, SceneManagerEvent event) {
                     instance->scene_manager, NfcMagicSceneGen4ShowInfo, true);
                 scene_manager_next_scene(instance->scene_manager, NfcMagicSceneGen4ShowInfo);
             } else {
-                if(instance->gen4_action == NfcMagicGen4ActionSetPassword) {
-                    instance->gen4_password = instance->gen4_password_new;
-                }
                 nfc_magic_app_show_success(instance, NfcMagicSuccessGen4);
             }
             consumed = true;
@@ -101,8 +98,7 @@ bool nfc_magic_scene_gen4_run_on_event(void* context, SceneManagerEvent event) {
 void nfc_magic_scene_gen4_run_on_exit(void* context) {
     NfcMagicApp* instance = context;
 
-    gen4_poller_stop(instance->gen4_poller);
-    gen4_poller_free(instance->gen4_poller);
+    nfc_magic_app_free_gen4_poller(instance);
 
     nfc_magic_app_blink_stop(instance);
 }

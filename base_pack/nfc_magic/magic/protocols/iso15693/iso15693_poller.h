@@ -62,8 +62,8 @@ typedef enum {
         // indistinguishable from the card's capacity ending there: both loops re-check that the card
         // is present before making any capacity claim, and report this instead of a write result.
     Iso15693PollerEventCardDetected, // first activation of any write mode -- clone, wipe AND Write
-        // UID. Flips the shared write screen off "Hold a card" onto "Writing" -- or "Wiping", which
-        // is the same screen picking its verb. Not sent in Info mode.
+        // UID. Flips the shared write screen off the request for a card onto "Writing" -- or
+        // "Wiping", which is the same screen picking its verb. Not sent in Info mode.
     Iso15693PollerEventWriteProgress, // some blocks done; read the result for the running counts.
         // Emitted a bounded number of times per pass, NOT per block -- see
         // ISO15693_POLLER_PROGRESS_STEPS in the .c for why that bound is a correctness constraint
@@ -266,8 +266,8 @@ typedef struct {
     // genuinely larger than the card's physical capacity. False for a scattered or anomalous failure,
     // which is reported generically with no capacity claim -- and false for ANY cut run, however
     // tail-shaped its failures look, since a cut cannot establish that memory stops rather than that
-    // time did. That costs a real "The card is too small" on a card so much smaller than its source that the
-    // failure run alone spends the budget; the .c argues the trade at failures_are_top_tail.
+    // time did. That costs a real "The card is too small" on a card so much smaller than its source that
+    // the failure run alone spends the budget; the .c argues the trade at failures_are_top_tail.
     bool capacity_confirmed;
     // The source reported an AFI / DSFID, but after the write GET SYSTEM INFO did not read that field
     // back with the source's value, so the copy does not carry it. Verified by read-back, not inferred

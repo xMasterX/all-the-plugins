@@ -16,27 +16,34 @@
 - **All warnings before a write are on one screen**, with the number of blocks that keep their old data.
   Hold OK to write anyway.
 - **Write, Wipe and Dump count the blocks** on every type of card.
-- **A partial write or wipe says how many blocks are left and why.** Details lists them by sector: no
-  key, locked, refused by the card, not in the file, or not on the card.
+- **A partial write or wipe says how many blocks are left and why.** Details lists them, by sector on a
+  MIFARE Classic: no key, locked, refused by the card, not in the file, or not on the card.
 - **The Gen 4 menu shows the shadow mode, the direct write mode and whether a password is set.**
 
 ### Fixed
 
-- **A card removed during a Gen 2, MIFARE Classic or USCUID-UL write or wipe is reported.** The app used
-  to wait for it forever. After about 2 seconds it now shows how far it got. (#252)
+- **A card removed during a Gen 2 or MIFARE Classic write or wipe is reported**, and so is a USCUID-UL
+  that is written without its backdoor. The app used to wait for it forever. After about 2 seconds it now
+  shows how far it got. (#252)
 - **Back really leaves a running Gen 2 or MIFARE Classic write or wipe.** It used to land on the
   warnings, which could start the write again from block 0. (#253)
 - **Blocks that a file lacks are left alone.** The NFC app also saves a MIFARE Classic card whose keys it
   did not all find. Gen 1 and Gen 4 wrote those blocks as zeros, keys and access bits included, which
   leaves a sector that no reader can open. The app now counts them before and after the write, and
   refuses a file without a single block. An Ultralight or NTAG file that was not read to the end is
-  counted the same way.
+  counted the same way. When it lacks just the password pages, as nearly every saved NTAG does, only the
+  result says so.
+- **An old MIFARE Classic file is really written to a Gen 2 or MIFARE Classic card.** With a file from
+  before "Data format version: 2" the app wrote nothing and still showed Success.
+- **Skip pressed twice in a row doesn't lose the found keys.** The second press used to throw them away,
+  and the write went on without them.
 - **A Gen 2 or MIFARE Classic card that keeps its old UID is reported.** Some cards confirm the write to
   block 0 and ignore it. The app now reads the block back.
 - **A dump of a Gen 1 card with a 7-byte UID has the right UID, SAK and ATQA.** It was saved as a card
   with a 4-byte UID.
 - **A Gen 4 wipe that stops partway can be tried again on a card with a password.** The wipe resets the
-  password first, and the app went on using the old one.
+  password first, and the app went on using the old one. The card's menu now shows the settings that a
+  stopped wipe or write left.
 
 ## 2.5
 

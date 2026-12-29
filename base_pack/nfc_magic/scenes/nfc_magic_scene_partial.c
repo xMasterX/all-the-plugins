@@ -9,8 +9,9 @@ void nfc_magic_scene_partial_on_enter(void* context) {
 
     NfcMagicPartial partial;
     nfc_magic_partial_get(instance, &partial);
-    const uint16_t kept = partial.failed + partial.not_in_file;
-    const char* unit = nfc_magic_text_unit(partial.is_pages, partial.total);
+    const uint16_t kept = partial.kept;
+    const uint16_t total = partial.plan.blocks_total;
+    const char* unit = nfc_magic_text_unit(partial.is_pages, total);
 
     MagicModel* model = nfc_magic_app_open_screen(
         instance, MagicScreenMessage, NULL, nfc_magic_app_get_card_name(instance));
@@ -20,13 +21,7 @@ void nfc_magic_scene_partial_on_enter(void* context) {
         model->title = "Written";
         magic_model_set_message(
             model, InkGlyphCheck, furi_string_get_cstr(instance->file_name), NULL, NULL);
-        snprintf(
-            model->message.line1,
-            MAGIC_TEXT_SIZE,
-            "%u of %u %s,",
-            partial.total - kept,
-            partial.total,
-            unit);
+        snprintf(model->message.line1, MAGIC_TEXT_SIZE, "%u of %u %s,", total - kept, total, unit);
         snprintf(
             model->message.line2,
             MAGIC_TEXT_SIZE,
@@ -36,17 +31,14 @@ void nfc_magic_scene_partial_on_enter(void* context) {
         notification_message(instance->notifications, &sequence_semi_success);
         model->title = partial.is_wipe ? "Partly wiped" : "Partly written";
         magic_model_set_message(model, InkGlyphCross, NULL, NULL, NULL);
-        snprintf(
-            model->message.head,
-            MAGIC_TEXT_SIZE,
-            "%u of %u %s",
-            partial.total - kept,
-            partial.total,
-            unit);
+        snprintf(model->message.head, MAGIC_TEXT_SIZE, "%u of %u %s", total - kept, total, unit);
+        // Blocks that the card doesn't have can't keep anything
         snprintf(
             model->message.line1,
             MAGIC_TEXT_SIZE,
-            (kept == 1) ? "%u keeps the old data" : "%u keep the old data",
+            partial.plan.blocks_not_on_card ? "%u not written" :
+            (kept == 1)                     ? "%u keeps the old data" :
+                                              "%u keep the old data",
             kept);
         nfc_magic_partial_get_reason(&partial, model->message.line2, MAGIC_TEXT_SIZE);
     }
@@ -62,9 +54,7 @@ bool nfc_magic_scene_partial_on_event(void* context, SceneManagerEvent event) {
     if(event.type == SceneManagerEventTypeCustom && event.event == MagicViewEventRight) {
         scene_manager_next_scene(instance->scene_manager, NfcMagicScenePartialDetails);
         consumed = true;
-    } else if(
-        event.type == SceneManagerEventTypeBack ||
-        (event.type == SceneManagerEventTypeCustom && event.event == MagicViewEventLeft)) {
+    } else if(event.type == SceneManagerEventTypeBack) {
         nfc_magic_app_switch_to_start(instance);
         consumed = true;
     }

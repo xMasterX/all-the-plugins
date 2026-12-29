@@ -1,10 +1,5 @@
 #include "../nfc_magic_app_i.h"
 
-enum {
-    NfcMagicSceneWipeStateCardSearch,
-    NfcMagicSceneWipeStateCardFound,
-};
-
 NfcCommand nfc_magic_scene_wipe_gen1_poller_callback(Gen1aPollerEvent event, void* context) {
     NfcMagicApp* instance = context;
     furi_assert(event.data);
@@ -92,22 +87,9 @@ NfcCommand nfc_magic_scene_wipe_gen4_poller_callback(Gen4PollerEvent event, void
     return command;
 }
 
-static void nfc_magic_scene_wipe_update_progress(NfcMagicApp* instance) {
-    if(instance->protocol == NfcMagicProtocolGen1) {
-        instance->write_progress_current = gen1a_poller_get_progress(instance->gen1a_poller);
-    } else if(instance->protocol == NfcMagicProtocolGen4) {
-        instance->write_progress_current = gen4_poller_get_progress(instance->gen4_poller);
-    } else {
-        instance->write_progress_current = gen2_poller_get_progress(instance->gen2_poller);
-    }
-    nfc_magic_app_update_progress(instance);
-}
-
 void nfc_magic_scene_wipe_on_enter(void* context) {
     NfcMagicApp* instance = context;
 
-    scene_manager_set_scene_state(
-        instance->scene_manager, NfcMagicSceneWipe, NfcMagicSceneWipeStateCardSearch);
     nfc_magic_app_show_card_search(instance, true);
 
     nfc_magic_app_blink_start(instance);
@@ -124,9 +106,7 @@ void nfc_magic_scene_wipe_on_enter(void* context) {
         gen1a_poller_set_uid_len(instance->gen1a_poller, instance->gen1_uid_len);
         gen1a_poller_start(
             instance->gen1a_poller, nfc_magic_scene_wipe_gen1_poller_callback, instance);
-    } else if(
-        instance->protocol == NfcMagicProtocolGen2 ||
-        instance->protocol == NfcMagicProtocolClassic) {
+    } else if(nfc_magic_app_has_keys(instance)) {
         const MfClassicData* target =
             nfc_device_get_data(instance->target_dev, NfcProtocolMfClassic);
         instance->write_progress_total = mf_classic_get_total_block_num(target->type);
@@ -148,16 +128,14 @@ bool nfc_magic_scene_wipe_on_event(void* context, SceneManagerEvent event) {
 
     if(event.type == SceneManagerEventTypeCustom) {
         if(event.event == NfcMagicCustomEventCardDetected) {
-            scene_manager_set_scene_state(
-                instance->scene_manager, NfcMagicSceneWipe, NfcMagicSceneWipeStateCardFound);
             nfc_magic_app_show_progress(
-                instance, "Wiping", nfc_magic_app_get_card_name(instance), "blocks");
+                instance, "Wiping", nfc_magic_app_get_card_name(instance), false);
             consumed = true;
         } else if(event.event == NfcMagicCustomEventWorkerSuccess) {
             nfc_magic_app_show_success(instance, NfcMagicSuccessWipe);
             consumed = true;
         } else if(event.event == NfcMagicCustomEventWorkerPartial) {
-            scene_manager_next_scene(instance->scene_manager, NfcMagicScenePartial);
+            nfc_magic_app_show_partial(instance, true);
             consumed = true;
         } else if(event.event == NfcMagicCustomEventWorkerFail) {
             nfc_magic_app_show_fail(
@@ -166,10 +144,7 @@ bool nfc_magic_scene_wipe_on_event(void* context, SceneManagerEvent event) {
             consumed = true;
         }
     } else if(event.type == SceneManagerEventTypeTick) {
-        if(scene_manager_get_scene_state(instance->scene_manager, NfcMagicSceneWipe) ==
-           NfcMagicSceneWipeStateCardFound) {
-            nfc_magic_scene_wipe_update_progress(instance);
-        }
+        nfc_magic_app_update_progress(instance);
         consumed = true;
     } else if(event.type == SceneManagerEventTypeBack) {
         nfc_magic_app_switch_to_card_menu(instance);
@@ -185,20 +160,11 @@ void nfc_magic_scene_wipe_on_exit(void* context) {
     if(instance->protocol == NfcMagicProtocolGen1) {
         gen1a_poller_stop(instance->gen1a_poller);
         gen1a_poller_free(instance->gen1a_poller);
-    } else if(
-        instance->protocol == NfcMagicProtocolGen2 ||
-        instance->protocol == NfcMagicProtocolClassic) {
+    } else if(nfc_magic_app_has_keys(instance)) {
         gen2_poller_stop(instance->gen2_poller);
         gen2_poller_free(instance->gen2_poller);
     } else if(instance->protocol == NfcMagicProtocolGen4) {
-        gen4_poller_stop(instance->gen4_poller);
-        // The wipe starts with the default config, password included. When it stops after that, the
-        // card's menu and a retry need the password that the card has now.
-        instance->gen4_password = gen4_poller_get_password(instance->gen4_poller);
-        gen4_poller_free(instance->gen4_poller);
+        nfc_magic_app_free_gen4_poller(instance);
     }
-    scene_manager_set_scene_state(
-        instance->scene_manager, NfcMagicSceneWipe, NfcMagicSceneWipeStateCardSearch);
-
     nfc_magic_app_blink_stop(instance);
 }

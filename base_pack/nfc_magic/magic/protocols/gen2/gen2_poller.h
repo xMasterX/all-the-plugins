@@ -5,7 +5,6 @@
 #include <nfc/protocols/mf_classic/mf_classic.h>
 #include <nfc/protocols/iso14443_3a/iso14443_3a.h>
 #include <nfc/protocols/iso14443_3a/iso14443_3a_poller.h>
-#include <nfc/nfc_device.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -68,11 +67,9 @@ typedef struct {
 
 // Wipe/clone soft-failure: every block was written/cleared except those that couldn't be (no key,
 // or a read-only block). failed_bitmap bit N set = block N could not be written.
-// A block the dump lacks is neither written nor failed. Invariant: 0 < failed_count < blocks_total
-// minus the blocks the dump lacks -- the all-failed and none-failed cases are reported as
-// Fail/Success, never Partial (so subtracting both from blocks_total never underflows).
+// A block the dump lacks is neither written nor failed. At least one block failed and at least one
+// did not: all or none of them is a Fail or a Success.
 typedef struct {
-    uint16_t blocks_total;
     uint16_t failed_count;
     uint8_t failed_bitmap[GEN2_POLLER_BLOCK_BITMAP_SIZE];
     bool card_lost; // the card was removed; the blocks it never got to are counted as failed

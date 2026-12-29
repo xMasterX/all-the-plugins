@@ -63,8 +63,8 @@ void nfc_magic_scene_iso15693_partial_details_on_enter(void* context) {
 
     FuriString* message = furi_string_alloc();
     // Empty top blocks are past the card's physical capacity and lost nothing, so they are labelled
-    // as not fitting rather than as failures. ("The card is too small" is reserved for the partial screen,
-    // where data IS lost.)
+    // as not fitting rather than as failures. ("The card is too small" is reserved for the partial
+    // screen, where data IS lost.)
     if(has_block_list) {
         nfc_magic_scene_iso15693_partial_details_begin_note(message);
         furi_string_cat_str(
@@ -144,8 +144,10 @@ void nfc_magic_scene_iso15693_partial_details_on_enter(void* context) {
         // has no room for it.
         nfc_magic_scene_iso15693_partial_details_begin_note(message);
         furi_string_cat_str(message, "The wipe changed the card's UID. It last answered as:\n");
-        iso15693_info_cat_uid(
-            message, instance->iso15693_result.uid_readback, Iso15693UidFormatGrouped);
+        char uid[NFC_MAGIC_TEXT_UID_SIZE];
+        nfc_magic_text_uid(
+            uid, sizeof(uid), instance->iso15693_result.uid_readback, ISO15693_3_UID_SIZE);
+        furi_string_cat_str(message, uid);
     }
     if(wipe_mode && instance->iso15693_result.uid_recheck &&
        !instance->iso15693_result.uid_verified) {

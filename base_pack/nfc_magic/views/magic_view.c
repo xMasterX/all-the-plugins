@@ -206,17 +206,13 @@ View* magic_view_get_view(MagicView* instance) {
     return instance->view;
 }
 
-bool magic_view_is_event(uint32_t event) {
-    return event > EVENT_MASK;
-}
-
 bool magic_view_take_event(MagicView* instance, uint32_t* event) {
     furi_assert(instance);
     furi_assert(event);
 
     const uint32_t tag = *event >> EVENT_BITS;
     *event &= EVENT_MASK;
-    return tag == instance->tag;
+    return tag == 0 || tag == instance->tag;
 }
 
 MagicModel*
@@ -233,6 +229,25 @@ MagicModel*
 MagicModel* magic_view_lock(MagicView* instance) {
     furi_assert(instance);
     return view_get_model(instance->view);
+}
+
+void magic_view_set_progress(MagicView* instance, uint16_t done, uint16_t total) {
+    furi_assert(instance);
+
+    bool changed = false;
+    bool counts = false; // from now on
+    with_view_model(
+        instance->view,
+        MagicModel * model,
+        {
+            changed = model->progress.done != done || model->progress.total != total;
+            counts = !model->progress.total && total;
+            model->progress.done = done;
+            model->progress.total = total;
+        },
+        changed);
+    // The busy bar has made way for the count, so nothing is left for the timer to move
+    if(counts) furi_timer_stop(instance->timer);
 }
 
 MagicScreen magic_view_get_screen(MagicView* instance) {

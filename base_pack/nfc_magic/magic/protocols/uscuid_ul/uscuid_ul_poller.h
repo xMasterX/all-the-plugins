@@ -84,8 +84,6 @@ typedef struct {
 // UID page LAST it can also be the UID if the tag NAKs it. The clone may be usable but isn't
 // guaranteed complete.
 typedef struct {
-    uint16_t pages_written; // pages successfully written
-    uint16_t pages_total; // pages that were to be written
     uint16_t failed_count; // number of pages that didn't take
     uint8_t failed_bitmap[USCUID_UL_FAILED_BITMAP_SIZE]; // bit N set = page N failed
     bool card_lost; // the card was removed; the pages it never got to are counted as failed

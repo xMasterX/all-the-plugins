@@ -1171,8 +1171,8 @@ static bool iso15693_poller_any_failed_block_answers(
 // Real write errors are counted into the failure bitmap for Partial reporting. Runs synchronously on
 // the Nfc worker thread. When `skip_backdoor` is set (the gen1 path), blocks 56/57/62/63 are left
 // untouched -- gen1 keeps the UID and its backdoor registers there, so writing source data over them
-// would clobber the UID -- and they are excluded from the reported total, so "Cloned X/Y" counts only
-// the blocks gen1 can carry. (gen2 passes false: its UID lives in a separate register space, so
+// would clobber the UID -- and they are excluded from the reported total, so "X of Y blocks" counts
+// only the blocks gen1 can carry. (gen2 passes false: its UID lives in a separate register space, so
 // 56/57/62/63 are ordinary data blocks there.)
 
 // Returns false if the card left the field during the loop (the caller reports CardLost instead of a
@@ -1185,13 +1185,13 @@ static bool iso15693_poller_write_source_blocks(
     uint16_t source_count = iso15693_3_get_block_count(source);
     // Note this is the SOURCE's geometry: on gen2 the CFG frame makes the target match it, but a gen1
     // target keeps its own block size, so a mismatch there makes every empty failure read as absent
-    // and fabricates an over-capacity "Holds X/Y". Why it needs clamping is at the helper.
+    // and fabricates an over-capacity "Fits X of Y blocks". Why it needs clamping is at the helper.
     const uint8_t block_size = iso15693_poller_clamp_block_size(iso15693_3_get_block_size(source));
 
     // A block number is a uint8_t on the wire and the failure bitmap holds this many bits, so only the
     // first 256 blocks can be attempted or accounted for. Real ISO15693 tags never exceed this; clamp
     // defensively so a corrupt/hand-edited source can't make clone_blocks_total overstate what was
-    // actually written (which would skew the over-capacity "holds X of Y" report).
+    // actually written (which would skew the over-capacity "Fits X of Y blocks" report).
     //
     // Clamped ONCE, here, and never reassigned -- which is what lets both loops below bound themselves
     // on source_count alone. Re-testing the bitmap size in their headers restated this in two more
@@ -1206,8 +1206,8 @@ static bool iso15693_poller_write_source_blocks(
     }
 
     // Report the count of blocks we actually attempt: for gen1, exclude whichever of the 4 backdoor
-    // registers fall below source_count, so the "Cloned X/Y" total isn't inflated by blocks that only
-    // ever hold the UID. Nothing is deducted from a source that ends before block 56.
+    // registers fall below source_count, so the "X of Y blocks" total isn't inflated by blocks that
+    // only ever hold the UID. Nothing is deducted from a source that ends before block 56.
     const uint16_t skipped = skip_backdoor ? iso15693_poller_backdoor_blocks_below(source_count) :
                                              0;
     const uint16_t total = (uint16_t)(source_count - skipped);
@@ -1250,7 +1250,7 @@ static bool iso15693_poller_write_source_blocks(
     // Do NOT pre-empt that by skipping these four whenever the card already wears the target UID.
     // That condition does not mean gen1: a real gen2 card re-cloned from a DIFFERENT image sharing
     // its UID reaches it too, and there 56/57/62/63 are ordinary memory. The skip would deduct them
-    // from the total and report a clean "Cloned 60/60" over four blocks of the file it chose not to
+    // from the total and report a clean "All 60 blocks" over four blocks of the file it chose not to
     // write. Reacting costs a UID that moves and is put back; predicting costs user data, silently.
     bool skipping = skip_backdoor;
     bool converted = false;
@@ -1356,8 +1356,8 @@ static bool iso15693_poller_write_source_blocks(
         //
         // Paid on EVERY persistent failure, not only the empty ones: emptiness decides which BUCKET a
         // failure lands in, but a run containing ANY block that answers is not a capacity edge whatever
-        // its shape or contents, and "The card is too small" is the strongest claim this feature makes about
-        // the user's hardware.
+        // its shape or contents, and "The card is too small" is the strongest claim this feature makes
+        // about the user's hardware.
         uint8_t probe[ISO15693_MAX_BLOCK_SIZE] = {0};
         const bool block_absent =
             iso15693_3_poller_read_block(iso_poller, probe, (uint8_t)block, block_size) !=
@@ -1424,8 +1424,8 @@ static bool iso15693_poller_write_source_blocks(
     //
     // And only if they were ASKED. A pass the clock cut records its unreached blocks as failures, which
     // is the same top-tail shape with none of the meaning -- those blocks refused nothing, they were
-    // never attempted. Left in, a slow-but-healthy card gets "The card is too small", which is the fabricated
-    // hardware claim the read-probe above exists to prevent, reached from the other direction.
+    // never attempted. Left in, a slow-but-healthy card gets "The card is too small", which is the
+    // fabricated hardware claim the read-probe above exists to prevent, reached from the other direction.
     //
     // KNOWN OVERLAP, and deliberate. A genuinely-too-small card presents one long run of failing
     // blocks, and failing blocks cost an estimated 40-70ms each, so a source ~150+ blocks larger
@@ -1545,9 +1545,10 @@ static uint16_t iso15693_poller_wipe_blocks(
     }
 
     // The advertised count, as a LIVE denominator for the progress screen: the scene reads blocks_total
-    // on every WriteProgress event, so leaving it 0 until the sweep ends would show a bar without numbers for
-    // the whole pass. Overwritten at the end with what the card actually proved it holds, before any terminal
-    // event -- so the screen counts against the claim and the result reports against the measurement.
+    // on every WriteProgress event, so leaving it 0 until the sweep ends would show a bar without numbers
+    // for the whole pass. Overwritten at the end with what the card actually proved it holds, before any
+    // terminal event -- so the screen counts against the claim and the result reports against the
+    // measurement.
     //
     // Below the geometry guard, because a card that returns there leaves this unoverwritten and the
     // wiped == 0 path would carry the card's own claim into a terminal event -- which blocks_total's
@@ -1565,7 +1566,7 @@ static uint16_t iso15693_poller_wipe_blocks(
     // WHICH CARDS: any gen1 card the sweep reaches. Every gen1 card measured took a write to 56/57 with
     // no unlock or commit sent before it (see ISO15693_MAGIC_BLK_UNLOCK), and a card's history
     // cannot be known, so the bound is the reach rule at the wiped == 0 branch. Reproduced end to
-    // end on an LRi2K: "Wiped 58/58", the UID changed immediately, and the re-read below caught it
+    // end on an LRi2K: all 58 blocks cleared, the UID changed immediately, and the re-read below caught it
     // as Partial.
     //
     // The sweep cannot defend itself by clearing block 63 on the way past: writes to 62/63 are refused
@@ -1661,7 +1662,7 @@ static uint16_t iso15693_poller_wipe_blocks(
         // Below the advertised count a long run is not a capacity signal at all: the card itself says
         // those blocks exist, so every one of them is owed an attempt.
         // Stopping here would abandon the rest and report a bare Success over them -- a 64-block
-        // card with a coupling wobble at block 15 would report "wiped 15 of 15" while 15..63 still held
+        // card with a coupling wobble at block 15 would report "15 blocks clear" while 15..63 still held
         // the previous card's data. So keep sweeping. The absences stay provisional and the ordinary
         // rules resolve them: a later block that answers folds them in as interior faults, and a run
         // still open when the sweep ends is dropped as the space above the card. This changes only where
@@ -1746,7 +1747,7 @@ static uint16_t iso15693_poller_wipe_blocks(
     // Whatever absence is still unresolved is the run the sweep ended on, contiguous by construction.
     // Above the advertised count it is the space beyond the card's real top -- never the card's to
     // clear, and dropping it is what stops a card advertising 66 blocks against 64 physical reporting
-    // "Wiped 64/66, not cleared: 2".
+    // "64 of 66 blocks", "2 not cleared".
     //
     // Below that count the premise inverts and collides with the floor, which keeps sweeping there
     // precisely because the card's claim is evidence the blocks exist. Unqualified, the drop wins and a
@@ -1783,8 +1784,8 @@ static uint16_t iso15693_poller_wipe_blocks(
     for(uint16_t i = block - absent_run; i < block; i++) {
         if(iso15693_poller_block_held_data(target, i, size)) {
             // Proven present, so it also has to count toward the measured total -- otherwise
-            // failed_count can exceed blocks_total and the partial screen renders "Wiped 0/20,
-            // not cleared: 44".
+            // failed_count can exceed blocks_total and the partial screen renders "0 of 20
+            // blocks", "44 not cleared".
             instance->clone_failed_count++;
             any_present = true;
             if(i > highest_present) highest_present = i;
@@ -1843,10 +1844,11 @@ static Iso15693PollerEvent iso15693_poller_success_or_partial(Iso15693Poller* in
                                  (instance->clone_afi_failed || instance->clone_dsfid_failed);
     // Terminal guard, the clone-side counterpart of the wipe's "did anything accept a write": a clone
     // whose UID took but whose every data block was rejected has written no data at all. Calling that
-    // Partial would head the screen with "0 of 28 blocks" and a reason for some of them, and the card would be carrying the
-    // source's UID with none of its data -- which reads correct to a UID-only reader and fails anything
-    // that reads memory. That is a failure, not a qualified success. Wipe is unaffected: it reaches
-    // here only when at least one block accepted, and its failed/accepted sets are disjoint.
+    // Partial would head the screen with "0 of 28 blocks" and a reason for some of them, and the card
+    // would be carrying the source's UID with none of its data -- which reads correct to a UID-only reader
+    // and fails anything that reads memory. That is a failure, not a qualified success. Wipe is
+    // unaffected: it reaches here only when at least one block accepted, and its failed/accepted sets are
+    // disjoint.
     //
     // A CUT run is excluded, and the counts are exactly why it has to be. The back-fill records every
     // block above the cut as a failure, so on a clone that accepted nothing failed_count reaches
@@ -1934,7 +1936,8 @@ static void iso15693_poller_finish_progress(Iso15693Poller* instance) {
 // The wipe's own UID check got no answer, but the sweep may already know: after a write to 56/57 it
 // re-reads the UID to stay addressed to the card, and a move seen there is as much an observation as
 // one made after the power-cycle. address_uid is the last UID the sweep took as the card's; if the
-// read after block 57 was missed it holds only the half block 56 moved, so the screen calls it "UID", without "now".
+// read after block 57 was missed it holds only the half block 56 moved, so the screen calls it "UID",
+// without "now".
 static void iso15693_poller_note_wipe_moved_uid(Iso15693Poller* instance) {
     if(!instance->uid_moved_by_write) return;
     instance->uid_verified = true;
@@ -2315,7 +2318,7 @@ static NfcCommand iso15693_poller_nfc_callback(NfcGenericEvent event, void* cont
     }
 
     // On the FIRST activation of any write mode (write_state still Start, before any write step), tell
-    // the scene a card was detected so its screen switches from "Hold a card" to "Writing". Fires
+    // the scene a card was detected so its screen switches from the request for a card to "Writing". Fires
     // once, because write_step advances the state.
     // No Info-mode test needed: Info returns unconditionally above, which is what guarantees the
     // "Not sent in Info mode" half of CardDetected's contract.

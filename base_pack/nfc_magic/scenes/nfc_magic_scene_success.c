@@ -159,8 +159,7 @@ bool nfc_magic_scene_success_on_event(void* context, SceneManagerEvent event) {
     NfcMagicApp* instance = context;
     bool consumed = false;
 
-    if(event.type == SceneManagerEventTypeBack ||
-       (event.type == SceneManagerEventTypeCustom && event.event == MagicViewEventLeft)) {
+    if(event.type == SceneManagerEventTypeBack) {
         nfc_magic_app_switch_to_start(instance);
         consumed = true;
     }

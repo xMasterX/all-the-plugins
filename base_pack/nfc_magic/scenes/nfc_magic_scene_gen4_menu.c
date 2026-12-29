@@ -12,7 +12,6 @@ enum ItemIndex {
 
 void nfc_magic_scene_gen4_menu_on_enter(void* context) {
     NfcMagicApp* instance = context;
-    instance->write_uid_mode = false;
 
     const Gen4Config* config = &instance->gen4_data->config;
     MagicModel* model = nfc_magic_app_open_card_menu(instance);

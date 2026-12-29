@@ -36,8 +36,8 @@ static const NfcMagicFailText nfc_magic_fail_texts[NfcMagicFailReasonNum] = {
         {
             .title = "Not written",
             .head = "No open block",
-            .line1 = "Each block is locked,",
-            .line2 = "has no key or no data",
+            .line1 = "No key, locked, no data",
+            .line2 = "or not on the card",
         },
     // One that stopped partway can leave the UID and a BCC out of step. Writing it again to the same
     // card puts both right.
@@ -150,25 +150,20 @@ static const NfcMagicFailText nfc_magic_fail_texts[NfcMagicFailReasonNum] = {
         },
 };
 
-static const NfcMagicFailText* nfc_magic_scene_fail_get_text(NfcMagicApp* instance) {
-    const uint32_t reason =
-        scene_manager_get_scene_state(instance->scene_manager, NfcMagicSceneFail);
-    furi_check(reason < NfcMagicFailReasonNum);
-    return &nfc_magic_fail_texts[reason];
-}
-
 void nfc_magic_scene_fail_on_enter(void* context) {
     NfcMagicApp* instance = context;
 
     notification_message(instance->notifications, &sequence_error);
 
-    const NfcMagicFailText* text = nfc_magic_scene_fail_get_text(instance);
+    const uint32_t reason =
+        scene_manager_get_scene_state(instance->scene_manager, NfcMagicSceneFail);
+    furi_check(reason < NfcMagicFailReasonNum);
+    const NfcMagicFailText* text = &nfc_magic_fail_texts[reason];
     MagicModel* model = nfc_magic_app_open_screen(
         instance, MagicScreenMessage, text->title, nfc_magic_app_get_card_name(instance));
     magic_model_set_message(model, InkGlyphCross, text->head, text->line1, text->line2);
     if(instance->gen2_card_changed &&
-       (text == &nfc_magic_fail_texts[NfcMagicFailReasonWriteCardLost] ||
-        text == &nfc_magic_fail_texts[NfcMagicFailReasonWipeCardLost])) {
+       (reason == NfcMagicFailReasonWriteCardLost || reason == NfcMagicFailReasonWipeCardLost)) {
         // No block took its data, but a locked sector had its access bits reset for that
         strlcpy(model->message.line1, "Access bits changed.", MAGIC_TEXT_SIZE);
     }
@@ -183,9 +178,7 @@ bool nfc_magic_scene_fail_on_event(void* context, SceneManagerEvent event) {
 
     if(event.type == SceneManagerEventTypeCustom && event.event == MagicViewEventOk) {
         consumed = nfc_magic_app_retry(instance);
-    } else if(
-        event.type == SceneManagerEventTypeBack ||
-        (event.type == SceneManagerEventTypeCustom && event.event == MagicViewEventLeft)) {
+    } else if(event.type == SceneManagerEventTypeBack) {
         nfc_magic_app_switch_to_card_menu(instance);
         consumed = true;
     }

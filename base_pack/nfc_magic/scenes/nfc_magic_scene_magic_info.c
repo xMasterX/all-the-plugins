@@ -133,9 +133,6 @@ bool nfc_magic_scene_magic_info_on_event(void* context, SceneManagerEvent event)
         uint32_t next_scene;
         if(event.event == MagicViewEventOk) {
             consumed = scene_manager_previous_scene(instance->scene_manager);
-        } else if(event.event == MagicViewEventLeft) {
-            nfc_magic_app_switch_to_start(instance);
-            consumed = true;
         } else if(
             event.event == MagicViewEventRight &&
             nfc_magic_scene_magic_info_get_next_scene(instance, &next_scene)) {

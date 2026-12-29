@@ -46,7 +46,6 @@ static void nfc_magic_uscuid_ul_menu_fill_wipe_dump(NfcMagicApp* instance) {
 void nfc_magic_scene_uscuid_ul_menu_on_enter(void* context) {
     NfcMagicApp* instance = context;
     instance->uscuid_ul_is_wipe_mode = false;
-    instance->write_uid_mode = false;
 
     MagicModel* model = nfc_magic_app_open_card_menu(instance);
     magic_model_add_item(model, ItemIndexWrite, "Write", NULL);

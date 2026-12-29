@@ -63,7 +63,6 @@ enum NfcMagicAppCustomEvent {
     // value would read as another event (a dict attack CardLost as a write's WorkerPartial).
     NfcMagicAppCustomEventReserved = 200,
 
-    NfcMagicAppCustomEventViewExit,
     NfcMagicAppCustomEventWorkerExit,
     NfcMagicAppCustomEventByteInputDone,
     NfcMagicAppCustomEventTextInputDone,
@@ -91,7 +90,7 @@ typedef struct {
     bool is_key_attack;
     uint8_t key_attack_current_sector;
     bool is_card_present;
-    bool is_card_lost; // the card was there and left. The screen's own, is_card_present is the worker's
+    bool is_phase_running; // its poller took over the keys found so far, so its data can be used
 } NfcMagicAppMfClassicDictAttackContext;
 
 // What the Success scene reports, passed in its scene state.
@@ -102,6 +101,13 @@ typedef enum {
     NfcMagicSuccessDump,
     NfcMagicSuccessGen4, // gen4_action says which
 } NfcMagicSuccess;
+
+// Why a file can't go onto the card, passed in the state of the WrongCard scene.
+typedef enum {
+    NfcMagicWrongFileType,
+    NfcMagicWrongFileUidLength,
+    NfcMagicWrongFileEmpty,
+} NfcMagicWrongFile;
 
 // What the Fail scene reports, passed in its scene state. The text for each is in that scene.
 typedef enum {
@@ -126,7 +132,7 @@ typedef enum {
     NfcMagicFailReasonSave, // the dump could not be saved to the SD card
     NfcMagicFailReasonGen4, // no answer to a Gen 4 command
     NfcMagicFailReasonGen4Password, // the password could not be changed
-    NfcMagicFailReasonUnlock, // USCUID-UL: the password was refused, so nothing was written
+    NfcMagicFailReasonUnlock, // USCUID-UL: wrong password or the card moved, so nothing was written
     NfcMagicFailReasonNoNfcV, // no ISO15693 card answered
 
     NfcMagicFailReasonNum,
@@ -232,21 +238,20 @@ struct NfcMagicApp {
     uint8_t card_uid_len; // 0 when the card never activated (backdoor-only)
     UscuidUlData uscuid_ul_data;
     bool card_lost; // Gen2, Classic & USCUID-UL: the last write or wipe ended with the card removed
-    // Of the write, wipe or dump that runs or ran last. In blocks, or pages for an Ultralight.
+    // Of the write, wipe or dump that runs. In blocks, or pages for an Ultralight.
     uint16_t write_progress_current;
     uint16_t write_progress_total; // 0 while unknown, and for a UID write
     // Not for ISO15693, which has iso15693_result
-    uint16_t write_failed_count; // no key, locked or refused. What the dump lacks isn't among them
+    uint16_t write_failed_count; // should have been written, and were not. Without the dump's gaps
     uint8_t write_failed_bitmap[GEN2_POLLER_BLOCK_BITMAP_SIZE]; // bit N = block or page N failed
     uint8_t uscuid_ul_password[USCUID_UL_PWD_SIZE]; // PWD-AUTH password (direct/ATS tags)
     bool uscuid_ul_password_set; // auth before writes is armed
     bool uscuid_ul_is_wipe_mode; // Wipe = write a synthesized factory-default dump
-    // Write UID: replace only the UID (and its BCCs) of the tag in the field. Armed by the menus,
-    // which clear it on entry, so every other Write still means writing a dump.
+    // Write UID: replace only the UID (and its BCCs) of the tag in the field. Armed from the card's
+    // menu, which clears it when it opens, so every other Write still means writing a dump.
     bool write_uid_mode;
     uint8_t new_uid[NFC_MAGIC_UID_MAX_LEN]; // edited in place by the UID input
     uint8_t new_uid_len; // always the tag's own UID length
-    bool source_uid_mismatch;
     NfcMagicScanner* scanner;
     NfcPoller* poller;
     Gen1aPoller* gen1a_poller;
@@ -329,9 +334,12 @@ uint16_t nfc_magic_app_get_source_gaps(const NfcMagicApp* instance);
 // is how nearly every NTAG is saved, so it is no reason to warn.
 bool nfc_magic_app_is_only_password_missing(const NfcMagicApp* instance);
 
-// True for a dump with nothing in it but the UID. There is nothing to write, and a Gen4 card would still
-// get the dump's type and UID length.
+// True for a MIFARE Classic or Ultralight dump with nothing in it but the UID. There is nothing to
+// write, and a Gen4 card would still get the dump's type and UID length.
 bool nfc_magic_app_is_source_empty(const NfcMagicApp* instance);
+
+// Gen2 and plain MIFARE Classic cards are written with sector keys, so a key search comes first.
+bool nfc_magic_app_has_keys(const NfcMagicApp* instance);
 
 // Leaves an operation for the menu it was started from. Its own scenes stay out of the way back:
 // entering one of them again starts its work again, a key search or the write itself.
@@ -348,6 +356,10 @@ void nfc_magic_app_show_success(NfcMagicApp* instance, NfcMagicSuccess success);
 
 void nfc_magic_app_show_fail(NfcMagicApp* instance, NfcMagicFailReason reason);
 
+void nfc_magic_app_show_partial(NfcMagicApp* instance, bool is_wipe);
+
+void nfc_magic_app_show_wrong_file(NfcMagicApp* instance, NfcMagicWrongFile reason);
+
 // Starts the next screen, see magic_view_open. The scene fills the model in and shows it.
 MagicModel* nfc_magic_app_open_screen(
     NfcMagicApp* instance,
@@ -360,19 +372,26 @@ void nfc_magic_app_show_screen(NfcMagicApp* instance);
 // Asks for the card. same_card when it has to be the one that was scanned.
 void nfc_magic_app_show_card_search(NfcMagicApp* instance, bool same_card);
 
-// The work itself, counted by nfc_magic_app_update_progress in unit: "blocks" or "pages". Until then,
-// and for work without a count, it is just busy. info may be NULL.
+// The work itself, counted in blocks or pages by nfc_magic_app_update_progress. Until then, and for work
+// without a count, it is just busy. info may be NULL.
 void nfc_magic_app_show_progress(
     NfcMagicApp* instance,
     const char* title,
     const char* info,
-    const char* unit);
+    bool is_pages);
 
-// Draws write_progress_current and write_progress_total. For the tick: the worker that knows the
-// numbers must not send an event for each, because the queue is short and Back waits for the worker.
+// True once the card was found and the work on it began.
+bool nfc_magic_app_is_working(NfcMagicApp* instance);
+
+// Brings the count of a write, wipe or dump up to date, if it runs. For the tick: the worker that knows
+// the numbers must not send an event for each, since the queue is short and Back waits for the worker.
 void nfc_magic_app_update_progress(NfcMagicApp* instance);
 
-// Starts the menu of the scanned card: its name, its UID and no items yet.
+// Stops and frees the poller, and keeps what it changed: the password and the settings that the menu
+// shows, a retry needs and Write UID goes by.
+void nfc_magic_app_free_gen4_poller(NfcMagicApp* instance);
+
+// Starts the menu of the scanned card: its name, its UID and no items yet. Ends Write UID.
 MagicModel* nfc_magic_app_open_card_menu(NfcMagicApp* instance);
 
 // The scanned card in a word or two, for the headers.

@@ -1,15 +1,14 @@
 #include "../nfc_magic_app_i.h"
-#include "../helpers/mfc_write_plan.h"
+#include "../helpers/nfc_magic_plan.h"
 
 // The question before every wipe. What goes is gone, so the answer is always a hold.
 
 static void nfc_magic_scene_wipe_confirm_set_mf_classic(NfcMagicApp* instance, MagicModel* model) {
-    const MfClassicData* target = nfc_device_get_data(instance->target_dev, NfcProtocolMfClassic);
-    const MfcWritePlan plan = mfc_write_plan_make(target, NULL);
+    const MfcWritePlan plan = nfc_magic_plan_make(instance, true);
     const uint16_t kept = mfc_write_plan_get_kept(&plan);
     // Whether block 0 can be written shows only afterwards, except on a card that proved to be Gen 2
     const bool wipes_uid = (instance->protocol == NfcMagicProtocolGen2) &&
-                           (mfc_write_plan_get_block(target, NULL, 0) == MfcBlockOk);
+                           (nfc_magic_plan_get_block(instance, true, 0) == MfcBlockOk);
 
     magic_model_set_message(
         model,
@@ -93,9 +92,7 @@ bool nfc_magic_scene_wipe_confirm_on_event(void* context, SceneManagerEvent even
         scene_manager_next_scene(
             instance->scene_manager, is_write ? NfcMagicSceneWrite : NfcMagicSceneWipe);
         consumed = true;
-    } else if(
-        event.type == SceneManagerEventTypeBack ||
-        (event.type == SceneManagerEventTypeCustom && event.event == MagicViewEventLeft)) {
+    } else if(event.type == SceneManagerEventTypeBack) {
         // Not the scene below: on MIFARE Classic that is the key search, which would start again
         nfc_magic_app_switch_to_card_menu(instance);
         consumed = true;

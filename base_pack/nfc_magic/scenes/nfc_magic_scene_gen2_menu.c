@@ -10,7 +10,6 @@ enum ItemIndex {
 
 void nfc_magic_scene_gen2_menu_on_enter(void* context) {
     NfcMagicApp* instance = context;
-    instance->write_uid_mode = false;
 
     MagicModel* model = nfc_magic_app_open_card_menu(instance);
     magic_model_add_item(model, ItemIndexWrite, "Write", NULL);

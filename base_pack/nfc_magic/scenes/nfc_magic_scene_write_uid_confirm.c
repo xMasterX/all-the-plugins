@@ -6,9 +6,9 @@ static void nfc_magic_scene_write_uid_confirm_set_uid(
     const char* label,
     const uint8_t* uid,
     uint8_t uid_len) {
-    model->form[row].type = MagicFormRowFact;
-    strlcpy(model->form[row].text, label, MAGIC_TEXT_SIZE);
-    nfc_magic_text_uid(model->form[row].value, MAGIC_TEXT_SIZE, uid, uid_len);
+    char text[NFC_MAGIC_TEXT_UID_SIZE];
+    nfc_magic_text_uid(text, sizeof(text), uid, uid_len);
+    magic_model_set_row(model, row, MagicFormRowFact, label, text);
 }
 
 // One line for what the write brings with it. NULL when that is just the new UID.
@@ -58,10 +58,7 @@ void nfc_magic_scene_write_uid_confirm_on_enter(void* context) {
     }
 
     const char* note = nfc_magic_scene_write_uid_confirm_get_note(instance);
-    if(note) {
-        model->form[2].type = MagicFormRowNote;
-        strlcpy(model->form[2].text, note, MAGIC_TEXT_SIZE);
-    }
+    if(note) magic_model_set_row(model, 2, MagicFormRowNote, note, NULL);
     model->left = "Back";
     model->ok = "Write";
     nfc_magic_app_show_screen(instance);
@@ -71,20 +68,13 @@ bool nfc_magic_scene_write_uid_confirm_on_event(void* context, SceneManagerEvent
     NfcMagicApp* instance = context;
     bool consumed = false;
 
-    if(event.type == SceneManagerEventTypeCustom) {
-        if(event.event == MagicViewEventLeft) {
-            consumed = scene_manager_previous_scene(instance->scene_manager);
-        } else if(event.event == MagicViewEventOk) {
-            if(instance->protocol == NfcMagicProtocolGen2 ||
-               instance->protocol == NfcMagicProtocolClassic) {
-                // Block 0 is behind sector 0's keys: the dict attack finds them and reads it.
-                scene_manager_next_scene(
-                    instance->scene_manager, NfcMagicSceneMfClassicDictAttack);
-            } else {
-                scene_manager_next_scene(instance->scene_manager, NfcMagicSceneWrite);
-            }
-            consumed = true;
-        }
+    if(event.type == SceneManagerEventTypeCustom && event.event == MagicViewEventOk) {
+        // Block 0 is behind sector 0's keys: the dict attack finds them and reads it.
+        scene_manager_next_scene(
+            instance->scene_manager,
+            nfc_magic_app_has_keys(instance) ? NfcMagicSceneMfClassicDictAttack :
+                                               NfcMagicSceneWrite);
+        consumed = true;
     }
     return consumed;
 }

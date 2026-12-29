@@ -1,10 +1,5 @@
 #include "../nfc_magic_app_i.h"
 
-enum {
-    NfcMagicSceneDumpStateCardSearch,
-    NfcMagicSceneDumpStateCardFound,
-};
-
 NfcCommand nfc_magic_scene_dump_gen1_poller_callback(Gen1aPollerEvent event, void* context) {
     NfcMagicApp* instance = context;
     furi_assert(event.data);
@@ -34,8 +29,6 @@ NfcCommand nfc_magic_scene_dump_gen1_poller_callback(Gen1aPollerEvent event, voi
 void nfc_magic_scene_dump_on_enter(void* context) {
     NfcMagicApp* instance = context;
 
-    scene_manager_set_scene_state(
-        instance->scene_manager, NfcMagicSceneDump, NfcMagicSceneDumpStateCardSearch);
     nfc_magic_app_show_card_search(instance, true);
 
     nfc_magic_app_blink_start(instance);
@@ -57,10 +50,8 @@ bool nfc_magic_scene_dump_on_event(void* context, SceneManagerEvent event) {
 
     if(event.type == SceneManagerEventTypeCustom) {
         if(event.event == NfcMagicCustomEventCardDetected) {
-            scene_manager_set_scene_state(
-                instance->scene_manager, NfcMagicSceneDump, NfcMagicSceneDumpStateCardFound);
             nfc_magic_app_show_progress(
-                instance, "Reading", nfc_magic_app_get_card_name(instance), "blocks");
+                instance, "Reading", nfc_magic_app_get_card_name(instance), false);
             consumed = true;
         } else if(event.event == NfcMagicCustomEventWorkerSuccess) {
             scene_manager_next_scene(instance->scene_manager, NfcMagicSceneGen1SaveName);
@@ -70,11 +61,7 @@ bool nfc_magic_scene_dump_on_event(void* context, SceneManagerEvent event) {
             consumed = true;
         }
     } else if(event.type == SceneManagerEventTypeTick) {
-        if(scene_manager_get_scene_state(instance->scene_manager, NfcMagicSceneDump) ==
-           NfcMagicSceneDumpStateCardFound) {
-            instance->write_progress_current = gen1a_poller_get_progress(instance->gen1a_poller);
-            nfc_magic_app_update_progress(instance);
-        }
+        nfc_magic_app_update_progress(instance);
         consumed = true;
     }
 
@@ -90,9 +77,6 @@ void nfc_magic_scene_dump_on_exit(void* context) {
     }
 
     nfc_device_set_data(instance->source_dev, NfcProtocolMfClassic, instance->dump_data);
-
-    scene_manager_set_scene_state(
-        instance->scene_manager, NfcMagicSceneDump, NfcMagicSceneDumpStateCardSearch);
 
     nfc_magic_app_blink_stop(instance);
 }

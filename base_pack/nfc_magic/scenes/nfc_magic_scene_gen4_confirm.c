@@ -31,13 +31,9 @@ bool nfc_magic_scene_gen4_confirm_on_event(void* context, SceneManagerEvent even
     NfcMagicApp* instance = context;
     bool consumed = false;
 
-    if(event.type == SceneManagerEventTypeCustom) {
-        if(event.event == MagicViewEventHeld) {
-            scene_manager_next_scene(instance->scene_manager, NfcMagicSceneGen4Run);
-            consumed = true;
-        } else if(event.event == MagicViewEventLeft) {
-            consumed = scene_manager_previous_scene(instance->scene_manager);
-        }
+    if(event.type == SceneManagerEventTypeCustom && event.event == MagicViewEventHeld) {
+        scene_manager_next_scene(instance->scene_manager, NfcMagicSceneGen4Run);
+        consumed = true;
     }
     return consumed;
 }

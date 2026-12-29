@@ -482,8 +482,6 @@ static NfcCommand uscuid_ul_poller_success_handler(UscuidUlPoller* instance) {
 
 static NfcCommand uscuid_ul_poller_partial_handler(UscuidUlPoller* instance) {
     instance->event.type = UscuidUlPollerEventTypePartial;
-    instance->event_data.partial.pages_written = instance->written;
-    instance->event_data.partial.pages_total = instance->pages_total;
     instance->event_data.partial.failed_count = instance->failed_count;
     instance->event_data.partial.card_lost = instance->card_lost;
     memcpy(

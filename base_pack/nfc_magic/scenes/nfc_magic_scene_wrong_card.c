@@ -1,6 +1,6 @@
 #include "../nfc_magic_app_i.h"
 
-// A file that can't go onto this card: of another type, with a UID of another length, or empty.
+// A file that can't go onto this card. The scene state is a NfcMagicWrongFile.
 
 void nfc_magic_scene_wrong_card_on_enter(void* context) {
     NfcMagicApp* instance = context;
@@ -9,7 +9,18 @@ void nfc_magic_scene_wrong_card_on_enter(void* context) {
 
     MagicModel* model = nfc_magic_app_open_screen(
         instance, MagicScreenMessage, "Wrong file", nfc_magic_app_get_card_name(instance));
-    if(instance->source_uid_mismatch) {
+    switch((NfcMagicWrongFile)scene_manager_get_scene_state(
+        instance->scene_manager, NfcMagicSceneWrongCard)) {
+    case NfcMagicWrongFileType:
+        // The card's own type is at the top
+        magic_model_set_message(
+            model,
+            InkGlyphCross,
+            "Wrong type",
+            nfc_device_get_name(instance->source_dev, NfcDeviceNameTypeFull),
+            "doesn't fit this card");
+        break;
+    case NfcMagicWrongFileUidLength: {
         size_t source_uid_len = 0;
         nfc_device_get_uid(instance->source_dev, &source_uid_len);
         // Write UID always keeps the tag's own length; a Gen1 Write checks against the scan.
@@ -19,17 +30,12 @@ void nfc_magic_scene_wrong_card_on_enter(void* context) {
         magic_model_set_message(model, InkGlyphCross, "UID lengths differ", NULL, NULL);
         snprintf(model->message.line1, MAGIC_TEXT_SIZE, "Card %u bytes,", tag_uid_len);
         snprintf(model->message.line2, MAGIC_TEXT_SIZE, "file %u bytes", (unsigned)source_uid_len);
-    } else if(!instance->write_uid_mode && nfc_magic_app_is_source_empty(instance)) {
+        break;
+    }
+    case NfcMagicWrongFileEmpty:
         magic_model_set_message(
             model, InkGlyphCross, "Empty file", "It has a UID, but no", "blocks to write");
-    } else {
-        // The card's own type is at the top
-        magic_model_set_message(
-            model,
-            InkGlyphCross,
-            "Wrong type",
-            nfc_device_get_name(instance->source_dev, NfcDeviceNameTypeFull),
-            "doesn't fit this card");
+        break;
     }
     model->left = "Back";
     model->ok = "Other file";
@@ -42,9 +48,7 @@ bool nfc_magic_scene_wrong_card_on_event(void* context, SceneManagerEvent event)
 
     if(event.type == SceneManagerEventTypeCustom && event.event == MagicViewEventOk) {
         consumed = scene_manager_previous_scene(instance->scene_manager);
-    } else if(
-        event.type == SceneManagerEventTypeBack ||
-        (event.type == SceneManagerEventTypeCustom && event.event == MagicViewEventLeft)) {
+    } else if(event.type == SceneManagerEventTypeBack) {
         // Not the scene below, which opens the file list again
         if(instance->write_uid_mode) {
             scene_manager_search_and_switch_to_previous_scene(

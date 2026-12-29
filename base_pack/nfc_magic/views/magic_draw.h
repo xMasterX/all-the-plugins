@@ -116,10 +116,18 @@ void magic_model_set_message(
     const char* line1,
     const char* line2);
 
+/** value may be NULL. */
+void magic_model_set_row(
+    MagicModel* model,
+    uint8_t row,
+    MagicFormRowType type,
+    const char* text,
+    const char* value);
+
 void magic_model_add_item(MagicModel* model, uint8_t id, const char* label, const char* value);
 
-/** Puts the cursor on the item with this id, or leaves it on the first one. Last, since how many rows
- *  fit depends on the title and the keys. */
+/** Puts the cursor on the item with this id, or leaves it on the first one. Call it last: how many rows
+ *  fit depends on the keys and the footer. */
 void magic_model_select_item(MagicModel* model, uint32_t id);
 
 #ifdef __cplusplus

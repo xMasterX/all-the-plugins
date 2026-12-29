@@ -526,7 +526,6 @@ static Gen2PollerError gen2_poller_write_block_handler(
             FURI_LOG_D(TAG, "Failed to write block %d", block_num);
             break;
         }
-        write_ctx->card_changed = true;
 
         // Some cards ACK a block 0 write and keep the old block. A key that may write a data block may
         // also read it. A read that fails proves nothing, so then the ACK has to do.
@@ -536,7 +535,9 @@ static Gen2PollerError gen2_poller_write_block_handler(
            memcmp(read_back.data, block->data, sizeof(read_back.data)) != 0) {
             FURI_LOG_E(TAG, "Block 0 read back differs from the one written");
             error = Gen2PollerErrorProtocol;
+            break;
         }
+        write_ctx->card_changed = true;
     } while(false);
     FURI_LOG_D(TAG, "Block %d finished, halting", block_num);
     gen2_poller_halt(instance);
@@ -857,8 +858,6 @@ NfcCommand gen2_poller_partial_handler(Gen2Poller* instance) {
     Gen2PollerWriteContext* write_ctx = &instance->mode_ctx.write_ctx;
 
     instance->gen2_event.type = Gen2PollerEventTypePartial;
-    instance->gen2_event_data.partial.blocks_total =
-        mf_classic_get_total_block_num(gen2_poller_get_reference(instance)->type);
     instance->gen2_event_data.partial.failed_count = write_ctx->failed_block_count;
     instance->gen2_event_data.partial.card_lost = write_ctx->card_lost;
     memcpy(
