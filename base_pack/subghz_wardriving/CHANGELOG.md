@@ -31,7 +31,7 @@ Fixed in sending and receiving:
 - The app went on sending after you left the screen with OK still held.
 - Signals heard while `Config` was open were stored with the wrong frequency and modulation after you changed them there.
 - With the repeater on, many signals in a short time could hang the app, and with hopping it could repeat on the wrong frequency.
-- After you switched `Bin RAW` off, it kept 10 KB of memory until you left `Read`. Now it only does while the list has `BinRAW` signals.
+- After you switched `Bin RAW` off, it kept 10 KB of memory until you left `Read`. Now you get it back when you return to `Read`, unless the list still has `BinRAW` signals.
 - The repeater could not be turned on in `Config` once there were signals in the list. `Normal` was as short as `Short` should be, and `Short` as long as `Long`.
 
 Fixed in GPS:

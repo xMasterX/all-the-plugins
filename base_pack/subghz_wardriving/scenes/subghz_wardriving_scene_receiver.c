@@ -145,8 +145,9 @@ static void subghz_scene_receiver_store(SubGhz* subghz, SubGhzProtocolDecoderBas
     subghz_scene_receiver_update_status(subghz);
 
     // A full list says so itself. It does not with Delete Old Signals on, nor if there is room
-    // left for others but not for a long Bin RAW signal
-    if(lost && !subghz_list_is_full(subghz)) {
+    // left for others but not for a long Bin RAW signal. Behind the settings it is full only until
+    // they close
+    if(lost && (subghz->settings_plugin || !subghz_list_is_full(subghz))) {
         subghz_view_receiver_show_message(
             subghz->subghz_receiver, "Signal lost", "no memory", true);
     }
@@ -188,15 +189,25 @@ static void subghz_scene_add_to_history_callback(
     subghz_receiver_reset(receiver);
 }
 
-// Opening such a signal needs a part of the 10K that its decoder holds, and could not get that back
-// from a full heap. Called with history_mutex held
-static bool subghz_scene_receiver_has_bin_raw(SubGhzHistory* history) {
-    for(uint16_t i = 0; i < subghz_wardriving_history_get_count(history); i++) {
-        if(subghz_wardriving_history_get_type_protocol(history, i) == SubGhzProtocolTypeBinRAW) {
-            return true;
+// Decode what is set. If Bin RAW is off, this gives the 10K of its decoder back, but not with such a
+// signal in the list: opening it needs a part of them, and a full heap could refuse that
+static void subghz_scene_receiver_apply_bin_raw(SubGhz* subghz) {
+    const bool on = subghz_bin_raw_is_on(subghz);
+    subghz_wardriving_txrx_receiver_set_filter(
+        subghz->txrx,
+        on ? (SubGhzProtocolFlag_Decodable | SubGhzProtocolFlag_BinRAW) :
+             SubGhzProtocolFlag_Decodable);
+    if(on || !subghz->txrx->bin_raw_fed) return;
+
+    // Without RX nothing else changes the list
+    subghz_wardriving_txrx_stop(subghz->txrx);
+    for(uint16_t i = 0; i < subghz_wardriving_history_get_count(subghz->history); i++) {
+        if(subghz_wardriving_history_get_type_protocol(subghz->history, i) ==
+           SubGhzProtocolTypeBinRAW) {
+            return;
         }
     }
-    return false;
+    subghz_wardriving_txrx_receiver_renew(subghz->txrx);
 }
 
 void subghz_scene_receiver_on_enter(void* context) {
@@ -210,12 +221,6 @@ void subghz_scene_receiver_on_enter(void* context) {
         subghz->rx_key_state = SubGhzRxKeyStateStart;
     }
 
-    const bool bin_raw = subghz_bin_raw_is_on(subghz);
-    subghz_wardriving_txrx_receiver_set_filter(
-        subghz->txrx,
-        bin_raw ? (SubGhzProtocolFlag_Decodable | SubGhzProtocolFlag_BinRAW) :
-                  SubGhzProtocolFlag_Decodable);
-
     // RX can still be running here, when this scene is returned to from a signal or from Config
     furi_mutex_acquire(subghz->history_mutex, FuriWaitForever);
     // The repeater keeps no signals, nor those that came in while Config was open
@@ -227,8 +232,6 @@ void subghz_scene_receiver_on_enter(void* context) {
         subghz_view_receiver_set_selected(subghz->subghz_receiver, subghz->open_id);
         subghz->open_id = 0;
     }
-    const bool bin_raw_idle = subghz->txrx->bin_raw_fed && !bin_raw &&
-                              !subghz_scene_receiver_has_bin_raw(subghz->history);
     furi_mutex_release(subghz->history_mutex);
 
     subghz_view_receiver_set_callback(
@@ -253,7 +256,7 @@ void subghz_scene_receiver_on_enter(void* context) {
     if(!subghz->timer)
         subghz->timer = furi_timer_alloc(repeater_stop_callback, FuriTimerTypeOnce, subghz);
 
-    if(bin_raw_idle) subghz_wardriving_txrx_receiver_renew(subghz->txrx);
+    subghz_scene_receiver_apply_bin_raw(subghz);
     subghz_rx_restart(subghz);
 
     furi_mutex_acquire(subghz->history_mutex, FuriWaitForever);

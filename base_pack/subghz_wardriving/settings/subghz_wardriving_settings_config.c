@@ -277,7 +277,7 @@ void subghz_settings_config(SubGhz* subghz) {
     uint8_t value_index;
     SubGhzSetting* setting = subghz_wardriving_txrx_get_setting(subghz->txrx);
 
-    // The default is the one that Read has set
+    // The default is the one set last, by RX or by this row
     item = subghz_row_add(
         subghz,
         "Frequency",

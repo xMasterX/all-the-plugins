@@ -76,7 +76,8 @@ void subghz_wardriving_txrx_free(SubGhzWarDrivingTxRx* instance);
  */
 void subghz_wardriving_txrx_rx_pipeline_release(SubGhzWarDrivingTxRx* instance);
 
-/** Stop RX and make the decoders anew. The one of Bin RAW gives its 10K back only with this */
+/** Stop RX and make the decoders anew, which gives back the 10K of the Bin RAW one. Invalidates
+ * subghz_wardriving_txrx_get_decoder(), as the release above does */
 void subghz_wardriving_txrx_receiver_renew(SubGhzWarDrivingTxRx* instance);
 
 /**

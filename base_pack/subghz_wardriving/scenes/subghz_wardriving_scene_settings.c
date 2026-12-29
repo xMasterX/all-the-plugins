@@ -40,7 +40,7 @@ static const SubGhzSettingsFill* subghz_settings_load(SubGhz* subghz) {
 
 static void subghz_settings_on_enter(SubGhz* subghz, SubGhzSettings screen) {
     // A signal that comes in now would take the memory that is checked next
-    bool receives = subghz->state_notifications != SubGhzNotificationStateIDLE;
+    bool receives = scene_manager_has_previous_scene(subghz->scene_manager, SubGhzSceneReceiver);
     subghz_radio_stop(subghz);
 
     bool room = subghz_settings_has_room();
@@ -105,25 +105,21 @@ static void subghz_settings_on_exit(void* context) {
     subghz_settings_save(subghz);
 }
 
-// Only on_enter differs, so the scene table takes the shared handlers directly
-#define SUBGHZ_SETTINGS_SCENE(name, screen)                                     \
-    void subghz_scene_##name##_on_enter(void* context) {                        \
-        subghz_settings_on_enter(context, screen);                              \
-    }                                                                           \
-    bool subghz_scene_##name##_on_event(void* context, SceneManagerEvent event) \
-        __attribute__((alias("subghz_settings_on_event")));
-
-SUBGHZ_SETTINGS_SCENE(receiver_config, SubGhzSettingsConfig)
-void subghz_scene_receiver_config_on_exit(void* context)
-    __attribute__((alias("subghz_settings_on_exit")));
-
-SUBGHZ_SETTINGS_SCENE(radio_settings, SubGhzSettingsRadio)
-void subghz_scene_radio_settings_on_exit(void* context)
-    __attribute__((alias("subghz_settings_on_exit")));
-
-SUBGHZ_SETTINGS_SCENE(gps_settings, SubGhzSettingsGps)
-void subghz_scene_gps_settings_on_exit(void* context) {
+static void subghz_settings_gps_on_exit(void* context) {
     subghz_settings_on_exit(context);
     // Not before the plugin is gone: a source needs memory as well
     subghz_gps_reload(context);
 }
+
+// The scene table takes the shared handlers directly
+#define SUBGHZ_SETTINGS_SCENE(name, screen, exit_handler)                       \
+    void subghz_scene_##name##_on_enter(void* context) {                        \
+        subghz_settings_on_enter(context, screen);                              \
+    }                                                                           \
+    bool subghz_scene_##name##_on_event(void* context, SceneManagerEvent event) \
+        __attribute__((alias("subghz_settings_on_event")));                     \
+    void subghz_scene_##name##_on_exit(void* context) __attribute__((alias(#exit_handler)));
+
+SUBGHZ_SETTINGS_SCENE(receiver_config, SubGhzSettingsConfig, subghz_settings_on_exit)
+SUBGHZ_SETTINGS_SCENE(radio_settings, SubGhzSettingsRadio, subghz_settings_on_exit)
+SUBGHZ_SETTINGS_SCENE(gps_settings, SubGhzSettingsGps, subghz_settings_gps_on_exit)
