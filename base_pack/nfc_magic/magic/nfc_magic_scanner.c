@@ -6,7 +6,7 @@
 #include "protocols/gen2/gen2_poller.h"
 #include "protocols/gen4/gen4_poller.h"
 #include "protocols/uscuid_ul/uscuid_ul_poller.h"
-#include "../helpers/mfc_key_cache.h"
+#include "mfc_key_cache.h"
 #include <nfc/nfc_poller.h>
 #include <nfc/protocols/iso14443_3a/iso14443_3a.h>
 

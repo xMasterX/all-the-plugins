@@ -9,6 +9,7 @@ typedef struct {
     const char* line1;
     const char* line2;
     bool no_retry;
+    bool no_card; // it isn't about the card, and there may not have been one yet
 } NfcMagicFailText;
 
 static const NfcMagicFailText nfc_magic_fail_texts[NfcMagicFailReasonNum] = {
@@ -148,6 +149,23 @@ static const NfcMagicFailText nfc_magic_fail_texts[NfcMagicFailReasonNum] = {
             .line1 = "Hold the card flat",
             .line2 = "to the back, then retry",
         },
+    // The remote screen of a phone or a PC takes a good part of it
+    [NfcMagicFailReasonNoMemory] =
+        {
+            .title = "Not loaded",
+            .head = "Not enough memory",
+            .line1 = "Disconnect the phone",
+            .line2 = "or the PC, then retry",
+            .no_card = true,
+        },
+    [NfcMagicFailReasonNoPlugin] =
+        {
+            .title = "Not loaded",
+            .head = "App is incomplete",
+            .line1 = "Install the app again",
+            .no_retry = true,
+            .no_card = true,
+        },
 };
 
 void nfc_magic_scene_fail_on_enter(void* context) {
@@ -160,7 +178,10 @@ void nfc_magic_scene_fail_on_enter(void* context) {
     furi_check(reason < NfcMagicFailReasonNum);
     const NfcMagicFailText* text = &nfc_magic_fail_texts[reason];
     MagicModel* model = nfc_magic_app_open_screen(
-        instance, MagicScreenMessage, text->title, nfc_magic_app_get_card_name(instance));
+        instance,
+        MagicScreenMessage,
+        text->title,
+        text->no_card ? NULL : nfc_magic_app_get_card_name(instance));
     magic_model_set_message(model, InkGlyphCross, text->head, text->line1, text->line2);
     if(instance->gen2_card_changed &&
        (reason == NfcMagicFailReasonWriteCardLost || reason == NfcMagicFailReasonWipeCardLost)) {

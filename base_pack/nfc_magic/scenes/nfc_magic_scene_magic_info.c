@@ -1,24 +1,31 @@
 #include "../nfc_magic_app_i.h"
-#include "magic/nfc_magic_scanner.h"
 
 // "More" leads to the card's menu, or for a confirmed USCUID-UL with an unknown preset to its raw
 // config. UL-C and a config that wasn't confirmed have neither.
-static bool nfc_magic_scene_magic_info_get_next_scene(NfcMagicApp* instance, uint32_t* scene) {
+static bool nfc_magic_scene_magic_info_get_next(
+    const NfcMagicApp* instance,
+    NfcMagicPluginId* plugin,
+    NfcMagicScene* scene) {
     switch(instance->protocol) {
     case NfcMagicProtocolGen1:
+        *plugin = NfcMagicPluginIdGen1;
         *scene = NfcMagicSceneGen1Menu;
         return true;
     case NfcMagicProtocolGen2:
     case NfcMagicProtocolClassic:
+        *plugin = NfcMagicPluginIdGen2;
         *scene = NfcMagicSceneGen2Menu;
         return true;
     case NfcMagicProtocolGen4:
+        *plugin = NfcMagicPluginIdGen4;
         *scene = NfcMagicSceneGen4Menu;
         return true;
     case NfcMagicProtocolUscuidUlNotDetected:
+        *plugin = NfcMagicPluginIdUscuidUl;
         *scene = NfcMagicSceneUscuidUlMenu;
         return true;
     case NfcMagicProtocolUscuidUl:
+        *plugin = NfcMagicPluginIdUscuidUl;
         if(uscuid_ul_data_is_writable(&instance->uscuid_ul_data)) {
             *scene = NfcMagicSceneUscuidUlMenu;
             return true;
@@ -26,6 +33,7 @@ static bool nfc_magic_scene_magic_info_get_next_scene(NfcMagicApp* instance, uin
         *scene = NfcMagicSceneUscuidUlCfg;
         return instance->uscuid_ul_data.is_uscuid_ul && !instance->uscuid_ul_data.type_known;
     case NfcMagicProtocolIso15693:
+        *plugin = NfcMagicPluginIdIso15693;
         *scene = NfcMagicSceneIso15693;
         return true;
     default:
@@ -37,10 +45,6 @@ void nfc_magic_scene_magic_info_on_enter(void* context) {
     NfcMagicApp* instance = context;
 
     notification_message(instance->notifications, &sequence_success);
-
-    if(instance->protocol == NfcMagicProtocolGen4) {
-        gen4_copy(instance->gen4_data, nfc_magic_scanner_get_gen4_data(instance->scanner));
-    }
 
     // These three answer like an ordinary card would
     const bool confirmed = (instance->protocol != NfcMagicProtocolClassic) &&
@@ -118,10 +122,13 @@ void nfc_magic_scene_magic_info_on_enter(void* context) {
         break;
     }
 
-    uint32_t next_scene;
+    NfcMagicPluginId next_plugin;
+    NfcMagicScene next_scene;
     model->left = "Back";
     model->ok = "Again";
-    if(nfc_magic_scene_magic_info_get_next_scene(instance, &next_scene)) model->right = "More";
+    if(nfc_magic_scene_magic_info_get_next(instance, &next_plugin, &next_scene)) {
+        model->right = "More";
+    }
     nfc_magic_app_show_screen(instance);
 }
 
@@ -130,13 +137,16 @@ bool nfc_magic_scene_magic_info_on_event(void* context, SceneManagerEvent event)
     bool consumed = false;
 
     if(event.type == SceneManagerEventTypeCustom) {
-        uint32_t next_scene;
+        NfcMagicPluginId next_plugin;
+        NfcMagicScene next_scene;
         if(event.event == MagicViewEventOk) {
             consumed = scene_manager_previous_scene(instance->scene_manager);
         } else if(
             event.event == MagicViewEventRight &&
-            nfc_magic_scene_magic_info_get_next_scene(instance, &next_scene)) {
-            scene_manager_next_scene(instance->scene_manager, next_scene);
+            nfc_magic_scene_magic_info_get_next(instance, &next_plugin, &next_scene)) {
+            if(nfc_magic_app_load_plugin(instance, next_plugin)) {
+                scene_manager_next_scene(instance->scene_manager, next_scene);
+            }
             consumed = true;
         }
     } else if(event.type == SceneManagerEventTypeBack) {

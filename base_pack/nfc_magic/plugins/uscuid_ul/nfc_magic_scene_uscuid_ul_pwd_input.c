@@ -1,4 +1,4 @@
-#include "../nfc_magic_app_i.h"
+#include "../../nfc_magic_app_i.h"
 
 // The password is captured via the shared byte_input_store; it must fit.
 _Static_assert(

@@ -1,4 +1,4 @@
-#include "../nfc_magic_app_i.h"
+#include "../../nfc_magic_app_i.h"
 
 #include <nfc/helpers/nfc_data_generator.h>
 

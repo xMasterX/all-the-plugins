@@ -1,8 +1,8 @@
 #pragma once
 
+#include "gen2.h"
 #include <nfc/nfc.h>
 #include <nfc/protocols/nfc_generic_event.h>
-#include <nfc/protocols/mf_classic/mf_classic.h>
 #include <nfc/protocols/iso14443_3a/iso14443_3a.h>
 #include <nfc/protocols/iso14443_3a/iso14443_3a_poller.h>
 
@@ -18,23 +18,6 @@ typedef enum {
     Gen2PollerErrorTimeout,
     Gen2PollerErrorAccess,
 } Gen2PollerError;
-
-// Gen2 sub-classification, refined from coarse to specific.
-typedef enum {
-    Gen2TypeUnknown, // Not a Gen2 card, or Gen2 not yet classified
-    Gen2TypeAts, // Matched a known magic-CUID ATS fingerprint; these products are
-        // known to be CUID, so the write probe is skipped ("CUID. ATS")
-    Gen2TypeCuid, // Block 0 directly writable (CUID), confirmed by write probe
-    Gen2TypeCuidStaticNonce, // CUID that also returns a static (non-random) nonce
-} Gen2Type;
-
-// Wipe/clone outcome is tracked per block, so the "not done" list is exact -- e.g. only block 0 of
-// a genuine MFC (read-only manufacturer block), not its whole sector. 4K has the most blocks (256).
-#define GEN2_POLLER_MAX_BLOCKS        (256)
-#define GEN2_POLLER_BLOCK_BITMAP_SIZE ((GEN2_POLLER_MAX_BLOCKS + 7) / 8)
-_Static_assert(
-    GEN2_POLLER_MAX_BLOCKS <= GEN2_POLLER_BLOCK_BITMAP_SIZE * 8,
-    "Gen2 block bitmap too small for max blocks");
 
 typedef enum {
     Gen2PollerEventTypeDetected,
@@ -119,10 +102,6 @@ Gen2PollerError gen2_poller_detect_type(
     size_t extra_key_count,
     Gen2Type* type);
 
-// Gen2 sub-type detail shown under the "Gen 2" type line (e.g. "CUID. Static nonce"),
-// or NULL if none.
-const char* gen2_type_get_detail(Gen2Type type);
-
 Gen2Poller* gen2_poller_alloc(Nfc* nfc);
 
 void gen2_poller_free(Gen2Poller* instance);
@@ -135,31 +114,6 @@ void gen2_poller_stop(Gen2Poller* instance);
 // UID of that length; block 0 is read in the same session, only its UID bytes (and the BCC of a
 // 4-byte UID) change, and the block is read back before Success is reported.
 void gen2_poller_set_new_uid(Gen2Poller* instance, const uint8_t* uid, uint8_t uid_len);
-
-// Whether block 0 can take a new UID, judged from what the dict attack found on the card.
-typedef enum {
-    Gen2PollerUidWriteReady,
-    Gen2PollerUidWriteNotRead, // sector 0's trailer wasn't read with the keys found
-    Gen2PollerUidWriteLocked, // sector 0's access bits let no found key write block 0
-    Gen2PollerUidWriteWrongCard, // the card's UID isn't uid_len bytes, so it isn't the scanned one
-} Gen2PollerUidWriteStatus;
-
-// A UID write must change the UID and nothing else, so unlike a full Write it must not reset
-// access bits: a block 0 that only a reset would open reports Locked. The write engine would reset
-// them, so check this before starting a UID write.
-Gen2PollerUidWriteStatus
-    gen2_poller_check_uid_write(const MfClassicData* target_data, uint8_t uid_len);
-
-// Whether a Write or a Wipe can write a block, judged from what the dict attack found on the card.
-// These are the tests the write engine itself makes, so a block that isn't Ok will be reported as not
-// written. An Ok one can still be refused by the card, like block 0 of an ordinary MIFARE Classic.
-typedef enum {
-    Gen2PollerBlockAccessOk,
-    Gen2PollerBlockAccessNoKey, // no key found for its sector, or the trailer wasn't read with it
-    Gen2PollerBlockAccessLocked, // no found key may write it, nor reset the access bits
-} Gen2PollerBlockAccess;
-
-Gen2PollerBlockAccess gen2_poller_check_block(const MfClassicData* target_data, uint8_t block_num);
 
 // Blocks a running Write or Wipe has been through. Safe to call from another thread.
 uint16_t gen2_poller_get_progress(const Gen2Poller* instance);

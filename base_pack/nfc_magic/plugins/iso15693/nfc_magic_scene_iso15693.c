@@ -1,4 +1,4 @@
-#include "../nfc_magic_app_i.h"
+#include "../../nfc_magic_app_i.h"
 
 enum ItemIndex {
     ItemIndexWrite, // clone a saved .nfc onto the card (like the other magic types)

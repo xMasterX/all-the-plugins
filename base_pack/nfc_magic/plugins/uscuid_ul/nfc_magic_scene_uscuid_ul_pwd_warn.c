@@ -1,4 +1,4 @@
-#include "../nfc_magic_app_i.h"
+#include "../../nfc_magic_app_i.h"
 
 void nfc_magic_scene_uscuid_ul_pwd_warn_on_enter(void* context) {
     NfcMagicApp* instance = context;

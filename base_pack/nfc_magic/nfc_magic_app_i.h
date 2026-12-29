@@ -2,7 +2,7 @@
 
 #include "nfc_magic_app.h"
 #include "helpers/nfc_magic_custom_events.h"
-#include "helpers/mfc_key_cache.h"
+#include "helpers/nfc_magic_plugin.h"
 #include "helpers/nfc_magic_text.h"
 
 #include <furi.h>
@@ -26,13 +26,12 @@
 #include <lib/toolbox/path.h>
 #include <dolphin/dolphin.h>
 
-#include "nfc_magic_icons.h"
-
 #include <nfc/nfc.h>
 #include <nfc/nfc_device.h>
 #include <nfc/nfc_poller.h>
 #include <toolbox/keys_dict.h>
 
+#include "magic/mfc_key_cache.h"
 #include "magic/nfc_magic_scanner.h"
 #include "magic/nfc_magic_uid.h"
 #include "magic/protocols/nfc_magic_protocols.h"
@@ -42,6 +41,10 @@
 #include "magic/protocols/iso15693/iso15693_poller.h"
 
 #include "lib/nfc/protocols/mf_classic/mf_classic_poller.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 #define NFC_APP_FOLDER           ANY_PATH("nfc")
 #define NFC_APP_EXTENSION        ".nfc"
@@ -135,6 +138,8 @@ typedef enum {
     NfcMagicFailReasonGen4Password, // the password could not be changed
     NfcMagicFailReasonUnlock, // USCUID-UL: wrong password or the card moved, so nothing was written
     NfcMagicFailReasonNoNfcV, // no ISO15693 card answered
+    NfcMagicFailReasonNoMemory, // for the plugin that comes next
+    NfcMagicFailReasonNoPlugin, // it is missing, or not of this version of the app
 
     NfcMagicFailReasonNum,
 } NfcMagicFailReason;
@@ -208,7 +213,15 @@ typedef enum {
         // data may sit above the cut.
 } NfcMagicIso15693WriteFailReason;
 
-// Which ISO15693 operation the shared write scene is running: a clone, a wipe or a Write-UID.
+// What the loaded plugin works on for a scene of the app itself. A write can also be a Write UID, and for
+// a USCUID-UL a wipe, see write_uid_mode and uscuid_ul_is_wipe_mode.
+typedef enum {
+    NfcMagicJobScan,
+    NfcMagicJobWrite,
+    NfcMagicJobWipe,
+} NfcMagicJob;
+
+// Which ISO15693 operation its write scene is running: a clone, a wipe or a Write-UID.
 typedef enum {
     NfcMagicIso15693ModeClone, // write a saved .nfc image onto the card
     NfcMagicIso15693ModeWipe, // zero every data block on the card, 56/57/62/63 included
@@ -224,12 +237,14 @@ struct NfcMagicApp {
     Storage* storage;
 
     SceneManager* scene_manager;
+    NfcMagicPluginLoader* plugin_loader;
+    NfcMagicJob job;
     NfcDevice* source_dev;
     NfcDevice* target_dev;
     char text_store[NFC_MAGIC_APP_TEXT_STORE_SIZE + 1];
     FuriString* file_name;
     FuriString* file_path;
-    MfClassicData* dump_data;
+    MfClassicData* dump_data; // while the Dump scene runs
 
     Nfc* nfc;
     NfcMagicProtocol protocol;
@@ -253,7 +268,7 @@ struct NfcMagicApp {
     bool write_uid_mode;
     uint8_t new_uid[NFC_MAGIC_UID_MAX_LEN]; // edited in place by the UID input
     uint8_t new_uid_len; // always the tag's own UID length
-    NfcMagicScanner* scanner;
+    NfcMagicScanner* scanner; // NULL but for a running scan
     NfcPoller* poller;
     Gen1aPoller* gen1a_poller;
 
@@ -271,7 +286,7 @@ struct NfcMagicApp {
         iso15693_data; // last read result, kept so the info scene survives the poller free
     uint8_t
         iso15693_target_uid[ISO15693_3_UID_SIZE]; // MSB-first UID to write to a magic ISO15693 card
-    NfcMagicIso15693Mode iso15693_mode; // which ISO15693 operation the shared write scene is running
+    NfcMagicIso15693Mode iso15693_mode; // which ISO15693 operation its write scene is running
     bool iso15693_force_gen1; // ISO15693 clone / Write-UID: run the opt-in gen1 attempt (set by the
         // gen1 opt-in scene, consumed by the write scene it goes straight to)
     // Outcome of the last ISO15693 clone, wipe or Write UID, refreshed on every poller event, so
@@ -388,9 +403,14 @@ bool nfc_magic_app_is_working(NfcMagicApp* instance);
 // the numbers must not send an event for each, since the queue is short and Back waits for the worker.
 void nfc_magic_app_update_progress(NfcMagicApp* instance);
 
-// Stops and frees the poller, and keeps what it changed: the password and the settings that the menu
-// shows, a retry needs and Write UID goes by.
-void nfc_magic_app_free_gen4_poller(NfcMagicApp* instance);
+// Loads a plugin, see nfc_magic_plugin_loader_load for when this may be done. When it can't, the scene
+// that says so is next and the answer is false.
+bool nfc_magic_app_load_plugin(NfcMagicApp* instance, NfcMagicPluginId id);
+
+// Has the loaded plugin work on the card. It ends with a NfcMagicCustomEventWorker event, or is stopped.
+void nfc_magic_app_start_work(NfcMagicApp* instance, NfcMagicJob job);
+
+void nfc_magic_app_stop_work(NfcMagicApp* instance);
 
 // Starts the menu of the scanned card: its name, its UID and no items yet. Ends Write UID.
 MagicModel* nfc_magic_app_open_card_menu(NfcMagicApp* instance);
@@ -411,3 +431,7 @@ void nfc_magic_app_start_write_uid(NfcMagicApp* instance);
 
 // Arms Write UID from a card's menu and asks where the new UID comes from.
 void nfc_magic_app_enter_write_uid(NfcMagicApp* instance);
+
+#ifdef __cplusplus
+}
+#endif

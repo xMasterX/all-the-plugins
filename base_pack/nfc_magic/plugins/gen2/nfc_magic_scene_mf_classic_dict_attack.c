@@ -1,5 +1,5 @@
-#include "../nfc_magic_app_i.h"
-#include "../helpers/nfc_magic_plan.h"
+#include "../../nfc_magic_app_i.h"
+#include "../../helpers/nfc_magic_plan.h"
 
 #include <dolphin/dolphin.h>
 #include <lib/nfc/protocols/mf_classic/mf_classic_poller.h>
@@ -72,9 +72,8 @@ static void nfc_dict_attack_rewind_dict(NfcMagicApp* instance) {
 // card can never take it. More keys can still turn Locked into Ready, so that one isn't settled.
 static bool
     nfc_dict_attack_uid_write_settled(const NfcMagicApp* instance, const MfClassicData* data) {
-    const Gen2PollerUidWriteStatus status =
-        gen2_poller_check_uid_write(data, instance->new_uid_len);
-    return status == Gen2PollerUidWriteReady || status == Gen2PollerUidWriteWrongCard;
+    const Gen2UidWriteStatus status = gen2_check_uid_write(data, instance->new_uid_len);
+    return status == Gen2UidWriteReady || status == Gen2UidWriteWrongCard;
 }
 
 NfcCommand nfc_dict_attack_worker_callback(NfcGenericEvent event, void* context) {
@@ -366,17 +365,17 @@ static void nfc_magic_scene_mf_classic_dict_attack_notify_read(NfcMagicApp* inst
 static void nfc_magic_scene_mf_classic_dict_attack_proceed_to_write_uid(NfcMagicApp* instance) {
     const MfClassicData* target = nfc_device_get_data(instance->target_dev, NfcProtocolMfClassic);
 
-    switch(gen2_poller_check_uid_write(target, instance->new_uid_len)) {
-    case Gen2PollerUidWriteReady:
+    switch(gen2_check_uid_write(target, instance->new_uid_len)) {
+    case Gen2UidWriteReady:
         scene_manager_next_scene(instance->scene_manager, NfcMagicSceneWrite);
         break;
-    case Gen2PollerUidWriteNotRead:
+    case Gen2UidWriteNotRead:
         nfc_magic_app_show_fail(instance, NfcMagicFailReasonUidNotRead);
         break;
-    case Gen2PollerUidWriteLocked:
+    case Gen2UidWriteLocked:
         nfc_magic_app_show_fail(instance, NfcMagicFailReasonUidLocked);
         break;
-    case Gen2PollerUidWriteWrongCard:
+    case Gen2UidWriteWrongCard:
         nfc_magic_app_show_fail(instance, NfcMagicFailReasonUidWrongCard);
         break;
     }

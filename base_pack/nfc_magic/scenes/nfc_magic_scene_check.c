@@ -1,25 +1,5 @@
 #include "../nfc_magic_app_i.h"
 
-void nfc_magic_check_worker_callback(NfcMagicScannerEvent event, void* context) {
-    furi_assert(context);
-
-    NfcMagicApp* instance = context;
-
-    if(event.type == NfcMagicScannerEventTypeDetected) {
-        instance->protocol = event.data.protocol;
-        instance->gen2_type = event.data.gen2_type;
-        instance->gen1_uid_len = event.data.gen1_uid_len;
-        instance->uscuid_ul_data = event.data.uscuid_ul;
-        memcpy(instance->card_uid, event.data.uid, sizeof(instance->card_uid));
-        instance->card_uid_len = event.data.uid_len;
-        view_dispatcher_send_custom_event(
-            instance->view_dispatcher, NfcMagicCustomEventWorkerSuccess);
-    } else if(event.type == NfcMagicScannerEventTypeDetectedNotMagic) {
-        view_dispatcher_send_custom_event(
-            instance->view_dispatcher, NfcMagicCustomEventWorkerFail);
-    }
-}
-
 void nfc_magic_scene_check_on_enter(void* context) {
     NfcMagicApp* instance = context;
 
@@ -28,16 +8,17 @@ void nfc_magic_scene_check_on_enter(void* context) {
     instance->uscuid_ul_is_wipe_mode = false;
     // And the last ISO15693 Info read, which would start Write UID from another card's UID.
     iso15693_3_reset(instance->iso15693_data);
-    // The MFC dict attack caches the keys it finds in target_dev. Clear it so this scan re-reads the card in front of us instead of replaying the
-    // previous tag's keys -- stale keys would auth nothing yet still report a clean wipe.
+    // The MFC dict attack caches the keys it finds in target_dev. Clear it so this scan re-reads the
+    // card in front of us instead of replaying the previous tag's keys -- stale keys would auth nothing
+    // yet still report a clean wipe.
     nfc_device_clear(instance->target_dev);
 
-    nfc_magic_app_blink_start(instance);
-
-    nfc_magic_scanner_start(instance->scanner, nfc_magic_check_worker_callback, instance);
-    nfc_magic_scanner_set_gen4_password(instance->scanner, instance->gen4_password);
-
+    // First, so that the load, which takes a moment, does not hold it up
     nfc_magic_app_show_card_search(instance, false);
+    if(!nfc_magic_app_load_plugin(instance, NfcMagicPluginIdScan)) return;
+
+    nfc_magic_app_blink_start(instance);
+    nfc_magic_app_start_work(instance, NfcMagicJobScan);
 }
 
 bool nfc_magic_scene_check_on_event(void* context, SceneManagerEvent event) {
@@ -60,6 +41,8 @@ bool nfc_magic_scene_check_on_event(void* context, SceneManagerEvent event) {
 void nfc_magic_scene_check_on_exit(void* context) {
     NfcMagicApp* instance = context;
 
-    nfc_magic_scanner_stop(instance->scanner);
+    if(!instance->scanner) return; // it never started
+
+    nfc_magic_app_stop_work(instance);
     nfc_magic_app_blink_stop(instance);
 }

@@ -1,4 +1,4 @@
-#include "../nfc_magic_app_i.h"
+#include "../../nfc_magic_app_i.h"
 
 // The question before a Gen 4 card gets its default settings or a new password. gen4_action says
 // which.

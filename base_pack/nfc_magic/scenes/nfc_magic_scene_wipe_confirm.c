@@ -86,11 +86,12 @@ bool nfc_magic_scene_wipe_confirm_on_event(void* context, SceneManagerEvent even
     bool consumed = false;
 
     if(event.type == SceneManagerEventTypeCustom && event.event == MagicViewEventHeld) {
-        // The Ultralight and NfcV wipes are a write of blanks, which the write scene runs
-        const bool is_write = (instance->protocol == NfcMagicProtocolUscuidUl) ||
-                              (instance->protocol == NfcMagicProtocolIso15693);
+        // The Ultralight and NfcV wipes are a write of blanks, which their write scenes run
         scene_manager_next_scene(
-            instance->scene_manager, is_write ? NfcMagicSceneWrite : NfcMagicSceneWipe);
+            instance->scene_manager,
+            (instance->protocol == NfcMagicProtocolIso15693) ? NfcMagicSceneIso15693Write :
+            (instance->protocol == NfcMagicProtocolUscuidUl) ? NfcMagicSceneWrite :
+                                                               NfcMagicSceneWipe);
         consumed = true;
     } else if(event.type == SceneManagerEventTypeBack) {
         // Not the scene below: on MIFARE Classic that is the key search, which would start again

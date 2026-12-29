@@ -11,7 +11,6 @@ void nfc_magic_scene_start_on_enter(void* context) {
     gen4_password_reset(&instance->gen4_password);
 
     MagicModel* model = nfc_magic_app_open_screen(instance, MagicScreenList, "NFC Magic", NULL);
-    model->footer = "Gen 1, 2, 4, USCUID-UL, NfcV";
     magic_model_add_item(model, ItemIndexCheck, "Check card", NULL);
     magic_model_add_item(model, ItemIndexGen4Actions, "Gen 4 actions", NULL);
     magic_model_select_item(
@@ -33,6 +32,10 @@ bool nfc_magic_scene_start_on_event(void* context, SceneManagerEvent event) {
                                                   NfcMagicSceneGen4ActionsMenu);
             consumed = true;
         }
+    } else if(event.type == SceneManagerEventTypeTick) {
+        // Not on enter: it can be a scene of the plugin that switched to this one
+        nfc_magic_plugin_loader_unload(instance->plugin_loader);
+        consumed = true;
     }
 
     return consumed;

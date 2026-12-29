@@ -1,6 +1,6 @@
 #include "mfc_write_plan.h"
 
-#include "../magic/protocols/gen2/gen2_poller.h"
+#include "../magic/protocols/gen2/gen2.h"
 
 #include <furi.h>
 
@@ -13,12 +13,12 @@ MfcBlockPlan mfc_write_plan_get_block(
     if(source && !mf_classic_is_block_read(source, block_num)) return MfcBlockNotInFile;
     if(block_num >= mf_classic_get_total_block_num(target->type)) return MfcBlockNotOnCard;
 
-    switch(gen2_poller_check_block(target, block_num)) {
-    case Gen2PollerBlockAccessNoKey:
+    switch(gen2_check_block(target, block_num)) {
+    case Gen2BlockAccessNoKey:
         return MfcBlockNoKey;
-    case Gen2PollerBlockAccessLocked:
+    case Gen2BlockAccessLocked:
         return MfcBlockLocked;
-    case Gen2PollerBlockAccessOk:
+    case Gen2BlockAccessOk:
         break;
     }
     return MfcBlockOk;

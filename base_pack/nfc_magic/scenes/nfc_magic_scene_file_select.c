@@ -113,7 +113,7 @@ void nfc_magic_scene_file_select_on_enter(void* context) {
             // the key search. The others show the question below regardless of the card. The wipe
             // prompts because destruction is its only product, whereas a clone leaves the card holding
             // the image the user picked.
-            scene_manager_next_scene(instance->scene_manager, NfcMagicSceneWrite);
+            scene_manager_next_scene(instance->scene_manager, NfcMagicSceneIso15693Write);
         } else {
             scene_manager_next_scene(instance->scene_manager, NfcMagicSceneWriteConfirm);
         }

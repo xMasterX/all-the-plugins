@@ -1,4 +1,4 @@
-#include "../nfc_magic_app_i.h"
+#include "../../nfc_magic_app_i.h"
 #include "furi.h"
 #include <toolbox/name_generator.h>
 

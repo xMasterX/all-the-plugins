@@ -72,8 +72,9 @@ bool nfc_magic_scene_write_uid_confirm_on_event(void* context, SceneManagerEvent
         // Block 0 is behind sector 0's keys: the dict attack finds them and reads it.
         scene_manager_next_scene(
             instance->scene_manager,
-            nfc_magic_app_has_keys(instance) ? NfcMagicSceneMfClassicDictAttack :
-                                               NfcMagicSceneWrite);
+            (instance->protocol == NfcMagicProtocolIso15693) ? NfcMagicSceneIso15693Write :
+            nfc_magic_app_has_keys(instance)                 ? NfcMagicSceneMfClassicDictAttack :
+                                                               NfcMagicSceneWrite);
         consumed = true;
     }
     return consumed;

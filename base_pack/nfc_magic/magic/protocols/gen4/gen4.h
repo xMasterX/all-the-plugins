@@ -4,6 +4,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 // The config dump length is firmware specific: known UMC variants answer
 // CF <pwd> C6 with 30, 31 or 32 bytes, CRC already stripped by the ISO14443-3A
 // poller. Bytes 0..29 hold the documented fields in every variant; the bytes
@@ -143,3 +147,7 @@ uint8_t gen4_config_get_write_uid_len(const Gen4Config* config);
 // turns any other mode off first: in Restore mode the next power-up puts the shadow
 // copy, old UID included, back.
 bool gen4_config_is_shadow_mode_on(const Gen4Config* config);
+
+#ifdef __cplusplus
+}
+#endif

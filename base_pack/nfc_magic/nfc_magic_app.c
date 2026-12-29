@@ -1,6 +1,8 @@
 #include "nfc_magic_app_i.h"
 #include "magic/protocols/gen4/gen4.h"
 
+#include "nfc_magic_icons.h"
+
 bool nfc_magic_app_custom_event_callback(void* context, uint32_t event) {
     furi_assert(context);
     NfcMagicApp* instance = context;
@@ -68,9 +70,6 @@ NfcMagicApp* nfc_magic_app_alloc() {
     // NFC target device
     instance->target_dev = nfc_device_alloc();
 
-    // NFC dump data
-    instance->dump_data = mf_classic_alloc();
-
     // Open GUI record
     instance->gui = furi_record_open(RECORD_GUI);
     view_dispatcher_attach_to_gui(
@@ -122,7 +121,8 @@ NfcMagicApp* nfc_magic_app_alloc() {
     // iso15693_poller is allocated on demand by the ISO15693 scenes (see nfc_magic_app_i.h).
     instance->iso15693_poller = NULL;
     instance->iso15693_data = iso15693_3_alloc();
-    instance->scanner = nfc_magic_scanner_alloc(instance->nfc, instance->storage);
+
+    instance->plugin_loader = nfc_magic_plugin_loader_alloc(instance->storage);
 
     return instance;
 }
@@ -137,9 +137,6 @@ void nfc_magic_app_free(NfcMagicApp* instance) {
 
     // Nfc target device
     nfc_device_free(instance->target_dev);
-
-    // Nfc dump data
-    mf_classic_free(instance->dump_data);
 
     // The app's own screens
     view_dispatcher_remove_view(instance->view_dispatcher, NfcMagicAppViewMagic);
@@ -182,10 +179,10 @@ void nfc_magic_app_free(NfcMagicApp* instance) {
     gen4_free(instance->gen4_data);
 
     iso15693_3_free(instance->iso15693_data);
-    nfc_magic_scanner_free(instance->scanner);
+    nfc_magic_plugin_loader_free(instance->plugin_loader);
     nfc_free(instance->nfc);
 
-    // Storage, closed after the scanner: the scanner borrows this handle for its key cache lookups.
+    // Storage, closed after the plugins: they are loaded with this handle.
     furi_record_close(RECORD_STORAGE);
     instance->storage = NULL;
 
@@ -501,7 +498,7 @@ void nfc_magic_app_show_progress(
     model->progress.unit = is_pages ? "pages" : "blocks";
     model->progress.done = instance->write_progress_current;
     model->progress.total = instance->write_progress_total;
-    // Back is off for ISO15693 once the card is found, see the write scene
+    // Back is off for ISO15693 once the card is found, see its write scene
     model->footer = (instance->protocol == NfcMagicProtocolIso15693) ?
                         "Keep still, it can't be stopped" :
                         "Keep the card still";
@@ -517,32 +514,36 @@ bool nfc_magic_app_is_working(NfcMagicApp* instance) {
 void nfc_magic_app_update_progress(NfcMagicApp* instance) {
     if(!nfc_magic_app_is_working(instance)) return;
 
-    switch(instance->protocol) {
-    case NfcMagicProtocolGen1:
-        instance->write_progress_current = gen1a_poller_get_progress(instance->gen1a_poller);
-        break;
-    case NfcMagicProtocolGen2:
-    case NfcMagicProtocolClassic:
-        instance->write_progress_current = gen2_poller_get_progress(instance->gen2_poller);
-        break;
-    case NfcMagicProtocolGen4:
-        instance->write_progress_current = gen4_poller_get_progress(instance->gen4_poller);
-        break;
-    default:
-        // The USCUID-UL and ISO15693 pollers report theirs through their events
-        break;
-    }
+    const NfcMagicPlugin* plugin = nfc_magic_plugin_loader_get(instance->plugin_loader);
+    if(plugin->get_progress) instance->write_progress_current = plugin->get_progress(instance);
     magic_view_set_progress(
         instance->magic_view, instance->write_progress_current, instance->write_progress_total);
 }
 
-void nfc_magic_app_free_gen4_poller(NfcMagicApp* instance) {
+bool nfc_magic_app_load_plugin(NfcMagicApp* instance, NfcMagicPluginId id) {
     furi_assert(instance);
 
-    gen4_poller_stop(instance->gen4_poller);
-    gen4_poller_update_config(instance->gen4_poller, &instance->gen4_data->config);
-    instance->gen4_password = gen4_poller_get_password(instance->gen4_poller);
-    gen4_poller_free(instance->gen4_poller);
+    const NfcMagicPluginError error = nfc_magic_plugin_loader_load(instance->plugin_loader, id);
+    if(error == NfcMagicPluginErrorNone) return true;
+
+    nfc_magic_app_show_fail(
+        instance,
+        (error == NfcMagicPluginErrorMemory) ? NfcMagicFailReasonNoMemory :
+                                               NfcMagicFailReasonNoPlugin);
+    return false;
+}
+
+void nfc_magic_app_start_work(NfcMagicApp* instance, NfcMagicJob job) {
+    furi_assert(instance);
+
+    instance->job = job;
+    nfc_magic_plugin_loader_get(instance->plugin_loader)->start(instance);
+}
+
+void nfc_magic_app_stop_work(NfcMagicApp* instance) {
+    furi_assert(instance);
+
+    nfc_magic_plugin_loader_get(instance->plugin_loader)->stop(instance);
 }
 
 MagicModel* nfc_magic_app_open_card_menu(NfcMagicApp* instance) {
@@ -609,6 +610,9 @@ int32_t nfc_magic_app(void* p) {
     scene_manager_next_scene(instance->scene_manager, NfcMagicSceneStart);
 
     view_dispatcher_run(instance->view_dispatcher);
+
+    // The system can close the app on any screen, and its work must end while its plugin is still there
+    scene_manager_stop(instance->scene_manager);
 
     nfc_magic_app_free(instance);
 

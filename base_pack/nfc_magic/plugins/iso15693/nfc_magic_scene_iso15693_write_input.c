@@ -1,5 +1,5 @@
-#include "../nfc_magic_app_i.h"
-#include "../magic/protocols/iso15693/iso15693_poller.h"
+#include "../../nfc_magic_app_i.h"
+#include "../../magic/protocols/iso15693/iso15693_poller.h"
 
 static void nfc_magic_scene_iso15693_write_input_callback(void* context) {
     NfcMagicApp* instance = context;

@@ -401,20 +401,6 @@ Gen2PollerError gen2_poller_detect_type(
     return (*type != Gen2TypeUnknown) ? Gen2PollerErrorNone : Gen2PollerErrorNotPresent;
 }
 
-const char* gen2_type_get_detail(Gen2Type type) {
-    switch(type) {
-    case Gen2TypeCuid:
-        return "CUID";
-    case Gen2TypeCuidStaticNonce:
-        return "CUID. Static nonce";
-    case Gen2TypeAts:
-        return "CUID. ATS";
-    case Gen2TypeUnknown:
-    default:
-        return NULL;
-    }
-}
-
 NfcCommand gen2_poller_idle_handler(Gen2Poller* instance) {
     furi_assert(instance);
 
@@ -561,10 +547,10 @@ static Gen2PollerBlockWrite gen2_poller_prepare_block_write(
     MfClassicKeyType* key_type) {
     MfClassicData* target = instance->mode_ctx.write_ctx.mfc_data_target;
 
-    if(gen2_poller_find_write_key(target, block_num, key_type)) return Gen2PollerBlockWriteReady;
+    if(gen2_find_write_key(target, block_num, key_type)) return Gen2PollerBlockWriteReady;
 
     MfClassicKeyType reset_key_type;
-    if(!gen2_poller_find_reset_key(target, block_num, &reset_key_type)) {
+    if(!gen2_find_reset_key(target, block_num, &reset_key_type)) {
         FURI_LOG_E(TAG, "Block %d cannot be written", block_num);
         return Gen2PollerBlockWriteBlocked;
     }
@@ -585,8 +571,8 @@ static Gen2PollerBlockWrite gen2_poller_prepare_block_write(
     // The reset ended with a halt, and a halted card answers nothing but a wakeup: the block is
     // written on the next pass, after the poller activates the card again. That pass finds the
     // write key straight away, so it can't come back here.
-    return gen2_poller_find_write_key(target, block_num, key_type) ? Gen2PollerBlockWriteRetry :
-                                                                     Gen2PollerBlockWriteBlocked;
+    return gen2_find_write_key(target, block_num, key_type) ? Gen2PollerBlockWriteRetry :
+                                                              Gen2PollerBlockWriteBlocked;
 }
 
 // Wiped block 0: an all-zero UID of the card's own length, then the SAK and ATQA the card reported
@@ -797,7 +783,7 @@ NfcCommand gen2_poller_write_uid_handler(Gen2Poller* instance) {
         }
 
         MfClassicKeyType key_type;
-        if(!gen2_poller_find_write_key(target, 0, &key_type)) {
+        if(!gen2_find_write_key(target, 0, &key_type)) {
             FURI_LOG_E(TAG, "No found key may write block 0");
             break;
         }
@@ -967,47 +953,6 @@ void gen2_poller_set_new_uid(Gen2Poller* instance, const uint8_t* uid, uint8_t u
 
     memcpy(instance->new_uid, uid, uid_len);
     instance->new_uid_len = uid_len;
-}
-
-Gen2PollerUidWriteStatus
-    gen2_poller_check_uid_write(const MfClassicData* target_data, uint8_t uid_len) {
-    furi_assert(target_data);
-
-    // No card seen yet (Skip before one was found): nothing was read, so nothing is wrong yet.
-    const uint8_t card_uid_len = target_data->iso14443_3a_data->uid_len;
-    if(card_uid_len == 0) return Gen2PollerUidWriteNotRead;
-    // The new UID's length comes from the scan. A card of the other length, swapped in since,
-    // keeps SAK and ATQA where the patch would put UID bytes or a BCC.
-    if(card_uid_len != uid_len) return Gen2PollerUidWriteWrongCard;
-
-    // The trailer holds the access bits that decide the write key. The write reads block 0 itself.
-    if(!mf_classic_is_block_read(target_data, mf_classic_get_sector_trailer_num_by_block(0))) {
-        return Gen2PollerUidWriteNotRead;
-    }
-
-    MfClassicKeyType key_type;
-    if(!gen2_poller_find_write_key(target_data, 0, &key_type)) {
-        return Gen2PollerUidWriteLocked;
-    }
-
-    return Gen2PollerUidWriteReady;
-}
-
-Gen2PollerBlockAccess
-    gen2_poller_check_block(const MfClassicData* target_data, uint8_t block_num) {
-    furi_assert(target_data);
-
-    if(!mf_classic_is_block_read(
-           target_data, mf_classic_get_sector_trailer_num_by_block(block_num))) {
-        return Gen2PollerBlockAccessNoKey;
-    }
-
-    MfClassicKeyType key_type;
-    if(gen2_poller_find_write_key(target_data, block_num, &key_type) ||
-       gen2_poller_find_reset_key(target_data, block_num, NULL)) {
-        return Gen2PollerBlockAccessOk;
-    }
-    return Gen2PollerBlockAccessLocked;
 }
 
 uint16_t gen2_poller_get_progress(const Gen2Poller* instance) {

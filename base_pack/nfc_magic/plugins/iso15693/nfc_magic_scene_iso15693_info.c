@@ -1,6 +1,6 @@
-#include "../nfc_magic_app_i.h"
-#include "../magic/protocols/iso15693/iso15693_poller.h"
-#include "../magic/protocols/iso15693/iso15693_info.h"
+#include "../../nfc_magic_app_i.h"
+#include "../../magic/protocols/iso15693/iso15693_poller.h"
+#include "../../magic/protocols/iso15693/iso15693_info.h"
 
 // The most card data the block list shows. The scrolling text keeps a separate string for every line on
 // screen, so a card reporting 256 blocks of 32 bytes would need an estimated 100 KB or more and halt

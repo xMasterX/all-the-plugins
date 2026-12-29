@@ -1,4 +1,4 @@
-#include "../nfc_magic_app_i.h"
+#include "../../nfc_magic_app_i.h"
 
 // An item's id is its mode
 static const Gen4ShadowMode nfc_magic_shadow_modes[] = {

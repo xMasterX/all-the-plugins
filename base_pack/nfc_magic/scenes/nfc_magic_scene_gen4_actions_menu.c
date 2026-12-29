@@ -34,7 +34,9 @@ bool nfc_magic_scene_gen4_actions_menu_on_event(void* context, SceneManagerEvent
             scene_manager_next_scene(instance->scene_manager, NfcMagicSceneKeyInput);
         } else if(event.event == ItemIndexReset) {
             instance->gen4_action = NfcMagicGen4ActionReset;
-            scene_manager_next_scene(instance->scene_manager, NfcMagicSceneGen4Confirm);
+            if(nfc_magic_app_load_plugin(instance, NfcMagicPluginIdGen4)) {
+                scene_manager_next_scene(instance->scene_manager, NfcMagicSceneGen4Confirm);
+            }
         }
     } else if(event.type == SceneManagerEventTypeBack) {
         nfc_magic_app_switch_to_start(instance);

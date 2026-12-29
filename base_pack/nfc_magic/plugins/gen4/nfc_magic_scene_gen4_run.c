@@ -1,4 +1,4 @@
-#include "../nfc_magic_app_i.h"
+#include "nfc_magic_gen4_plugin.h"
 
 // Sends one of the short Gen 4 commands, the one in gen4_action. What it sets is in the app too, so
 // a retry that comes back here sends the same again.
@@ -98,7 +98,7 @@ bool nfc_magic_scene_gen4_run_on_event(void* context, SceneManagerEvent event) {
 void nfc_magic_scene_gen4_run_on_exit(void* context) {
     NfcMagicApp* instance = context;
 
-    nfc_magic_app_free_gen4_poller(instance);
+    nfc_magic_gen4_stop(instance);
 
     nfc_magic_app_blink_stop(instance);
 }

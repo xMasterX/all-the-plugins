@@ -1,13 +1,14 @@
-#include "../nfc_magic_app_i.h"
+#include "../../nfc_magic_app_i.h"
+
+// The menu of a Gen2 card, and of a plain MIFARE Classic one that may turn out to be magic.
 
 enum ItemIndex {
     ItemIndexWrite,
     ItemIndexWriteUid,
     ItemIndexWipe,
-    ItemIndexDump,
 };
 
-void nfc_magic_scene_gen1_menu_on_enter(void* context) {
+void nfc_magic_scene_gen2_menu_on_enter(void* context) {
     NfcMagicApp* instance = context;
 
     MagicModel* model = nfc_magic_app_open_card_menu(instance);
@@ -16,20 +17,20 @@ void nfc_magic_scene_gen1_menu_on_enter(void* context) {
         magic_model_add_item(model, ItemIndexWriteUid, "Write UID", NULL);
     }
     magic_model_add_item(model, ItemIndexWipe, "Wipe", NULL);
-    magic_model_add_item(model, ItemIndexDump, "Dump", NULL);
     magic_model_select_item(
-        model, scene_manager_get_scene_state(instance->scene_manager, NfcMagicSceneGen1Menu));
+        model, scene_manager_get_scene_state(instance->scene_manager, NfcMagicSceneGen2Menu));
     nfc_magic_app_show_screen(instance);
 }
 
-bool nfc_magic_scene_gen1_menu_on_event(void* context, SceneManagerEvent event) {
+bool nfc_magic_scene_gen2_menu_on_event(void* context, SceneManagerEvent event) {
     NfcMagicApp* instance = context;
     bool consumed = false;
 
     if(event.type == SceneManagerEventTypeCustom) {
-        if(event.event <= ItemIndexDump) {
+        if(event.event <= ItemIndexWipe) {
             scene_manager_set_scene_state(
-                instance->scene_manager, NfcMagicSceneGen1Menu, event.event);
+                instance->scene_manager, NfcMagicSceneGen2Menu, event.event);
+            instance->gen2_poller_is_wipe_mode = (event.event == ItemIndexWipe);
             consumed = true;
         }
         if(event.event == ItemIndexWrite) {
@@ -37,9 +38,8 @@ bool nfc_magic_scene_gen1_menu_on_event(void* context, SceneManagerEvent event) 
         } else if(event.event == ItemIndexWriteUid) {
             nfc_magic_app_enter_write_uid(instance);
         } else if(event.event == ItemIndexWipe) {
-            scene_manager_next_scene(instance->scene_manager, NfcMagicSceneWipeConfirm);
-        } else if(event.event == ItemIndexDump) {
-            scene_manager_next_scene(instance->scene_manager, NfcMagicSceneDump);
+            // The keys come first: only they tell how much of the card can be wiped
+            scene_manager_next_scene(instance->scene_manager, NfcMagicSceneMfClassicDictAttack);
         }
     } else if(event.type == SceneManagerEventTypeBack) {
         nfc_magic_app_switch_to_start(instance);
@@ -49,6 +49,6 @@ bool nfc_magic_scene_gen1_menu_on_event(void* context, SceneManagerEvent event) 
     return consumed;
 }
 
-void nfc_magic_scene_gen1_menu_on_exit(void* context) {
+void nfc_magic_scene_gen2_menu_on_exit(void* context) {
     UNUSED(context);
 }

@@ -141,28 +141,6 @@ Gen2PollerError
 Gen2PollerError
     gen2_poller_read_block(Gen2Poller* instance, uint8_t block_num, MfClassicBlock* data);
 
-// The key type to write block_num with as the card stands: one the dict attack found and the
-// sector's access bits let write it (for a trailer, both keys and the access bits). False when no
-// found key may, or the trailer holding the access bits wasn't read.
-bool gen2_poller_find_write_key(
-    const MfClassicData* mfc_data,
-    uint8_t block_num,
-    MfClassicKeyType* key_type);
-
-// The key type that may rewrite the access bits of block_num's sector, so a block no found key may
-// write can be opened up. Needs the trailer read and both keys found, since resetting the access
-// bits rewrites the whole trailer. key_type may be NULL when only the answer matters.
-bool gen2_poller_find_reset_key(
-    const MfClassicData* mfc_data,
-    uint8_t block_num,
-    MfClassicKeyType* key_type);
-
-bool gen2_is_allowed_access(
-    const MfClassicData* data,
-    uint8_t block_num,
-    MfClassicKeyType key_type,
-    MfClassicAction action);
-
 #ifdef __cplusplus
 }
 #endif

@@ -1,5 +1,5 @@
-#include "../nfc_magic_app_i.h"
-#include "../magic/protocols/iso15693/iso15693_info.h"
+#include "../../nfc_magic_app_i.h"
+#include "../../magic/protocols/iso15693/iso15693_info.h"
 
 // How a clone, wipe or Write UID of an NfcV card ended: the scene state is a
 // NfcMagicIso15693WriteFailReason. A verdict has a head and two short lines, so this shows the one thing

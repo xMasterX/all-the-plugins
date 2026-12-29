@@ -1,4 +1,4 @@
-#include "../nfc_magic_app_i.h"
+#include "../../nfc_magic_app_i.h"
 
 NfcCommand nfc_magic_scene_dump_gen1_poller_callback(Gen1aPollerEvent event, void* context) {
     NfcMagicApp* instance = context;
@@ -33,6 +33,7 @@ void nfc_magic_scene_dump_on_enter(void* context) {
 
     nfc_magic_app_blink_start(instance);
 
+    instance->dump_data = mf_classic_alloc();
     instance->write_progress_current = 0;
     instance->write_progress_total = mf_classic_get_total_block_num(MfClassicType1k);
 
@@ -77,6 +78,8 @@ void nfc_magic_scene_dump_on_exit(void* context) {
     }
 
     nfc_device_set_data(instance->source_dev, NfcProtocolMfClassic, instance->dump_data);
+    mf_classic_free(instance->dump_data);
+    instance->dump_data = NULL;
 
     nfc_magic_app_blink_stop(instance);
 }

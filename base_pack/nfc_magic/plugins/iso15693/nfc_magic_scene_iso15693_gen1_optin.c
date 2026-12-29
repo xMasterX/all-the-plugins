@@ -1,10 +1,10 @@
-#include "../nfc_magic_app_i.h"
-#include "../magic/protocols/iso15693/iso15693_poller.h"
+#include "../../nfc_magic_app_i.h"
+#include "../../magic/protocols/iso15693/iso15693_poller.h"
 
 // Shown mid-write when the gen2 backdoor left the UID unchanged (not a gen2 magic card, or not magic
 // at all). Offers the destructive gen1 fallback as an explicit opt-in. Nothing
 // has been written to the card yet, so declining leaves it untouched; accepting re-runs the write in
-// gen1 mode (NfcMagicSceneWrite reads iso15693_force_gen1 and iso15693_mode on enter).
+// gen1 mode (NfcMagicSceneIso15693Write reads iso15693_force_gen1 and iso15693_mode on enter).
 //
 // gen1 sets the UID by writing blocks 56/57/62/63 with an ordinary write, which any writable tag
 // accepts, so on one that isn't magic those four are gone. That is what the user consents to here. The
@@ -42,7 +42,7 @@ bool nfc_magic_scene_iso15693_gen1_optin_on_event(void* context, SceneManagerEve
         // Opt in: re-run the write in gen1 mode. The gen2 attempt wrote nothing, so this is the
         // first thing to touch the card.
         instance->iso15693_force_gen1 = true;
-        scene_manager_next_scene(instance->scene_manager, NfcMagicSceneWrite);
+        scene_manager_next_scene(instance->scene_manager, NfcMagicSceneIso15693Write);
         consumed = true;
     } else if(event.type == SceneManagerEventTypeBack) {
         // Decline: leave the card untouched.
