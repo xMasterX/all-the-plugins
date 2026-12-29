@@ -194,14 +194,16 @@ typedef struct {
     //     stuck at 10, cut_block 150 -- a gap of 140.
     // Either way, any string naming where the run stopped has to read this, not blocks_total.
     uint16_t cut_block;
-    // Wipe only: the post-power-cycle UID check reached an answer. When false it did not run -- the card
-    // did not answer the inventory -- so uid_changed being false is the absence of
-    // an observation rather than a clean result, and a caller reporting success should say so.
+    // Wipe only: the UID was read back after the sweep wrote to 56/57 -- by the check after the
+    // power-cycle, or, where that got no answer, by the sweep itself if it saw the UID move. When false,
+    // uid_changed being false is the absence of an observation rather than a clean result, and a caller
+    // reporting success should say so.
     bool uid_verified;
-    // Clone only: the data pass sent a frame to block 56 or 57, which on a gen1 card IS the UID, so the
-    // run re-reads the UID before it reports. Every answer to that re-read ends the run as Success,
-    // Partial or Fail, so on CardLost this means it never answered -- the card left mid-pass or at the
-    // re-read -- and whether the card still answers to the target is unknown.
+    // The run sent a data write to block 56 or 57, which on a gen1 card IS the UID, so it re-reads the
+    // UID before it reports. (A gen1 clone skips those blocks and leaves this false.) On a clone every
+    // answer to that re-read ends the run as Success, Partial or Fail, so on CardLost this means it
+    // never answered -- the card left mid-pass or at the re-read -- and whether the card still answers
+    // to the target is unknown. On a wipe lost mid-sweep, uid_verified says whether the UID was seen.
     bool uid_recheck;
     // Blocks that failed and count as a real problem: they held source data (lost), or were empty
     // failures that weren't a clean top-of-card tail. -> Partial. In wipe mode this is every block the
@@ -293,8 +295,8 @@ typedef struct {
     // A read-back against a UID the card already carries is passed by any tag, magic or not, so a
     // Success there would be unearned -- the run stops instead of claiming one.
     bool uid_unverifiable;
-    // Partial, wipe only: the UID read back after the wipe is not the one the card presented
-    // before it, so the wipe moved the card's identity. uid_readback holds the UID it now answers
+    // Partial or CardLost, wipe only: the UID read back is not the one the card presented before the
+    // wipe, so the wipe moved the card's identity. uid_readback holds the UID it now answers
     // to. Only ever set from a positive observation of a different UID -- an inventory that fails
     // outright is logged and ignored, since it cannot be told from the card being lifted the
     // moment the wipe finished.

@@ -375,8 +375,8 @@ struct Iso15693Poller {
     bool clone_used_gen1;
     bool clone_gen1_blocks_skipped;
     bool clone_gen1_data_lost;
-    // A frame went to 56/57 on the gen2 path, so the identity is re-read before the run reports -- see
-    // Iso15693WriteStateVerifyClone.
+    // A frame went to 56/57 on a wipe or on the gen2 path of a clone, so the identity is re-read before
+    // the run reports -- see Iso15693WriteStateVerifyWipe and Iso15693WriteStateVerifyClone.
     bool clone_uid_recheck;
     // The survey's results, copied out by get_result; the result struct says what each one means.
     bool clone_residue_found;
@@ -1570,6 +1570,7 @@ static uint16_t iso15693_poller_wipe_blocks(
         // false "wouldn't clear" AND leaves a block unwiped that a second attempt would have cleared.
         const Iso15693_3Error error =
             iso15693_poller_write_block_retried(instance, iso_poller, zeros, (uint8_t)block, size);
+        if(iso15693_poller_is_uid_block(block)) instance->clone_uid_recheck = true;
 
         if(error == Iso15693_3ErrorNone) {
             // Took the zero-write, so it exists and is now clear. Anything absent below it therefore
@@ -1886,6 +1887,16 @@ static void iso15693_poller_finish_progress(Iso15693Poller* instance) {
         instance, instance->pass_truncated ? instance->clone_blocks_done : total, total);
 }
 
+// The wipe's own UID check got no answer, but the sweep may already know: after a write to 56/57 it
+// re-reads the UID to stay addressed to the card, and a move seen there is as much an observation as
+// one made after the power-cycle. address_uid is the last UID the card answered with.
+static void iso15693_poller_note_wipe_moved_uid(Iso15693Poller* instance) {
+    if(!instance->uid_moved_by_write) return;
+    instance->uid_verified = true;
+    instance->uid_changed = true;
+    memcpy(instance->uid_readback, instance->address_uid, ISO15693_3_UID_SIZE);
+}
+
 // The tail both UID verifies share, once the UID has read back as the target, so a change to the
 // gen2 arm reaches the gen1 one.
 //
@@ -1941,6 +1952,7 @@ static NfcCommand
             const uint16_t wiped = iso15693_poller_wipe_blocks(instance, iso_poller, &card_lost);
             if(card_lost) {
                 // The card left mid-wipe: don't blame it for blocks that never got the chance.
+                iso15693_poller_note_wipe_moved_uid(instance);
                 iso15693_poller_report(instance, Iso15693PollerEventCardLost);
                 return NfcCommandStop;
             }
@@ -2140,6 +2152,7 @@ static NfcCommand
         if(iso15693_poller_verify_inventory(iso_poller, readback) != Iso15693_3ErrorNone) {
             if(iso15693_poller_wait_for_card(instance)) return NfcCommandContinue;
             FURI_LOG_W(TAG, "wipe: card did not answer the UID read-back");
+            iso15693_poller_note_wipe_moved_uid(instance);
         } else {
             instance->uid_verified = true;
             if(memcmp(readback, instance->original_uid, ISO15693_3_UID_SIZE) != 0) {

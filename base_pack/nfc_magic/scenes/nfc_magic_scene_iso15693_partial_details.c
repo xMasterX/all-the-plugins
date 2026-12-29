@@ -1,5 +1,6 @@
 #include "../nfc_magic_app_i.h"
 #include "nfc_magic_scene_partial_details_common.h"
+#include "../magic/protocols/iso15693/iso15693_info.h"
 
 // The per-block "which blocks didn't write/clear" list for an ISO15693 partial clone/wipe, reached
 // via "Details" on the partial summary -- mirrors the Gen2 / USCUID-UL partial-details screens.
@@ -138,15 +139,25 @@ void nfc_magic_scene_iso15693_partial_details_on_enter(void* context) {
             "\nRetrying may get further, but the limit is a time budget rather than a position: if it "
             "stops at the same block, the card is too slow to finish in one pass rather than refusing.");
     }
-    if(wipe_mode && !instance->iso15693_result.uid_verified) {
+    if(card_lost && instance->iso15693_result.uid_changed) {
+        // The UID-changed screen names the UID itself; a lost card gets the card-removed screen, which
+        // has no room for it.
+        nfc_magic_scene_iso15693_partial_details_begin_note(message);
+        furi_string_cat_str(message, "The wipe changed the card's UID. It last answered as:\n");
+        iso15693_info_cat_uid(
+            message, instance->iso15693_result.uid_readback, Iso15693UidFormatGrouped);
+    }
+    if(wipe_mode && !instance->iso15693_result.uid_verified &&
+       (!card_lost || instance->iso15693_result.uid_recheck)) {
         // Six wipe reason codes are reachable and this route covers the ones that need it: WipeComplete
         // states it inline. NothingWiped is the one wipe reason with no route here, and there
         // uid_verified is false BY CONSTRUCTION -- see the wiped == 0 short-circuit in write_step,
         // which owns why that is a hazard and why it is left alone.
         //
         // The wording is chosen by route. A CardLost wipe never entered the verify state, so "did not
-        // answer after the field reset" would name a reset that never happened; the other reasons got
-        // there and were met with silence. VerifyWipe does not downgrade to CardLost on that silence,
+        // answer after the field reset" would name a reset that never happened -- and it gets no note
+        // at all unless it had written to 56/57, since nothing else can move a UID. The other reasons
+        // got there and were met with silence. VerifyWipe does not downgrade to CardLost on that silence,
         // it logs and falls through, which is why the second wording belongs to them.
         nfc_magic_scene_iso15693_partial_details_begin_note(message);
         furi_string_cat_str(
