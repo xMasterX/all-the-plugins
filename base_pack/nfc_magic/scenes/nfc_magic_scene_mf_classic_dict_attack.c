@@ -9,6 +9,9 @@
 // The cache holds at most one key A and one key B per sector, so a sector is worth two tries.
 #define DICT_ATTACK_CACHE_KEYS_PER_SECTOR (2)
 
+// Half a second. A card that lies still answers a new phase well before that.
+#define DICT_ATTACK_TICKS_TO_CARD (5)
+
 // Declared in chain order: prepare_view walks it forwards, eliding any phase whose key source is
 // missing or empty, and on_event advances by one. Keep the order and the chain follows.
 typedef enum {
@@ -113,11 +116,9 @@ NfcCommand nfc_dict_attack_worker_callback(NfcGenericEvent event, void* context)
     }
 
     if(mfc_event->type == MfClassicPollerEventTypeCardDetected) {
-        instance->nfc_dict_context.is_card_present = true;
         view_dispatcher_send_custom_event(
             instance->view_dispatcher, NfcMagicAppCustomEventCardDetected);
     } else if(mfc_event->type == MfClassicPollerEventTypeCardLost) {
-        instance->nfc_dict_context.is_card_present = false;
         view_dispatcher_send_custom_event(
             instance->view_dispatcher, NfcMagicAppCustomEventCardLost);
     } else if(mfc_event->type == MfClassicPollerEventTypeRequestMode) {
@@ -223,8 +224,7 @@ static void nfc_magic_scene_mf_classic_dict_attack_update_view(NfcMagicApp* inst
     // Until the card answers there is nothing to count, so on_enter's request for it stays
     if(mfc_dict->sectors_total == 0) return;
 
-    const MagicScreen screen = mfc_dict->is_card_present ? MagicScreenKeySearch :
-                                                           MagicScreenMessage;
+    const MagicScreen screen = mfc_dict->is_card_lost ? MagicScreenMessage : MagicScreenKeySearch;
     const bool is_shown = (magic_view_get_screen(instance->magic_view) == screen);
 
     const uint32_t state =
@@ -232,8 +232,8 @@ static void nfc_magic_scene_mf_classic_dict_attack_update_view(NfcMagicApp* inst
     MagicModel* model =
         nfc_magic_app_open_screen(instance, screen, "Key search", phase_names[state]);
     model->left = "Stop";
-    if(mfc_dict->is_phase_running) model->ok = "Skip";
-    if(!mfc_dict->is_card_present) {
+    if(mfc_dict->is_phase_running || mfc_dict->is_card_lost) model->ok = "Skip";
+    if(mfc_dict->is_card_lost) {
         magic_model_set_message(
             model, InkGlyphUnknown, "Card lost", "Hold it to the back,", "the search goes on");
     } else {
@@ -320,6 +320,10 @@ static void nfc_magic_scene_mf_classic_dict_attack_start_phase(
     nfc_poller_free(instance->poller);
     nfc_dict_attack_free_keys(instance);
     instance->nfc_dict_context.is_phase_running = false;
+    instance->nfc_dict_context.is_key_attack = false;
+    instance->nfc_dict_context.current_sector = 0;
+    // The new poller reports a lost card only once it has seen it
+    instance->nfc_dict_context.ticks_to_card = DICT_ATTACK_TICKS_TO_CARD;
     scene_manager_set_scene_state(
         instance->scene_manager, NfcMagicSceneMfClassicDictAttack, next_state);
     nfc_magic_scene_mf_classic_dict_attack_prepare_view(instance);
@@ -439,39 +443,50 @@ static void nfc_magic_scene_mf_classic_dict_attack_advance(NfcMagicApp* instance
 
 bool nfc_magic_scene_mf_classic_dict_attack_on_event(void* context, SceneManagerEvent event) {
     NfcMagicApp* instance = context;
+    NfcMagicAppMfClassicDictAttackContext* dict_ctx = &instance->nfc_dict_context;
     bool consumed = false;
 
     uint32_t state =
         scene_manager_get_scene_state(instance->scene_manager, NfcMagicSceneMfClassicDictAttack);
     if(event.type == SceneManagerEventTypeCustom) {
-        const bool is_phase_running = instance->nfc_dict_context.is_phase_running;
+        const bool is_phase_running = dict_ctx->is_phase_running;
         if(event.event == NfcMagicAppCustomEventDictAttackComplete) {
             // One of a phase that was skipped in the meantime isn't about this one
             if(is_phase_running) nfc_magic_scene_mf_classic_dict_attack_advance(instance, state);
             consumed = true;
         } else if(
             event.event == NfcMagicAppCustomEventCardDetected ||
-            event.event == NfcMagicAppCustomEventCardLost ||
-            event.event == NfcMagicAppCustomEventDictAttackDataUpdate) {
+            event.event == NfcMagicAppCustomEventCardLost) {
+            dict_ctx->is_card_lost = (event.event == NfcMagicAppCustomEventCardLost);
+            dict_ctx->ticks_to_card = 0;
+            nfc_magic_scene_mf_classic_dict_attack_update_view(instance);
+            consumed = true;
+        } else if(event.event == NfcMagicAppCustomEventDictAttackDataUpdate) {
             nfc_magic_scene_mf_classic_dict_attack_update_view(instance);
             consumed = true;
         } else if(event.event == MagicViewEventOk) {
-            // The second press of two quick ones finds the next phase not running yet
             if(is_phase_running) {
                 nfc_device_set_data(
                     instance->target_dev,
                     NfcProtocolMfClassic,
                     nfc_poller_get_data(instance->poller));
+            }
+            if(dict_ctx->is_card_lost) {
                 // Skipping once the card is gone means the user is done, not that they want the
                 // next phase started on a card that isn't there.
-                if(instance->nfc_dict_context.is_card_present) {
-                    nfc_magic_scene_mf_classic_dict_attack_advance(instance, state);
-                } else {
-                    nfc_magic_scene_mf_classic_dict_attack_proceed_to_write(instance);
-                }
+                nfc_magic_scene_mf_classic_dict_attack_proceed_to_write(instance);
+            } else if(is_phase_running) {
+                // Not so on the second press of two quick ones: the next phase has just begun
+                nfc_magic_scene_mf_classic_dict_attack_advance(instance, state);
             }
             consumed = true;
         }
+    } else if(event.type == SceneManagerEventTypeTick) {
+        if(dict_ctx->ticks_to_card && --dict_ctx->ticks_to_card == 0) {
+            dict_ctx->is_card_lost = true;
+            nfc_magic_scene_mf_classic_dict_attack_update_view(instance);
+        }
+        consumed = true;
     }
     return consumed;
 }
@@ -498,7 +513,8 @@ void nfc_magic_scene_mf_classic_dict_attack_on_exit(void* context) {
     instance->nfc_dict_context.dict_keys_current = 0;
     instance->nfc_dict_context.is_key_attack = false;
     instance->nfc_dict_context.key_attack_current_sector = 0;
-    instance->nfc_dict_context.is_card_present = false;
+    instance->nfc_dict_context.is_card_lost = false;
+    instance->nfc_dict_context.ticks_to_card = 0;
     instance->nfc_dict_context.is_phase_running = false;
 
     nfc_magic_app_blink_stop(instance);

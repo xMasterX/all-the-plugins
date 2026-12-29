@@ -41,6 +41,17 @@ void nfc_magic_scene_partial_on_enter(void* context) {
                                               "%u keep the old data",
             kept);
         nfc_magic_partial_get_reason(&partial, model->message.line2, MAGIC_TEXT_SIZE);
+        const uint16_t gaps = partial.plan.blocks_not_in_file;
+        if(partial.is_pages && gaps && !partial.is_card_lost) {
+            // Two reasons, and Details can't add to them, so each gets its own number
+            snprintf(
+                model->message.line1, MAGIC_TEXT_SIZE, "%u failed, or card gone", partial.failed);
+            snprintf(
+                model->message.line2,
+                MAGIC_TEXT_SIZE,
+                (gaps == 1) ? "%u is not in the file" : "%u are not in the file",
+                gaps);
+        }
     }
     model->left = "Finish";
     model->right = "Details";

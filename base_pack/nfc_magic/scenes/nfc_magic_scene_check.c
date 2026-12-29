@@ -28,8 +28,7 @@ void nfc_magic_scene_check_on_enter(void* context) {
     instance->uscuid_ul_is_wipe_mode = false;
     // And the last ISO15693 Info read, which would start Write UID from another card's UID.
     iso15693_3_reset(instance->iso15693_data);
-    // The MFC dict attack caches the keys it finds in target_dev (its on_exit always stores
-    // them). Clear it so this scan re-reads the card in front of us instead of replaying the
+    // The MFC dict attack caches the keys it finds in target_dev. Clear it so this scan re-reads the card in front of us instead of replaying the
     // previous tag's keys -- stale keys would auth nothing yet still report a clean wipe.
     nfc_device_clear(instance->target_dev);
 

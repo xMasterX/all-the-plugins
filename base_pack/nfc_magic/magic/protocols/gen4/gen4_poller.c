@@ -665,6 +665,7 @@ NfcCommand gen4_poller_set_default_cfg_handler(Gen4Poller* instance) {
             break;
         }
 
+        gen4_password_reset(&instance->password);
         instance->state = Gen4PollerStateSuccess;
     } while(false);
 

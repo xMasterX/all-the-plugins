@@ -89,7 +89,8 @@ typedef struct {
     size_t dict_keys_current;
     bool is_key_attack;
     uint8_t key_attack_current_sector;
-    bool is_card_present;
+    bool is_card_lost; // it was there and left, or it isn't back for the phase that began
+    uint8_t ticks_to_card; // left for the card to answer a new phase, 0 when nothing waits for it
     bool is_phase_running; // its poller took over the keys found so far, so its data can be used
 } NfcMagicAppMfClassicDictAttackContext;
 
