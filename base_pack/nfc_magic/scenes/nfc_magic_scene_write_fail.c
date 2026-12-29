@@ -32,6 +32,8 @@ void nfc_magic_scene_write_fail_on_enter(void* context) {
         text = "No found key\nmay write\nblock 0";
     } else if(reason == NfcMagicWriteFailReasonUidWrongCard) {
         text = "Not the card\nthat was\nscanned";
+    } else if(reason == NfcMagicWriteFailReasonCardLost) {
+        text = "Card removed.\nNothing was\nwritten";
     }
     widget_add_string_multiline_element(widget, 0, 13, AlignLeft, AlignTop, FontSecondary, text);
 

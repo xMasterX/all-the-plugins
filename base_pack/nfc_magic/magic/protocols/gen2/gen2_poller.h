@@ -90,13 +90,22 @@ typedef struct {
     uint16_t blocks_total;
     uint16_t failed_count;
     uint8_t failed_bitmap[GEN2_POLLER_BLOCK_BITMAP_SIZE];
+    bool card_lost; // the card was removed; the blocks it never got to are counted as failed
 } Gen2PollerEventDataPartial;
+
+typedef struct {
+    bool card_lost;
+    // Something was written, if only a sector's access bits, so what the key search read may no
+    // longer be what is on the card: search again before a retry.
+    bool card_changed;
+} Gen2PollerEventDataFail;
 
 typedef union {
     Gen2PollerEventDataRequestMode poller_mode;
     Gen2PollerEventDataRequestDataToWrite data_to_write;
     Gen2PollerEventDataRequestTargetData target_data;
     Gen2PollerEventDataPartial partial;
+    Gen2PollerEventDataFail fail;
 } Gen2PollerEventData;
 
 typedef struct {

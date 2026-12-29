@@ -20,14 +20,9 @@ void nfc_magic_scene_gen2_wipe_partial_on_enter(void* context) {
     notification_message(instance->notifications, &sequence_success);
 
     const bool is_wipe = instance->gen2_poller_is_wipe_mode;
-    widget_add_string_element(
-        widget,
-        64,
-        0,
-        AlignCenter,
-        AlignTop,
-        FontPrimary,
-        is_wipe ? "Partial Wipe" : "Partial Write");
+    const char* title = is_wipe ? "Partial Wipe" : "Partial Write";
+    if(instance->card_lost) title = "Card Removed";
+    widget_add_string_element(widget, 64, 0, AlignCenter, AlignTop, FontPrimary, title);
 
     FuriString* message = furi_string_alloc();
     furi_string_printf(

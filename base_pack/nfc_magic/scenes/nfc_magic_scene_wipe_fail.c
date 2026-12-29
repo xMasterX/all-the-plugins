@@ -16,9 +16,12 @@ void nfc_magic_scene_wipe_fail_on_enter(void* context) {
 
     uint32_t reason =
         scene_manager_get_scene_state(instance->scene_manager, NfcMagicSceneWipeFail);
-    const char* message = (reason == NfcMagicWipeFailReasonNoKeys) ?
-                              "No keys found,\nnothing to wipe" :
-                              "Something went\nwrong while wiping";
+    const char* message = "Something went\nwrong while wiping";
+    if(reason == NfcMagicWipeFailReasonNoKeys) {
+        message = "No keys found,\nnothing to wipe";
+    } else if(reason == NfcMagicWipeFailReasonCardLost) {
+        message = "Card removed.\nNothing was\nwiped";
+    }
 
     widget_add_icon_element(widget, 83, 22, &I_WarningDolphinFlip_45x42);
     widget_add_string_element(widget, 64, 0, AlignCenter, AlignTop, FontPrimary, "Failed to Wipe");

@@ -107,11 +107,11 @@ typedef struct {
 typedef enum {
     NfcMagicWipeFailReasonGeneric, // an error occurred mid-wipe
     NfcMagicWipeFailReasonNoKeys, // no sector keys found, so the wipe never started
+    NfcMagicWipeFailReasonCardLost, // the card was removed before a block was wiped
 } NfcMagicWipeFailReason;
 
-// Reason the WriteFail scene shows, passed in its scene state. Only the MIFARE Classic UID write
-// (Gen2 and plain Classic, after the dict attack) sets a specific one; every other failure shows
-// Generic.
+// Reason the WriteFail scene shows, passed in its scene state. The Uid ones come from the MIFARE
+// Classic UID write (Gen2 and plain Classic, after the dict attack).
 typedef enum {
     NfcMagicWriteFailReasonGeneric, // an error occurred while writing
     NfcMagicWriteFailReasonUidNotRead, // sector 0's trailer wasn't read with the keys found
@@ -119,6 +119,7 @@ typedef enum {
     // found, or none may.
     NfcMagicWriteFailReasonUidLocked,
     NfcMagicWriteFailReasonUidWrongCard, // the card's UID length isn't the scanned card's
+    NfcMagicWriteFailReasonCardLost, // the card was removed before anything was written
 } NfcMagicWriteFailReason;
 
 // Reason passed to the Iso15693WriteFail scene via its scene state so it can explain the outcome.
@@ -211,6 +212,7 @@ struct NfcMagicApp {
     uint8_t card_uid[ISO14443_3A_MAX_UID_SIZE]; // scanned card's UID; names its key cache entry
     uint8_t card_uid_len; // 0 when the card never activated (backdoor-only)
     UscuidUlData uscuid_ul_data;
+    bool card_lost; // Gen2, Classic & USCUID-UL: the last write or wipe ended with the card removed
     uint16_t write_progress_current; // USCUID-UL & ISO15693: units written so far
     uint16_t write_progress_total; // USCUID-UL & ISO15693: total units to write
     uint16_t write_failed_count; // USCUID-UL: pages that didn't take (partial clone)
@@ -230,6 +232,7 @@ struct NfcMagicApp {
 
     Gen2Poller* gen2_poller;
     bool gen2_poller_is_wipe_mode;
+    bool gen2_card_changed; // the last failed run wrote something: search the keys again on a retry
     uint16_t gen2_partial_blocks_total; // Gen2 wipe/clone partial: blocks on the card/dump
     uint16_t gen2_partial_failed_count; // blocks that couldn't be written (no key / read-only)
     uint8_t gen2_partial_failed_bitmap[GEN2_POLLER_BLOCK_BITMAP_SIZE]; // bit N = block N not written

@@ -61,6 +61,7 @@ NfcCommand nfc_magic_scene_write_gen2_poller_callback(Gen2PollerEvent event, voi
     } else if(event.type == Gen2PollerEventTypePartial) {
         instance->gen2_partial_blocks_total = event.data->partial.blocks_total;
         instance->gen2_partial_failed_count = event.data->partial.failed_count;
+        instance->card_lost = event.data->partial.card_lost;
         memcpy(
             instance->gen2_partial_failed_bitmap,
             event.data->partial.failed_bitmap,
@@ -69,6 +70,8 @@ NfcCommand nfc_magic_scene_write_gen2_poller_callback(Gen2PollerEvent event, voi
             instance->view_dispatcher, NfcMagicCustomEventWorkerPartial);
         command = NfcCommandStop;
     } else if(event.type == Gen2PollerEventTypeFail) {
+        instance->card_lost = event.data->fail.card_lost;
+        instance->gen2_card_changed = event.data->fail.card_changed;
         view_dispatcher_send_custom_event(
             instance->view_dispatcher, NfcMagicCustomEventWorkerFail);
         command = NfcCommandStop;
@@ -140,6 +143,7 @@ NfcCommand
         instance->write_progress_current = event.data->partial.pages_written;
         instance->write_progress_total = event.data->partial.pages_total;
         instance->write_failed_count = event.data->partial.failed_count;
+        instance->card_lost = event.data->partial.card_lost;
         memcpy(
             instance->write_failed_bitmap,
             event.data->partial.failed_bitmap,
@@ -150,6 +154,7 @@ NfcCommand
     } else if(event.type == UscuidUlPollerEventTypeFail) {
         instance->write_progress_current = event.data->fail.pages_written;
         instance->write_progress_total = event.data->fail.pages_total;
+        instance->card_lost = event.data->fail.card_lost;
         view_dispatcher_send_custom_event(
             instance->view_dispatcher, NfcMagicCustomEventWorkerFail);
         command = NfcCommandStop;
@@ -262,6 +267,8 @@ void nfc_magic_scene_write_on_enter(void* context) {
     instance->write_progress_current = 0;
     instance->write_progress_total = 0;
     instance->write_failed_count = 0;
+    instance->card_lost = false;
+    instance->gen2_card_changed = false;
 
     scene_manager_set_scene_state(
         instance->scene_manager, NfcMagicSceneWrite, NfcMagicSceneWriteStateCardSearch);
@@ -538,6 +545,12 @@ bool nfc_magic_scene_write_on_event(void* context, SceneManagerEvent event) {
                 }
                 nfc_magic_scene_write_show_iso15693_result(instance, reason);
             } else {
+                if(instance->card_lost) {
+                    scene_manager_set_scene_state(
+                        instance->scene_manager,
+                        NfcMagicSceneWriteFail,
+                        NfcMagicWriteFailReasonCardLost);
+                }
                 scene_manager_next_scene(instance->scene_manager, NfcMagicSceneWriteFail);
             }
             consumed = true;
@@ -574,11 +587,9 @@ bool nfc_magic_scene_write_on_event(void* context, SceneManagerEvent event) {
         // PollerReady is a poll-cycle tick and their handlers reach Fail or Partial with no card -- and
         // are excluded only for want of testing.
         //
-        // The genuinely unsafe ones are gen2/Classic, USCUID-direct and gen4: all are driven by an
-        // activation-Ready event and stop advancing once the card is gone, discarding the poller's
-        // Error event so the state machine is never called again. Measured at 88 seconds with no
-        // state-machine activity (#252), where Back is the only way off the popup, so swallowing it
-        // there needs a reboot to recover (#253).
+        // The rest are driven by an activation-Ready event. gen2/Classic and USCUID-direct report a
+        // removed card once enough activations fail in a row, so there Back would only cost the wait.
+        // gen4 never halts and fails its next write instead, but still ignores the Error event.
         //
         // The card-search phase is untouched: nothing has been written there, and the ISO15693 poller
         // checks for a stop before its first frame, so Back still leaves. (A Back in the few ms
