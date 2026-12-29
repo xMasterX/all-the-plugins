@@ -40,15 +40,15 @@ static const SubGhzSettingsFill* subghz_settings_load(SubGhz* subghz) {
 
 static void subghz_settings_on_enter(SubGhz* subghz, SubGhzSettings screen) {
     // A signal that comes in now would take the memory that is checked next
-    bool receives = scene_manager_has_previous_scene(subghz->scene_manager, SubGhzSceneReceiver);
     subghz_radio_stop(subghz);
 
     bool room = subghz_settings_has_room();
+    // Not with borrowed memory: a new signal could sit in it for good
+    const bool receives =
+        room && scene_manager_has_previous_scene(subghz->scene_manager, SubGhzSceneReceiver);
     if(!room) {
-        // The list is nearly full. Borrow what is held for the next send, and leave RX off: a new
-        // signal could sit in that memory for good
+        // The list is nearly full. Borrow what is held for the next send
         subghz_wardriving_txrx_tx_block_drop();
-        receives = false;
         room = subghz_settings_has_room();
     }
     const SubGhzSettingsFill* fill = room ? subghz_settings_load(subghz) : NULL;

@@ -145,9 +145,12 @@ static void subghz_scene_receiver_store(SubGhz* subghz, SubGhzProtocolDecoderBas
     subghz_scene_receiver_update_status(subghz);
 
     // A full list says so itself. It does not with Delete Old Signals on, nor if there is room
-    // left for others but not for a long Bin RAW signal. Behind the settings it is full only until
-    // they close
-    if(lost && (subghz->settings_plugin || !subghz_list_is_full(subghz))) {
+    // left for others but not for a long Bin RAW signal. If only an open settings screen fills the
+    // memory, the list is not full anymore when Read is back
+    const bool says_so = subghz_list_is_full(subghz) &&
+                         (!subghz->settings_plugin ||
+                          subghz_wardriving_history_get_count(history) >= SUBGHZ_HISTORY_MAX);
+    if(lost && !says_so) {
         subghz_view_receiver_show_message(
             subghz->subghz_receiver, "Signal lost", "no memory", true);
     }
