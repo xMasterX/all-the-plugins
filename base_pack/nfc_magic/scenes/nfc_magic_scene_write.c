@@ -15,7 +15,8 @@ NfcCommand nfc_magic_scene_write_gen1_poller_callback(Gen1aPollerEvent event, vo
         view_dispatcher_send_custom_event(
             instance->view_dispatcher, NfcMagicCustomEventCardDetected);
     } else if(event.type == Gen1aPollerEventTypeRequestMode) {
-        event.data->request_mode.mode = Gen1aPollerModeWrite;
+        event.data->request_mode.mode = instance->write_uid_mode ? Gen1aPollerModeWriteUid :
+                                                                   Gen1aPollerModeWrite;
     } else if(event.type == Gen1aPollerEventTypeRequestDataToWrite) {
         const MfClassicData* mfc_data =
             nfc_device_get_data(instance->source_dev, NfcProtocolMfClassic);
@@ -43,7 +44,8 @@ NfcCommand nfc_magic_scene_write_gen2_poller_callback(Gen2PollerEvent event, voi
         view_dispatcher_send_custom_event(
             instance->view_dispatcher, NfcMagicCustomEventCardDetected);
     } else if(event.type == Gen2PollerEventTypeRequestMode) {
-        event.data->poller_mode.mode = Gen2PollerModeWrite;
+        event.data->poller_mode.mode = instance->write_uid_mode ? Gen2PollerModeWriteUid :
+                                                                  Gen2PollerModeWrite;
     } else if(event.type == Gen2PollerEventTypeRequestDataToWrite) {
         const MfClassicData* mfc_data =
             nfc_device_get_data(instance->source_dev, NfcProtocolMfClassic);
@@ -85,7 +87,8 @@ NfcCommand nfc_magic_scene_write_gen4_poller_callback(Gen4PollerEvent event, voi
         view_dispatcher_send_custom_event(
             instance->view_dispatcher, NfcMagicCustomEventCardDetected);
     } else if(event.type == Gen4PollerEventTypeRequestMode) {
-        event.data->request_mode.mode = Gen4PollerModeWrite;
+        event.data->request_mode.mode = instance->write_uid_mode ? Gen4PollerModeWriteUid :
+                                                                   Gen4PollerModeWrite;
     } else if(event.type == Gen4PollerEventTypeRequestDataToWrite) {
         NfcProtocol protocol = nfc_device_get_protocol(instance->source_dev);
         event.data->request_data.protocol = protocol;
@@ -114,8 +117,13 @@ NfcCommand
         view_dispatcher_send_custom_event(
             instance->view_dispatcher, NfcMagicCustomEventCardDetected);
     } else if(event.type == UscuidUlPollerEventTypeRequestMode) {
-        event.data->poller_mode.mode = instance->uscuid_ul_is_wipe_mode ? UscuidUlPollerModeWipe :
-                                                                          UscuidUlPollerModeWrite;
+        if(instance->write_uid_mode) {
+            event.data->poller_mode.mode = UscuidUlPollerModeWriteUid;
+        } else if(instance->uscuid_ul_is_wipe_mode) {
+            event.data->poller_mode.mode = UscuidUlPollerModeWipe;
+        } else {
+            event.data->poller_mode.mode = UscuidUlPollerModeWrite;
+        }
     } else if(event.type == UscuidUlPollerEventTypeRequestDataToWrite) {
         event.data->data_to_write.data =
             nfc_device_get_data(instance->source_dev, NfcProtocolMfUltralight);
@@ -262,14 +270,29 @@ void nfc_magic_scene_write_on_enter(void* context) {
 
     if(instance->protocol == NfcMagicProtocolGen1) {
         instance->gen1a_poller = gen1a_poller_alloc(instance->nfc);
+        if(instance->write_uid_mode) {
+            gen1a_poller_set_new_uid(
+                instance->gen1a_poller,
+                instance->card_uid,
+                instance->new_uid,
+                instance->new_uid_len);
+        }
         gen1a_poller_start(
             instance->gen1a_poller, nfc_magic_scene_write_gen1_poller_callback, instance);
     } else if(instance->protocol == NfcMagicProtocolGen2) {
         instance->gen2_poller = gen2_poller_alloc(instance->nfc);
+        if(instance->write_uid_mode) {
+            gen2_poller_set_new_uid(
+                instance->gen2_poller, instance->new_uid, instance->new_uid_len);
+        }
         gen2_poller_start(
             instance->gen2_poller, nfc_magic_scene_write_gen2_poller_callback, instance);
     } else if(instance->protocol == NfcMagicProtocolClassic) {
         instance->gen2_poller = gen2_poller_alloc(instance->nfc);
+        if(instance->write_uid_mode) {
+            gen2_poller_set_new_uid(
+                instance->gen2_poller, instance->new_uid, instance->new_uid_len);
+        }
         gen2_poller_start(
             instance->gen2_poller, nfc_magic_scene_write_gen2_poller_callback, instance);
     } else if(
@@ -283,6 +306,9 @@ void nfc_magic_scene_write_on_enter(void* context) {
             // Authenticate before writes so protected pages on a genuine/ATS tag are writable.
             uscuid_ul_poller_set_password(
                 instance->uscuid_ul_poller, instance->uscuid_ul_password);
+        }
+        if(instance->write_uid_mode) {
+            uscuid_ul_poller_set_new_uid(instance->uscuid_ul_poller, instance->new_uid);
         }
         uscuid_ul_poller_start(
             instance->uscuid_ul_poller, nfc_magic_scene_write_uscuid_ul_poller_callback, instance);
@@ -339,6 +365,10 @@ void nfc_magic_scene_write_on_enter(void* context) {
     } else {
         instance->gen4_poller = gen4_poller_alloc(instance->nfc);
         gen4_poller_set_password(instance->gen4_poller, instance->gen4_password);
+        if(instance->write_uid_mode) {
+            gen4_poller_set_new_uid(
+                instance->gen4_poller, instance->new_uid, instance->new_uid_len);
+        }
         gen4_poller_start(
             instance->gen4_poller, nfc_magic_scene_write_gen4_poller_callback, instance);
     }
@@ -570,10 +600,16 @@ bool nfc_magic_scene_write_on_event(void* context, SceneManagerEvent event) {
         //
         // The card-search phase is untouched: nothing has been written there, so Back still leaves. Any
         // terminal outcome releases the button.
-        consumed =
-            (instance->protocol == NfcMagicProtocolIso15693 &&
-             scene_manager_get_scene_state(instance->scene_manager, NfcMagicSceneWrite) ==
+        if(instance->protocol == NfcMagicProtocolIso15693) {
+            consumed =
+                (scene_manager_get_scene_state(instance->scene_manager, NfcMagicSceneWrite) ==
                  NfcMagicSceneWriteStateCardFound);
+        } else if(instance->write_uid_mode) {
+            // Straight back to the confirm screen: for MIFARE Classic the scene below is the dict
+            // attack, which would start over and, with the card still there, come right back here.
+            consumed = scene_manager_search_and_switch_to_previous_scene(
+                instance->scene_manager, NfcMagicSceneWriteUidConfirm);
+        }
     }
 
     return consumed;

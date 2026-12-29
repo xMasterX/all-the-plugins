@@ -16,6 +16,8 @@ void nfc_magic_scene_iso15693_submenu_callback(void* context, uint32_t index) {
 
 void nfc_magic_scene_iso15693_on_enter(void* context) {
     NfcMagicApp* app = context;
+    app->write_uid_mode = false; // the other families' Write UID; this menu's is iso15693_mode
+
     Submenu* submenu = app->submenu;
 
     submenu_add_item(

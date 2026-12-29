@@ -1,4 +1,5 @@
 #include "apdu_log.h"
+#include "trace_log.h"
 
 #include <storage/storage.h>
 #include <flipper_format/flipper_format.h>
@@ -19,7 +20,7 @@ static inline void apdu_log_add_ending_new_line(APDULog* instance) {
 
         // Check if the last char is new line or add a new line
         if(stream_read(instance->stream, &last_char, 1) == 1 && last_char != '\n') {
-            FURI_LOG_D(TAG, "Adding new line ending");
+            SEADER_LOG_D(TAG, "Adding new line ending");
             stream_write_char(instance->stream, '\n');
         }
 
@@ -39,7 +40,7 @@ static bool apdu_log_read_log_line(APDULog* instance, FuriString* line, bool* is
             furi_string_left(line, newline_index);
         }
 
-        FURI_LOG_T(
+        SEADER_LOG_T(
             TAG, "Read line: %s, len: %zu", furi_string_get_cstr(line), furi_string_size(line));
 
         return true;
@@ -77,11 +78,10 @@ APDULog* apdu_log_alloc(const char* path, APDULogMode mode) {
         buffered_file_stream_open(instance->stream, path, FSAM_READ_WRITE, open_mode);
 
     if(!file_exists) {
-        buffered_file_stream_close(instance->stream);
-    } else {
-        // Eventually add new line character in the last line to avoid skipping lines
-        apdu_log_add_ending_new_line(instance);
+        apdu_log_free(instance);
+        return NULL;
     }
+    apdu_log_add_ending_new_line(instance);
 
     FuriString* line = furi_string_alloc();
 
@@ -89,14 +89,14 @@ APDULog* apdu_log_alloc(const char* path, APDULogMode mode) {
 
     // In this loop we only count the entries in the file
     // We prefer not to load the whole file in memory for space reasons
-    while(file_exists && !is_endfile) {
+    while(!is_endfile) {
         bool read_log = apdu_log_read_log_line(instance, line, &is_endfile);
         if(read_log) {
             instance->total_lines++;
         }
     }
     stream_rewind(instance->stream);
-    FURI_LOG_I(TAG, "Loaded log with %zu lines", instance->total_lines);
+    SEADER_LOG_I(TAG, "Loaded log with %zu lines", instance->total_lines);
 
     furi_string_free(line);
 

@@ -13,7 +13,7 @@ Apps contains changes needed to compile them on latest firmware, fixes has been 
 
 The Flipper and its community wouldn't be as rich as it is without your contributions and support. Thank you for all you have done.
 
-### Apps checked & updated at `13 Nov 03:29 GMT +3`
+### Apps checked & updated at `27 Nov 05:50 GMT +3`
 
 
 # Default pack
@@ -42,7 +42,7 @@ The Flipper and its community wouldn't be as rich as it is without your contribu
 | NFC Eink Tags | ![NFC Badge] | [by RebornedBrain](https://github.com/flipperdevices/flipperzero-good-faps/pull/245/files) | [![Official Badge]](https://lab.flipper.net/apps/nfc_eink) |
 | NFC/RFID detector | ![Tools Badge] |  | [![Official Badge]](https://lab.flipper.net/apps/nfc_rfid_detector) |
 | NightStand Clock | ![Tools Badge] | [by nymda](https://github.com/nymda/FlipperNightStand) + Fixes [by WillyJL](https://github.com/WillyJL) & [mishamyte](https://github.com/mishamyte) & Alarm by @xMasterX <br>Part of UFW as main app [sources](https://github.com/DarkFlippers/unleashed-firmware/tree/dev/applications/main/clock_app) | ![None Badge] |
-| Weather Station | ![SubGhz Badge] | added External Radio Support | [![Official Badge]](https://lab.flipper.net/apps/weather_station) |
+| Weather Station | ![SubGhz Badge] | added External Radio Support, + Read RAW File (decode sensors from a saved Sub-GHz RAW recording) by @Lechnio | [![Official Badge]](https://lab.flipper.net/apps/weather_station) |
 | USB Keyboard & Mouse | ![USB Badge] | Renamed, added Mouse `Clicker`/`Jiggler`, Added `PTT`, `Movie` by @hryamzik - Moved back to [firmware repo](https://github.com/DarkFlippers/unleashed-firmware/tree/dev/applications/system) | ![None Badge] |
 | Bluetooth Remote | ![BT Badge] | Renamed, added Mouse `Clicker`/`Jiggler` & `Tikshorts`, Added `PTT`, `Movie` by @hryamzik - Moved back to [firmware repo](https://github.com/DarkFlippers/unleashed-firmware/tree/dev/applications/system) | ![None Badge] |
 | USB Mass Storage | ![USB Badge] | [by hedger & nminaylov](https://github.com/flipperdevices/flipperzero-good-faps) | [![Official Badge]](https://lab.flipper.net/apps/mass_storage) |
@@ -57,7 +57,7 @@ The Flipper and its community wouldn't be as rich as it is without your contribu
 | **Sub-GHz bruteforcer** | ![SubGhz Badge] | [by @derskythe & xMasterX](https://github.com/derskythe/flipperzero-subbrute) | [original by Ganapati & xMasterX](https://github.com/DarkFlippers/unleashed-firmware/pull/57) | ![None Badge] |
 | **Sub-GHz playlist** | ![SubGhz Badge] | [by darmiel](https://github.com/DarkFlippers/unleashed-firmware/pull/62) | Remake to work with all types of keys by @xMasterX | ![None Badge] |
 | **Sub-GHz Remote** | ![SubGhz Badge] | [by @gid9798](https://github.com/gid9798) | Part of UFW as main app [sources](https://github.com/DarkFlippers/unleashed-firmware/tree/dev/applications/main/subghz_remote)<br>Using version from flipper catalog on CFW can break your .sub files | [![UFW Badge]](https://lab.flipper.net/apps/subghz_remote_ofw) |
-| Spectrum Analyzer (with changes) | ![SubGhz Badge] | [by jolcese](https://github.com/jolcese/flipperzero-firmware/tree/spectrum/applications/spectrum_analyzer) | [Ultra Narrow mode & scan channels non-consecutively](https://github.com/theY4Kman/flipperzero-firmware/commits?author=theY4Kman) + Many improvements by @ALEEF02 | [![UFW Badge]](https://lab.flipper.net/apps/spectrum_analyzer) |
+| Spectrum Analyzer (with changes) | ![SubGhz Badge] | [by jolcese](https://github.com/jolcese/flipperzero-firmware/tree/spectrum/applications/spectrum_analyzer) | [Ultra Narrow mode & scan channels non-consecutively](https://github.com/theY4Kman/flipperzero-firmware/commits?author=theY4Kman) + Many improvements by @ALEEF02 & @LittleHelper00 | [![UFW Badge]](https://lab.flipper.net/apps/spectrum_analyzer) |
 | POCSAG Pager | ![SubGhz Badge] | [by xMasterX & Shmuma](https://github.com/xMasterX/flipper-pager) | Better decoder by htotoo | [![UFW Badge]](https://lab.flipper.net/apps/pocsag_pager) |
 | **ProtoView** | ![SubGhz Badge] | [by antirez](https://github.com/antirez/protoview) |  | [![UFW Badge]](https://lab.flipper.net/apps/protoview) |
 | Rolling Flaws | ![SubGhz Badge] | [by CodeAllNight & jamisonderek](https://github.com/jamisonderek/flipper-zero-tutorials/tree/main/subghz/apps/rolling-flaws) |  | ![None Badge] |
@@ -70,6 +70,7 @@ The Flipper and its community wouldn't be as rich as it is without your contribu
 | MIFARE Classic Editor | ![NFC Badge] | [by TollyH](https://github.com/TollyH/flipper-apps/tree/main/mfc-editor) | edit dumps on flipper | [![Author Badge]](https://lab.flipper.net/apps/mfc_editor) |
 | **Flipper Share NFC** | ![NFC Badge] | [by lomalkin](https://github.com/lomalkin/flipper-zero-apps/blob/-/flipper_share_nfc) | | [![Author Badge]](https://lab.flipper.net/apps/flipper_share_nfc) |
 | **Super Sniffer Card** | ![NFC Badge] | [by @mishamyte](https://github.com/DarkFlippers/super-sniffer-card) | Read the MIFARE Classic authentications a Super Sniffer card captured from a reader and hand them to MFKey as nonces, and set the card's UID | ![None Badge] |
+| **Filter Scout** | ![NFC Badge] | [by @mishamyte](https://github.com/DarkFlippers/filter-scout) | Emulate a key from a .nfc dump and see which anti-clone filters a Vizit or Iron Logic reader runs on it, then which tags pass them. Test tag runs a Vizit or Iron Logic reader's filters on a tag | ![None Badge] |
 | **RFID Fuzzer** | ![RFID Badge] | [by @gid9798](https://github.com/DarkFlippers/Multi_Fuzzer) | original by Ganapati & xMasterX | [![UFW Badge]](https://lab.flipper.net/apps/fuzzer_rfid) |
 | **Varta** | ![RFID Badge] | [by @mishamyte](https://github.com/DarkFlippers/varta) | Read, identify and emulate Варта-М (Varta-M) intercom keys, rebuild a working key from the number on the fob, and check what a reader asks for | ![None Badge] |
 | **iButton Fuzzer** | ![iButton Badge] | [by @gid9798](https://github.com/DarkFlippers/Multi_Fuzzer) | original by xMasterX | [![UFW Badge]](https://lab.flipper.net/apps/fuzzer_ibtn) |
@@ -86,6 +87,7 @@ The Flipper and its community wouldn't be as rich as it is without your contribu
 | **Quac! Remote** | ![Tools Badge] | [by rdefeo](https://github.com/rdefeo/quac) | Various fixes by @WillyJL, Last SubGHz and Link file Fixes by @xMasterX, and first subghz fixes by Dmitry | [![Author Badge]](https://lab.flipper.net/apps/quac) |
 | **FlipNote (Text Editor)** | ![Tools Badge] | [by morty517](https://github.com/morty517/flipnote) | + added custom keyboard with extra symbols | [![Author Badge]](https://lab.flipper.net/apps/flipnote) |
 | **PocketLab** | ![Tools Badge] | [by PerfectoWeb](https://github.com/PerfectoWeb/flipper-pocketlab) | Learn how to use flipper - on flipper! | [![Author Badge]](https://lab.flipper.net/apps/pocketlab) |
+| Text processor | ![Tools Badge] | [by Rodov](https://github.com/Rodov/FlipperZero-Text_Processor) | View and edit text files, including HEX mode, without a computer or smartphone | ![None Badge] |
 | ESP8266 Deauther plugin | ![GPIO Badge] | [by SequoiaSan](https://github.com/SequoiaSan/FlipperZero-Wifi-ESP8266-Deauther-Module) |  | ![None Badge] |
 | WiFi Scanner plugin | ![GPIO Badge] | [by SequoiaSan](https://github.com/SequoiaSan/FlipperZero-WiFi-Scanner_Module) |  | ![None Badge] |
 | GPIO: Sentry Safe plugin | ![GPIO Badge] | [by H4ckd4ddy](https://github.com/H4ckd4ddy/flipperzero-sentry-safe-plugin) |  | [![UFW Badge]](https://lab.flipper.net/apps/gpio_sentry_safe) |
@@ -105,6 +107,7 @@ The Flipper and its community wouldn't be as rich as it is without your contribu
 | Morse Code | ![Media Badge] | [by wh00hw](https://github.com/wh00hw/MorseCodeFAP) |  | [![UFW Badge]](https://lab.flipper.net/apps/morse_code) |
 | BLE Spam | ![BT Badge] | [by @WillyJL & @ECTO-1A & @Spooks4576](https://github.com/Next-Flip/Momentum-Apps/tree/dev/ble_spam) |  | ![None Badge] |
 | FindMy Flipper | ![BT Badge] | [by @MatthewKuKanich](https://github.com/MatthewKuKanich/FindMyFlipper) | Please Read [how to add keys here](https://github.com/MatthewKuKanich/FindMyFlipper) | [![Author Badge]](https://lab.flipper.net/apps/findmy) |
+| USB I2S Audio | ![USB Badge] | [by xMasterX](https://github.com/xMasterX/flipper_i2s) | USB Audio Class 1 sound card into an I2S DAC on the GPIO header - stereo 16-bit up to 96kHz / 24-bit up to 48kHz, asynchronous clocking with host volume & mute, selectable MCLK and an in-app wiring guide | ![None Badge] |
 
 ### Games
 
@@ -134,6 +137,7 @@ The Flipper and its community wouldn't be as rich as it is without your contribu
 | PC Monitor | ![BT Badge] | [by TheSainEyereg](https://github.com/TheSainEyereg/flipper-pc-monitor) | (+ App fixes for new api by @WillyJL) - PC App (backend) is required! [Download here](https://github.com/TheSainEyereg/flipper-pc-monitor-backend/releases) | [![Author Badge]](https://lab.flipper.net/apps/pc_monitor) |
 | Agentic Remote BLE | ![BT Badge] | [by Kasen Sansonetti & Wetware Labs.](https://github.com/Wet-wr-Labs/claupper) |  | [![Author Badge]](https://lab.flipper.net/apps/claude_remote_usb) |
 | Droid Beacon | ![BT Badge] | [by Spandox](https://github.com/spandox2/droidbeacon) | Emulate Galaxy's Edge BLE park location beacons for Droid Depot droids | ![None Badge] |
+| Bitchat | ![BT Badge] | [by runestone74](https://github.com/runestone74/flipper-bitchat-stock) | Peripheral-only Bitchat BLE #mesh client with Ed25519 signing, Noise XX encrypted DMs, custom SD presets & CardKB/UART keyboard support (+ split crypto/inflate/config into embedded `.fal` plugins, lazy heap/stack RAM reduction so it fits in RAM, first-launch `config.txt` storage deadlock fix & early viewport attach by @xMasterX) | ![None Badge] |
 | 4 in row | ![Games Badge] | [by leo-need-more-coffee](https://github.com/leo-need-more-coffee/flipperzero-4inrow) |  | [![UFW Badge]](https://lab.flipper.net/apps/4inrow) |
 | Asteroids | ![Games Badge] | [by antirez & SimplyMinimal](https://github.com/antirez/flipper-asteroids) | Modified by [SimplyMinimal](https://github.com/SimplyMinimal/FlipperZero-Asteroids) all changes can be found by clicking on [this link](https://github.com/SimplyMinimal/FlipperZero-Asteroids) | [![UFW Badge]](https://lab.flipper.net/apps/asteroids) |
 | Chess Clock | ![Games Badge] | [by ihatecsv](https://github.com/ihatecsv/flipper_chess_clock) |  | ![None Badge] |
@@ -201,6 +205,11 @@ The Flipper and its community wouldn't be as rich as it is without your contribu
 | Stack Attack | ![Games Badge] | [by Negenii](https://github.com/Negenii/flipper-stack-attack) | remake of the legendary Siemens mobile game | [![Author Badge]](https://lab.flipper.net/apps/stack_attack) |
 | Bounce | ![Games Badge] | [by tomxposed](https://github.com/tomxposed/flipper-bounce) | Nokia-style Bounce - roll, jump, collect every ring and reach the exit | [![Author Badge]](https://lab.flipper.net/apps/bounce) |
 | Stack | ![Games Badge] | [by bergr22](https://github.com/bergr22/Stack) | stack the falling blocks into the tallest tower - vibration, sound & LED effects | [![Author Badge]](https://lab.flipper.net/apps/stack_game) |
+| Guess The Number | ![Games Badge] | [by Prevo128](https://github.com/Prevo128/flipper-guess-the-number) | Guess the computer's number or let the computer guess yours, with custom ranges, stats & Hall of Fame | ![None Badge] |
+| GTA VI Companion | ![Games Badge] | [by RogueMaster](https://github.com/RogueMaster/GTA_VI_Companion) | GTA VI guides, PS5/Xbox cheat codes, safe/door codes, secret missions, vehicle/collection checklists with SD progress save, NFC URL tag sharing and splash screens | ![None Badge] |
+| FlipJump | ![Games Badge] | [by koloideal](https://github.com/koloideal/FlipJump) | Vertical Doodle Jump adaptation with scaling difficulty, enemies, 10 unlockable skins and SD save | ![None Badge] |
+| Archanoid Chess | ![Games Badge] | [by Prevo128](https://github.com/Prevo128/archanoid-chess) | Chess with Prevo-Nano engine, 9 opponents, custom Elo bot, clocks, board editor, analysis, QR export & Sub-GHz online play | [![Author Badge]](https://lab.flipper.net/apps/archanoid_chess) |
+| BitPal | ![Games Badge] | [by GeekyDad4](https://github.com/GeekyDad4/BitPal) | 90s-style virtual pet with real-time/paused modes, life stages, care stats & mini-game | ![None Badge] |
 | Air Mouse | ![GPIO Badge] | [by ginkage](https://github.com/ginkage/FlippAirMouse/) |  | [![Author Badge]](https://lab.flipper.net/apps/air_mouse) |
 | Plantower PMSx003 sensor reader | ![GPIO Badge] | [by 3cky](https://github.com/3cky/flipperzero-airmon) |  | [![UFW Badge]](https://lab.flipper.net/apps/airmon) |
 | Bar code scanner emulator via COM port | ![GPIO Badge] | [by polarikus](https://github.com/polarikus/flipper-zero_bc_scanner_emulator) |  | [![Author Badge]](https://lab.flipper.net/apps/bc_scanner) |
@@ -275,6 +284,11 @@ The Flipper and its community wouldn't be as rich as it is without your contribu
 | SH1106 Test | ![GPIO Badge] | [by gbhobbytech](https://github.com/gbhobbytech/ssd1306_test/tree/sh1106-development) | SH1106 128x64 I2C OLED diagnostics - clock/status board, test patterns, I2C scanner, FPS benchmark and software scrolling (a port of SSD1306 Test by martin bogomolni) | [![Author Badge]](https://lab.flipper.net/apps/gbhobbytech_sh1106_test) |
 | FN Tester | ![GPIO Badge] | [by polarikus](https://github.com/polarikus/flipper-zero_fn_tester) | Bench tester for fiscal drives (FN/FN-M) of Russian cash registers over UART - identity, fiscal status, lifetime counters and an on-screen wiring diagram | [![Author Badge]](https://lab.flipper.net/apps/fn_test) |
 | SSH Runner | ![GPIO Badge] | [by SeanChangX](https://github.com/SeanChangX/flipper-ssh-runner) | SSH client over LAN or 2.4GHz WiFi through an ESP32-S3 + W5500 add-on board - saved hosts, key/password auth, host-key pinning and SD-card scripts | ![None Badge] |
+| Z5Flip | ![GPIO Badge] | [by Tobirg](https://github.com/Tobirg/z5flip) | Read, edit and write IronLogic Z-5R access controller key bases directly over I2C EEPROM (24C64/24C32), BaseZ5R `.bin` import/export and `.ibtn`/`.rfid` key export | [![Author Badge]](https://lab.flipper.net/apps/z5flip) |
+| UART Logger | ![GPIO Badge] | [by 2p4g0](https://github.com/2p4g0/flipper-uart-logger) | Log UART (USART/LPUART) data to `apps_data` in text or hex | ![None Badge] |
+| Volt Probe | ![GPIO Badge] | [by Leeak82](https://github.com/Leeak82/Volt-Probe) | GPIO voltmeter (0-2.048V direct, x6/x11 divider), fuse tester & 5V/3.3V/PB2 power probe + exit, ADC/GPIO & UI fixes | ![None Badge] |
+| Pot Tester | ![GPIO Badge] | [by gbhobbytech](https://github.com/gbhobbytech/flipper-pot-tester) | Passive potentiometer tester (PB2 pull-up + PC3 ADC) - live position dial, 3-pass sweep analysis, resistance/taper ID and reference resistor calibration | ![None Badge] |
+| FReD FM | ![GPIO Badge] | [by pchmielewski1](https://github.com/pchmielewski1/tea5767-pt22xx-fm-radio-with-volume-control) | TEA5767 FM + RDS radio board with PT2257/PT2259 volume, PAM8406 amp control, presets & constellation debug + exit crash & resource-leak fixes | [![Author Badge]](https://lab.flipper.net/apps/fred_fm) |
 | IR Remote | ![IR Badge] | [by Hong5489](https://github.com/Hong5489/ir_remote) | improvements [by friebel](https://github.com/RogueMaster/flipperzero-firmware-wPlugins/pull/535) - Hold Option, RAW support [by d4ve10](https://github.com/d4ve10/ir_remote/tree/infrared_hold_option) | ![None Badge] |
 | IR Intervalometer | ![IR Badge] | [by Nitepone](https://github.com/Nitepone/flipper-intervalometer) |  | [![UFW Badge]](https://lab.flipper.net/apps/sony_intervalometer) |
 | IR Xbox Controller | ![IR Badge] | [by gebeto](https://github.com/gebeto/flipper-xbox-controller) |  | [![Author Badge]](https://lab.flipper.net/apps/xbox_controller) |
@@ -313,6 +327,8 @@ The Flipper and its community wouldn't be as rich as it is without your contribu
 | Toshiba AC Remote | ![IR Badge] | [by xMasterX](https://github.com/xMasterX/flipper_ac) |  | ![None Badge] |
 | AC Detector | ![IR Badge] | [by xMasterX](https://github.com/xMasterX/flipper_ac) | Identifies which AC protocol a remote speaks | ![None Badge] |
 | Cross Remote | ![IR Badge] | [by leedave](https://github.com/leedave/flipper-zero-cross-remote) | One-click macro remote: sends multiple IR/Sub-GHz commands | ![None Badge] |
+| IR RAW Edit | ![IR Badge] | [by Lechnio](https://github.com/Lechnio/IR-RAW-Edit) | Trim, cut, undo and merge saved .ir signals, normalize jitter, decode the selection and save it as raw or parsed | [![Author Badge]](https://lab.flipper.net/apps/ir_raw_edit) |
+| Smart IR Remote | ![IR Badge] | [by bcanata](https://github.com/bcanata/flipper-smart-ir-remote) | Universal IR remote (TV, audio, projector, set-top box, fan/heater) - scan by code family, identify, save full .ir remote, optional BLE phone app | ![None Badge] |
 | BPM Tapper | ![Media Badge] | [by panki27](https://github.com/panki27/bpm-tapper) |  | [![UFW Badge]](https://lab.flipper.net/apps/bpm_tapper) |
 | Flizzer Tracker | ![Media Badge] | [by LTVA1](https://github.com/LTVA1/flizzer_tracker) |  | [![Author Badge]](https://lab.flipper.net/apps/flizzer_tracker) |
 | Music Beeper | ![Media Badge] | [by qqMajiKpp / Haseo](https://github.com/qqmajikpp/) |  | ![None Badge] |
@@ -337,7 +353,7 @@ The Flipper and its community wouldn't be as rich as it is without your contribu
 | NFC APDU Runner | ![NFC Badge] | [by SpenserCai](https://github.com/SpenserCai/nfc_apdu_runner) |  | [![UFW Badge]](https://lab.flipper.net/apps/nfc_apdu_runner) |
 | Passport Reader (Passy) | ![NFC Badge] | [by bettse](https://github.com/bettse/passy) |  | [![Author Badge]](https://lab.flipper.net/apps/passy) |
 | Weebo | ![NFC Badge] | [by bettse](https://github.com/bettse/weebo) |  | [![Author Badge]](https://lab.flipper.net/apps/weebo) |
-| Seos | ![NFC Badge] | [by bettse](https://gitlab.com/bettse/flipper_seos) |  | [![Author Badge]](https://lab.flipper.net/apps/seos) |
+| Seos | ![NFC Badge] | [by bettse](https://github.com/bettse/seos_compatible) |  | [![Author Badge]](https://lab.flipper.net/apps/seos) |
 | SaFlip | ![NFC Badge] | [by aaronjamt](https://github.com/aaronjamt/saflip) |  | ![None Badge] |
 | NFC Comparator | ![NFC Badge] | [by acegoal07](https://github.com/acegoal07/FlipperZero_NFC_Comparator) |  | ![None Badge] |
 | Ami Toolkit | ![NFC Badge] | [by Firefox2100](https://github.com/Firefox2100/ami-tool) |  | ![None Badge] |
@@ -355,6 +371,10 @@ The Flipper and its community wouldn't be as rich as it is without your contribu
 | NFC Canary | ![NFC Badge] | [by antitree](https://github.com/antitree/nfc_canary) | Passive NFC skim detector - alarms when a reader interrogates the device | ![None Badge] |
 | Specter | ![NFC Badge] | [by at0m-b0mb](https://github.com/at0m-b0mb/Specter-FlipperZero) |  | [![Author Badge]](https://lab.flipper.net/apps/specter) |
 | CFS Tag Writer+ | ![NFC Badge] | [by BaniMun](https://github.com/BaniMun/cfs-tag-writer) | Read, write, clone and erase CFS filament spool NFC tags - brand/material/colour/weight picker, saved-tag library and reusable spool templates | [![Author Badge]](https://lab.flipper.net/apps/cfs_tag_writer_plus) |
+| MTools | ![NFC Badge] | [by mtoolstec](https://github.com/mtoolstec/flipper-mtools) | Magic tag tools for MIFARE Classic, Ultralight and ISO15693 - magic type detection (Gen1A/Gen2/Gen4/GDM/CUID), UID changer and BCC recovery | [![Author Badge]](https://lab.flipper.net/apps/mtools) |
+| NFC Apdu Spy | ![NFC Badge] | [by Menrix](https://github.com/Menrix/NFC_Apdu_Spy) | Emulates an ISO14443-4A / ISO-DEP tag with editable profiles and logs all APDUs and replies live and to `apps_data/nfc_apdu_spy` | ![None Badge] |
+| Reader for AirTag | ![NFC Badge] | [by Kryptoxic](https://github.com/Kryptoxic/AirtagReader) | Reads and decodes NFC tags on AirTags and Find My items (pairing status, serial/BT MAC or anonymous ID, battery, firmware & full link) | ![None Badge] |
+| NFC Sniff | ![NFC Badge] | [by zinongli](https://github.com/zinongli/NFC_Sniff) | Passive NFC traffic sniffer for ISO 14443-A/B, ISO 15693 (incl. iCLASS/PicoPass) and FeliCa with saved `.sniff` trace viewer (leave GPIO pin 5 disconnected) | ![None Badge] |
 | EM4100 universal keys generator (for RFID Fuzzer) | ![RFID Badge] | [by Milk-Cool](https://github.com/Milk-Cool/fz-em4100-generator) |  | [![Author Badge]](https://lab.flipper.net/apps/key_generator) |
 | (Q)M100 UHF RFID | ![RFID Badge] | [by frux-c](https://github.com/frux-c/uhf_rfid) | WIP -> (+Added icon by @xMasterX) | [![UFW Badge]](https://lab.flipper.net/apps/uhf_rfid) |
 | T5577 MultiWriter | ![RFID Badge] | [by Leptopt1los](https://github.com/Leptopt1los/t5577_multiwriter) | Verified writes, tag check, reader test & password [by mishamyte](https://github.com/mishamyte) | [![UFW Badge]](https://lab.flipper.net/apps/t5577_multiwriter) |
@@ -362,6 +382,7 @@ The Flipper and its community wouldn't be as rich as it is without your contribu
 | FDX-B Maker | ![RFID Badge] | [by snowsign](https://github.com/snowsign/fdxb-maker) | | [![Author Badge]](https://lab.flipper.net/apps/fdxb_maker) |
 | RFID Metal Detector | ![RFID Badge] | [by hnsvrdmn](https://github.com/hnsvrdmn/flipper-rfid-metal-detector)  |  | ![None Badge] |
 | KyberWrite | ![RFID Badge] | [by Spandox](https://github.com/spandox2/KyberWrite) | Read/write Disney Galaxy's Edge lightsaber kyber crystals (EM4x05) | ![None Badge] |
+| **Paxton Scribe** | ![RFID Badge] | [by @mishamyte](https://github.com/DarkFlippers/paxton-scribe) | Read Paxton Net2 and Switch2 fobs, save them and export the number as an EM4100 key | ![None Badge] |
 | Enhanced Sub-GHz Chat | ![SubGhz Badge] | [by twisted-pear](https://github.com/twisted-pear/esubghz_chat) |  | [![UFW Badge]](https://lab.flipper.net/apps/esubghz_chat) |
 | TPMS Reader | ![SubGhz Badge] | [by wosk](https://github.com/wosk/flipperzero-tpms/tree/main) |  | [![UFW Badge]](https://lab.flipper.net/apps/tpms) |
 | ShapShup | ![SubGhz Badge] | [by derskythe](https://github.com/derskythe/flipperzero-shapshup) | RAW files preview (+fixed app exit) | ![None Badge] |
@@ -375,11 +396,13 @@ The Flipper and its community wouldn't be as rich as it is without your contribu
 | SubGhz Playlist Creator | ![SubGhz Badge] | [by coolerUA](https://github.com/coolerUA/Sub-Ghz-Playlist-Creator) |  | ![None Badge] |
 | Sub Duplicate Finder | ![SubGhz Badge] | [by Endika](https://github.com/Endika/flipper-sub-dup) |  | [![Author Badge]](https://lab.flipper.net/apps/sub_dup_finder) |
 | Allstar Firefly 318ALD31K | ![SubGhz Badge] | [by jlaughter](https://github.com/jlaughter/flipper-allstar-firefly) |  | ![None Badge] |
-| wM-Buster| ![SubGhz Badge] | [by i12bp8](https://github.com/i12bp8/wmbuster) | EU wM-Bus listener | ![None Badge] |
-| Sub-GHz RAW Edit | ![SubGhz Badge] | [by Lechnio](https://github.com/Lechnio/SubGHz-RAW-Edit) |  | [![Author Badge]](https://lab.flipper.net/apps/subghz_raw_edit) |
+| wM-Buster | ![SubGhz Badge] | [by navysuntum](https://github.com/navysuntum/wmbuster) | EU wM-Bus listener - T1/C1/S1, software AES-128 mode 5/7 + ELL, meter finder, CSV export | ![None Badge] |
 | FM TX | ![SubGhz Badge] | [by yo3gnd](https://github.com/yo3gnd/fmtx) | Experimental MP3 audio over CC1101 FM | [![Author Badge]](https://lab.flipper.net/apps/fmtx) |
 | TPMS Bridge | ![SubGhz Badge] | [by VishovVladimir](https://github.com/VishovVladimir/flipper-zero-tpms) | Reads TPMS tyre-pressure sensors | [![Author Badge]](https://lab.flipper.net/apps/tpms_bridge) |
 | Telecrane Control | ![SubGhz Badge] | [by nmatt0](https://github.com/nmatt0/telecrane-contol) | Telecrane-style 2FSK crane remotes - saved remotes, hold-to-send buttons and a channel sniffer. (+ ext CC1101 module support, memory fixes so it loads and sniffs, validated serial entry by @xMasterX) | ![None Badge] |
+| Sub-GHz Editor | ![SubGhz Badge] | [by vazgen3201](https://github.com/vazgen3201/flipper-subghz-editor) | Edit frequency preset, custom frequency and hex key code of saved .sub files, overwrite in place or save as a copy | [![Author Badge]](https://lab.flipper.net/apps/subghz_editor) |
+| TPMS Editor | ![SubGhz Badge] | [by teiksef](https://github.com/teiksef/TPMS-Editor-TxF) | Read, save, edit and resend automotive TPMS sensor data + 125 kHz LF relearn trigger (EL-50448/EL-50449) (+ Sub-GHz RSSI bar, status layout & BSS heap fixes) | ![None Badge] |
+| LBJ Receiver | ![SubGhz Badge] | [by shauntsung](https://github.com/shauntsung/lbj_receiver) | Receive-only China Railway LBJ train approach warning listener (821.2375 MHz, POCSAG 1200) with ext CC1101, GB2312 route names & CSV logging | ![None Badge] |
 | Analog Clock | ![Tools Badge] | [by scrolltex](https://github.com/scrolltex/flipper_analog_clock) |  | [![UFW Badge]](https://lab.flipper.net/apps/analog_clock) |
 | Brainfuck interpreter | ![Tools Badge] | [by nymda](https://github.com/nymda/FlipperZeroBrainfuck) |  | [![UFW Badge]](https://lab.flipper.net/apps/brainfuck) |
 | Ceasar Cipher | ![Tools Badge] | [by panki27](https://github.com/panki27/caesar-cipher) |  | [![UFW Badge]](https://lab.flipper.net/apps/caesar_cipher) |
@@ -421,6 +444,10 @@ The Flipper and its community wouldn't be as rich as it is without your contribu
 | Net Calculator | ![Tools Badge] | [by WolfRorDev](https://github.com/WolfRorDev/Net-Calculator-for-Flipper-Zero) | IP subnet / network calculator | [![Author Badge]](https://lab.flipper.net/apps/net_calculator) |
 | Pulse BPM | ![Tools Badge] | [by alaviation](https://github.com/alaviation/flipper-pulse) | tap along a pulse to measure heart rate, locks the reading after 20s | [![Author Badge]](https://lab.flipper.net/apps/pulse_bpm) |
 | Telemeter | ![Tools Badge] | [by alaviation](https://github.com/alaviation/flipper-telemeter) | distance to a storm or a cannon from the flash-to-bang delay | [![Author Badge]](https://lab.flipper.net/apps/telemetro) |
+| FZReader | ![Tools Badge] | [by Leptopt1los](https://github.com/Leptopt1los/fzreader) | EPUB book reader - Cyrillic and Latin, adjustable font size, chapter/page jump, saves and restores the reading position | [![Author Badge]](https://lab.flipper.net/apps/fzreader) |
+| Agent Bridge | ![Tools Badge] | [by nikheal25](https://github.com/nikheal25/flipper-agent-bridge) | Monitor AI coding agent sessions (Claude Code, Cursor, pi) and approve/deny permissions over Bluetooth (requires host companion) | ![None Badge] |
+| App Grid | ![Tools Badge] | [by Kookiejarz](https://github.com/Kookiejarz/flipper-app-grid) | SD app launcher with folder grouping, pinned/recent apps and multiple icon grid/list layouts | ![None Badge] |
+| LLM | ![Tools Badge] | [by goabonga](https://github.com/goabonga/flipper-llm) | On-device tiny language models (llama2.c `.tlm`) answering Flipper questions offline, with custom model loading from `apps_data/llm` | ![None Badge] |
 | USB HID Autofire | ![USB Badge] | [by pbek](https://github.com/pbek/usb_hid_autofire) |  | [![UFW Badge]](https://lab.flipper.net/apps/usb_hid_autofire) |
 | USB Consumer Control | ![USB Badge] | [by WithSecureLabs](https://github.com/WithSecureLabs/usb-consumer-control/tree/main) |  | ![None Badge] |
 | HID File Transfer | ![USB Badge] | [by Kavakuo](https://github.com/Kavakuo/HID-File-Transfer) | Get client app in [original repo](https://github.com/Kavakuo/HID-File-Transfer) | ![None Badge] |
@@ -430,9 +457,12 @@ The Flipper and its community wouldn't be as rich as it is without your contribu
 | Better Mouse | ![USB Badge] | [by Timon-sys](https://github.com/Timon-sys/Bettermouse) | USB mouse remote with acceleration, diagonals, scroll & momentum | [![Author Badge]](https://lab.flipper.net/apps/bettermouse) |
 | USB Floppy | ![USB Badge] | [by piersroberts](https://github.com/piersroberts/flipperfloppy) | Emulates a USB floppy drive (UFI) from a 720K or 1.44M disk image on the SD card | ![None Badge] |
 | USB CD-ROM | ![USB Badge] | [by piersroberts](https://github.com/piersroberts/flippercd) | Emulates a USB CD/DVD-ROM drive from .iso images on the SD card | ![None Badge] |
+| USB Utility (Zero Buster) | ![USB Badge] | [by DonJulve](https://github.com/DonJulve/Zero_Buster) | Types a script as USB keyboard, then switches to CDC serial and logs the host reply to a timestamped file - stock BadUSB `.kl` layouts, spoofable VID/PID | ![None Badge] |
+| BadUSB MSC | ![USB Badge] | [by ZombieDolphin](https://github.com/ZombieDolphin/BadUSB_MSC) | Composite USB HID BadUSB + isolated FAT16 USB Mass Storage drive with on-device file manager. RAM/OOM, USB HID/MSC stability, FAT16 re-mount, `assets/layouts` & configurable storage name fixes by @xMasterX | ![None Badge] |
+| Controller Ducky | ![USB Badge] | [by eric-m-holub](https://github.com/eric-m-holub/controller-ducky) | USB wired game controller emulator (Switch Pro, DualSense, Xbox/XInput) with live input and Ducky gameplay automation scripts | ![None Badge] |
 
 
-#### Catalog links checked at `17 Feb 2026 00:01 GMT +3`
+#### Catalog links checked at `27 Nov 2026 05:50 GMT +3`
 
 --- 
 

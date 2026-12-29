@@ -64,12 +64,13 @@ steps:
       - mkdir artifacts-totp
       - mkdir dist/f7-C/f7-update-local/resources
       - /fbt/toolchain/current/bin/python3 scripts/hs.py decompress dist/f7-C/f7-update-local/resources.ths -o dist/f7-C/f7-update-local/resources.tar
-      - tar xf dist/f7-C/f7-update-local/resources.tar -C dist/f7-C/f7-update-local/resources
+      - rc=0; tar xf dist/f7-C/f7-update-local/resources.tar -C dist/f7-C/f7-update-local/resources > /tmp/tar.log 2>&1 || rc=$?; [ $rc -eq 0 ] || { echo "TAR EXTRACT FAILED"; tail -80 /tmp/tar.log; exit $rc; }
       - mv dist/f7-C/f7-update-local/resources/apps/* artifacts-base/
       - mv dist/f7-C/f7-update-local/resources/apps_data/totp/* artifacts-totp/
       - ls -laS artifacts-base
       - ls -laS artifacts-totp/plugins
       - rm -f artifacts-base/GPIO/gpio.fap
+      - rm -f artifacts-base/GPIO/sim800.fap
       - rm -f artifacts-base/iButton/ibutton.fap
       - rm -f artifacts-base/Infrared/infrared.fap
       - rm -f artifacts-base/NFC/nfc.fap
@@ -81,6 +82,7 @@ steps:
       - rm -f artifacts-base/Sub-GHz/nice_o_code.fap
       - rm -f artifacts-base/Sub-GHz/seed_capturer.fap
       - rm -f artifacts-base/Sub-GHz/remote_analyzer.fap
+      - rm -f artifacts-base/Sub-GHz/subghz_raw_edit.fap
       - rm -f artifacts-base/Tools/clock.fap
       - rm -f artifacts-base/USB/bad_usb.fap
       - rm -f artifacts-base/USB/u2f.fap
@@ -133,10 +135,11 @@ steps:
       - mkdir artifacts-extra
       - mkdir dist/f7-C/f7-update-local/resources
       - /fbt/toolchain/current/bin/python3 scripts/hs.py decompress dist/f7-C/f7-update-local/resources.ths -o dist/f7-C/f7-update-local/resources.tar
-      - tar xf dist/f7-C/f7-update-local/resources.tar -C dist/f7-C/f7-update-local/resources
+      - rc=0; tar xf dist/f7-C/f7-update-local/resources.tar -C dist/f7-C/f7-update-local/resources > /tmp/tar.log 2>&1 || rc=$?; [ $rc -eq 0 ] || { echo "TAR EXTRACT FAILED"; tail -80 /tmp/tar.log; exit $rc; }
       - mv dist/f7-C/f7-update-local/resources/apps/* artifacts-extra/
       - ls -laS artifacts-extra
       - rm -f artifacts-extra/GPIO/gpio.fap
+      - rm -f artifacts-extra/GPIO/sim800.fap
       - rm -f artifacts-extra/iButton/ibutton.fap
       - rm -f artifacts-extra/Infrared/infrared.fap
       - rm -f artifacts-extra/NFC/nfc.fap
@@ -148,6 +151,7 @@ steps:
       - rm -f artifacts-extra/Sub-GHz/nice_o_code.fap
       - rm -f artifacts-extra/Sub-GHz/seed_capturer.fap
       - rm -f artifacts-extra/Sub-GHz/remote_analyzer.fap
+      - rm -f artifacts-extra/Sub-GHz/subghz_raw_edit.fap
       - rm -f artifacts-extra/Tools/clock.fap
       - rm -f artifacts-extra/USB/bad_usb.fap
       - rm -f artifacts-extra/USB/u2f.fap
@@ -183,10 +187,9 @@ steps:
   - name: "Bundle packages"
     image: joshkeegan/zip
     commands:
-      - zip -r all-the-apps-extra.zip extra_pack_build
-      - zip -r all-the-apps-base.zip base_pack_build
-      - tar czpf all-the-apps-extra.tgz extra_pack_build
-      - tar czpf all-the-apps-base.tgz base_pack_build
+      - echo "T $(date -u +%T) package start"
+      - rc=0; { zip -rq all-the-apps-extra.zip extra_pack_build && zip -rq all-the-apps-base.zip base_pack_build && tar czpf all-the-apps-extra.tgz extra_pack_build && tar czpf all-the-apps-base.tgz base_pack_build; } > /tmp/pkg.log 2>&1 || rc=$?; [ $rc -eq 0 ] || { echo "PACKAGE FAILED"; tail -80 /tmp/pkg.log; exit $rc; }
+      - echo "T $(date -u +%T) package done"
       - mkdir ${DRONE_TAG}
       - mv all-the-apps-extra.zip ${DRONE_TAG}/
       - mv all-the-apps-base.zip ${DRONE_TAG}/

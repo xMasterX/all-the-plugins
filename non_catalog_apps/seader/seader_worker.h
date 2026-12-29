@@ -21,6 +21,8 @@ typedef enum {
     SeaderWorkerStateAPDURunner,
     SeaderWorkerStateReading,
     SeaderWorkerStateHfTeardown,
+    SeaderWorkerStateReaderEmulation,
+    SeaderWorkerStateUhfReading,
     // Transition
     SeaderWorkerStateStop,
 } SeaderWorkerState;
@@ -42,6 +44,7 @@ typedef enum {
     SeaderWorkerEventAPDURunnerSuccess,
     SeaderWorkerEventAPDURunnerError,
     SeaderWorkerEventHfTeardownComplete,
+    SeaderWorkerEventReaderUpdate,
 } SeaderWorkerEvent;
 
 typedef enum {
