@@ -432,6 +432,9 @@ struct Iso15693Poller {
     Iso15693PollerCallback callback;
     void* context;
     bool running;
+    // Set by iso15693_poller_stop, on the GUI thread, and read on the worker before the first frame of
+    // a run. See the check in iso15693_poller_nfc_callback.
+    volatile bool stop_requested;
 };
 
 // gen2 frame: 02 E0 09 <ref> d0 d1 d2 d3 (+CRC).
@@ -2263,6 +2266,11 @@ static NfcCommand iso15693_poller_nfc_callback(NfcGenericEvent event, void* cont
     // No Info-mode test needed: Info returns unconditionally above, which is what guarantees the
     // "Not sent in Info mode" half of CardDetected's contract.
     if(instance->write_state == Iso15693WriteStateStart) {
+        // Back still leaves while no card has been reported, and nfc_poller_stop looks at its own stop
+        // request only after this callback returns. Activation reads the whole card before the first
+        // Ready, so a Back pressed meanwhile would otherwise run the entire Start step -- a wipe's
+        // whole sweep, or a UID write with no data behind it -- with nobody left to report it to.
+        if(instance->stop_requested) return NfcCommandStop;
         iso15693_poller_report(instance, Iso15693PollerEventCardDetected);
     }
 
@@ -2362,6 +2370,7 @@ static void iso15693_poller_start_internal(
     instance->write_option = false; // re-asked on every run, since the card may be a different one
     memset(instance->clone_failed_bitmap, 0, sizeof(instance->clone_failed_bitmap));
     iso15693_3_reset(instance->data);
+    instance->stop_requested = false;
     instance->running = true;
     nfc_poller_start(instance->poller, iso15693_poller_nfc_callback, instance);
 }
@@ -2494,6 +2503,7 @@ bool iso15693_poller_source_uses_gen1_blocks(const Iso15693_3Data* source) {
 void iso15693_poller_stop(Iso15693Poller* instance) {
     furi_assert(instance);
     if(instance->running) {
+        instance->stop_requested = true; // before the join, which waits for the callback to see it
         nfc_poller_stop(instance->poller);
         instance->running = false;
     }

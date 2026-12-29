@@ -598,7 +598,8 @@ bool nfc_magic_scene_write_on_event(void* context, SceneManagerEvent event) {
         // state-machine activity (#252), where Back is the only way off the popup, so swallowing it
         // there needs a reboot to recover (#253).
         //
-        // The card-search phase is untouched: nothing has been written there, so Back still leaves. Any
+        // The card-search phase is untouched: nothing has been written there, and the ISO15693 poller
+        // checks for a stop before its first frame, so Back still leaves and nothing is sent. Any
         // terminal outcome releases the button.
         if(instance->protocol == NfcMagicProtocolIso15693) {
             consumed =
