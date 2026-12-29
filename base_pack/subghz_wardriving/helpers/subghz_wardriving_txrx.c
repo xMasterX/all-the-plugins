@@ -73,6 +73,10 @@ static bool subghz_wardriving_txrx_tx_block_take(size_t need) {
     return true;
 }
 
+void subghz_wardriving_txrx_tx_block_take_back(void) {
+    subghz_wardriving_txrx_tx_block_take(subghz_wardriving_txrx_tx_block_wanted);
+}
+
 size_t subghz_wardriving_txrx_tx_block_size(void) {
     return subghz_wardriving_txrx_tx_block_held;
 }
@@ -466,7 +470,7 @@ SubGhzTxRxStartTxState
                 subghz_transmitter_free(instance->transmitter);
                 instance->transmitter = NULL;
             }
-            subghz_wardriving_txrx_tx_block_take(subghz_wardriving_txrx_tx_block_wanted);
+            subghz_wardriving_txrx_tx_block_take_back();
         }
 
     } while(false);
@@ -480,7 +484,7 @@ void subghz_wardriving_txrx_rx_start(SubGhzWarDrivingTxRx* instance) {
     subghz_wardriving_txrx_stop(instance);
     // A send that ended on a tight heap can leave the block untaken. Everything it used is
     // back by now, so this is the moment to try again rather than go without it all session
-    subghz_wardriving_txrx_tx_block_take(subghz_wardriving_txrx_tx_block_wanted);
+    subghz_wardriving_txrx_tx_block_take_back();
     subghz_wardriving_txrx_begin(
         instance,
         subghz_setting_get_preset_data_by_name(
@@ -497,7 +501,7 @@ static void subghz_wardriving_txrx_tx_stop(SubGhzWarDrivingTxRx* instance) {
     subghz_transmitter_stop(instance->transmitter);
     subghz_transmitter_free(instance->transmitter);
     instance->transmitter = NULL;
-    subghz_wardriving_txrx_tx_block_take(subghz_wardriving_txrx_tx_block_wanted);
+    subghz_wardriving_txrx_tx_block_take_back();
 
     subghz_wardriving_txrx_idle(instance);
     subghz_wardriving_txrx_speaker_off(instance);

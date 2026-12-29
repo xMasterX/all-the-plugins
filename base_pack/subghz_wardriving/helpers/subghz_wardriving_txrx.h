@@ -39,6 +39,9 @@ void subghz_wardriving_txrx_tx_block_shrink(size_t need);
 // Let go of the held block. The next RX start tries to take it again
 void subghz_wardriving_txrx_tx_block_drop(void);
 
+// Take it again now, if there is room
+void subghz_wardriving_txrx_tx_block_take_back(void);
+
 // Size of the send block currently held, 0 when none is
 size_t subghz_wardriving_txrx_tx_block_size(void);
 

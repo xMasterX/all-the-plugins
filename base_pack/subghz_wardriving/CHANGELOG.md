@@ -11,6 +11,7 @@ New screens, made with [Ink](https://github.com/DarkFlippers/flipper-ink). The s
 - The list shows when a signal was ignored or could not be autosaved, and why the repeater did not send.
 - The app says when it cannot save its settings, why it cannot open a file and why it did not send. Files with a receive-only frequency open now.
 - If the external radio module comes loose, the app says so and goes on with the internal radio.
+- `Config`, `Radio Settings` and the settings of `GPS` only take memory while they are open, so more signals fit in the list. If the list is nearly full, `Read` does not receive while one of them is open.
 
 Fixed in the list and in saving:
 

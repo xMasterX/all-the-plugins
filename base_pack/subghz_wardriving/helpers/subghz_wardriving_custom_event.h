@@ -1,10 +1,12 @@
 #pragma once
 
 typedef enum {
-    SubGhzCustomEventSceneDeleteSuccess = 100, // numbers under 100 are the rows of Config
+    SubGhzCustomEventSceneDeleteSuccess,
     SubGhzCustomEventSceneSaveName,
     SubGhzCustomEventSceneSaveSuccess,
     SubGhzCustomEventSceneNeedSavingNext,
+    SubGhzCustomEventSceneSettingBack,
+    SubGhzCustomEventSceneSettingGps,
     SubGhzCustomEventSceneSettingRepeater,
 
     SubGhzCustomEventViewReceiverOK,

@@ -89,6 +89,10 @@ SubGhz* subghz_alloc() {
 
     // Variable Item List
     subghz->variable_item_list = variable_item_list_alloc();
+    // It takes memory for 16 rows at once and keeps it. Not when the settings open next to a full
+    // list: it would sit in the middle of the send block that they borrow
+    variable_item_list_add(subghz->variable_item_list, "", 0, NULL, NULL);
+    variable_item_list_reset(subghz->variable_item_list);
     view_dispatcher_add_view(
         subghz->view_dispatcher,
         SubGhzViewIdVariableItemList,

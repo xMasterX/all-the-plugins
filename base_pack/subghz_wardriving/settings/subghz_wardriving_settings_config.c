@@ -1,4 +1,4 @@
-#include "../subghz_wardriving_i.h"
+#include "subghz_wardriving_settings.h"
 #include <lib/toolbox/value_index.h>
 
 enum SubGhzSettingIndex {
@@ -99,7 +99,7 @@ static const char* const repeater_text[SubGhzRepeaterStateCount] = {
     "Short",
 };
 
-static void subghz_scene_receiver_config_show_frequency(SubGhz* subghz, VariableItem* item) {
+static void subghz_settings_config_show_frequency(SubGhz* subghz, VariableItem* item) {
     char text_buf[10] = " -----";
     if(!subghz->last_settings->enable_hopping) {
         subghz_format_frequency(subghz->last_settings->frequency, text_buf, sizeof(text_buf));
@@ -108,34 +108,37 @@ static void subghz_scene_receiver_config_show_frequency(SubGhz* subghz, Variable
 }
 
 // RX goes on behind this screen: restart it, or the next signal is stored with settings that the
-// radio does not use yet
+// radio does not use yet. With the list nearly full it waits for Read
+static void subghz_settings_config_rx_restart(SubGhz* subghz) {
+    if(subghz->state_notifications != SubGhzNotificationStateIDLE) subghz_rx_restart(subghz);
+}
 
-static void subghz_scene_receiver_config_set_frequency(VariableItem* item) {
+static void subghz_settings_config_set_frequency(VariableItem* item) {
     SubGhz* subghz = variable_item_get_context(item);
     uint8_t index = variable_item_get_current_value_index(item);
     SubGhzSetting* setting = subghz_wardriving_txrx_get_setting(subghz->txrx);
 
     if(!subghz->last_settings->enable_hopping) {
         subghz->last_settings->frequency = subghz_setting_get_frequency(setting, index);
-        subghz_scene_receiver_config_show_frequency(subghz, item);
-        subghz_rx_restart(subghz);
+        subghz_settings_config_show_frequency(subghz, item);
+        subghz_settings_config_rx_restart(subghz);
     } else {
         variable_item_set_current_value_index(
             item, subghz_setting_get_frequency_default_index(setting));
     }
 }
 
-static void subghz_scene_receiver_config_set_preset(VariableItem* item) {
+static void subghz_settings_config_set_preset(VariableItem* item) {
     SubGhz* subghz = variable_item_get_context(item);
     uint8_t index = variable_item_get_current_value_index(item);
     SubGhzSetting* setting = subghz_wardriving_txrx_get_setting(subghz->txrx);
 
     variable_item_set_current_value_text(item, subghz_setting_get_preset_name(setting, index));
     subghz->last_settings->preset_index = index;
-    subghz_rx_restart(subghz);
+    subghz_settings_config_rx_restart(subghz);
 }
 
-static void subghz_scene_receiver_config_set_hopping(VariableItem* item) {
+static void subghz_settings_config_set_hopping(VariableItem* item) {
     SubGhz* subghz = variable_item_get_context(item);
     uint8_t index = variable_item_get_current_value_index(item);
     SubGhzSetting* setting = subghz_wardriving_txrx_get_setting(subghz->txrx);
@@ -146,16 +149,16 @@ static void subghz_scene_receiver_config_set_hopping(VariableItem* item) {
     subghz->last_settings->hopping_threshold = hopping_mode_value[index];
     subghz_wardriving_txrx_hopper_set_state(
         subghz->txrx, index != 0 ? SubGhzHopperStateRunning : SubGhzHopperStateOFF);
-    subghz_rx_restart(subghz);
+    subghz_settings_config_rx_restart(subghz);
 
     variable_item_set_current_value_text(item, hopping_mode_text[index]);
     variable_item_set_current_value_index(
         frequency_item, subghz_setting_get_frequency_default_index(setting));
-    subghz_scene_receiver_config_show_frequency(subghz, frequency_item);
+    subghz_settings_config_show_frequency(subghz, frequency_item);
     variable_item_set_item_label(item, index ? "Hopping RSSI" : "Hopping");
 }
 
-static void subghz_scene_receiver_config_set_bin_raw(VariableItem* item) {
+static void subghz_settings_config_set_bin_raw(VariableItem* item) {
     SubGhz* subghz = variable_item_get_context(item);
     uint8_t index = variable_item_get_current_value_index(item);
 
@@ -165,7 +168,7 @@ static void subghz_scene_receiver_config_set_bin_raw(VariableItem* item) {
 }
 
 // The repeater needs it on
-static void subghz_scene_receiver_config_show_bin_raw(SubGhz* subghz, VariableItem* item) {
+static void subghz_settings_config_show_bin_raw(SubGhz* subghz, VariableItem* item) {
     const bool on = subghz_bin_raw_is_on(subghz);
     variable_item_set_current_value_index(item, on);
     variable_item_set_current_value_text(item, combobox_text[on]);
@@ -175,7 +178,13 @@ static void subghz_scene_receiver_config_show_bin_raw(SubGhz* subghz, VariableIt
         "Turn off\nRepeater\nto do that!");
 }
 
-static void subghz_scene_receiver_config_set_repeater(VariableItem* item) {
+// Opens on this row the next time
+static void subghz_settings_config_leave(SubGhz* subghz, uint32_t row, SubGhzCustomEvent event) {
+    scene_manager_set_scene_state(subghz->scene_manager, SubGhzSceneReceiverConfig, row);
+    view_dispatcher_send_custom_event(subghz->view_dispatcher, event);
+}
+
+static void subghz_settings_config_set_repeater(VariableItem* item) {
     SubGhz* subghz = variable_item_get_context(item);
     uint8_t index = variable_item_get_current_value_index(item);
 
@@ -186,10 +195,8 @@ static void subghz_scene_receiver_config_set_repeater(VariableItem* item) {
         if(!unsaved) subghz_wardriving_history_reset(subghz->history);
         furi_mutex_release(subghz->history_mutex);
         if(unsaved) {
-            scene_manager_set_scene_state(
-                subghz->scene_manager, SubGhzSceneReceiverConfig, SubGhzSettingIndexRepeater);
-            view_dispatcher_send_custom_event(
-                subghz->view_dispatcher, SubGhzCustomEventSceneSettingRepeater);
+            subghz_settings_config_leave(
+                subghz, SubGhzSettingIndexRepeater, SubGhzCustomEventSceneSettingRepeater);
             return;
         }
     }
@@ -197,11 +204,11 @@ static void subghz_scene_receiver_config_set_repeater(VariableItem* item) {
     variable_item_set_current_value_text(item, repeater_text[index]);
     subghz->last_settings->repeater_state = index;
     subghz_filter_apply(subghz);
-    subghz_scene_receiver_config_show_bin_raw(
+    subghz_settings_config_show_bin_raw(
         subghz, variable_item_list_get(subghz->variable_item_list, SubGhzSettingIndexBinRAW));
 }
 
-static void subghz_scene_receiver_config_set_raw_threshold_rssi(VariableItem* item) {
+static void subghz_settings_config_set_raw_threshold_rssi(VariableItem* item) {
     SubGhz* subghz = variable_item_get_context(item);
     uint8_t index = variable_item_get_current_value_index(item);
 
@@ -209,31 +216,24 @@ static void subghz_scene_receiver_config_set_raw_threshold_rssi(VariableItem* it
     subghz->last_settings->rssi = raw_threshold_rssi_value[index];
 }
 
-static void subghz_scene_receiver_config_remove_duplicates(SubGhz* subghz) {
+static void subghz_settings_config_remove_duplicates(SubGhz* subghz) {
     furi_mutex_acquire(subghz->history_mutex, FuriWaitForever);
     subghz_wardriving_history_remove_duplicates(subghz->history);
     furi_mutex_release(subghz->history_mutex);
 }
 
-static void subghz_scene_receiver_config_set_duplicates(VariableItem* item) {
+static void subghz_settings_config_set_duplicates(VariableItem* item) {
     SubGhz* subghz = variable_item_get_context(item);
     uint8_t index = variable_item_get_current_value_index(item);
 
     variable_item_set_current_value_text(item, combobox_text[index]);
 
     subghz->last_settings->remove_duplicates = index;
-    if(index) subghz_scene_receiver_config_remove_duplicates(subghz);
-}
-
-// The event is the row
-static void subghz_scene_receiver_config_var_list_enter_callback(void* context, uint32_t index) {
-    furi_assert(context);
-    SubGhz* subghz = context;
-    view_dispatcher_send_custom_event(subghz->view_dispatcher, index);
+    if(index) subghz_settings_config_remove_duplicates(subghz);
 }
 
 // GPS and Protocol Names keep their values. Read opens next and applies the others
-static void subghz_scene_receiver_config_reset(SubGhzLastSettings* settings) {
+static void subghz_settings_config_reset(SubGhzLastSettings* settings) {
     settings->frequency = SUBGHZ_LAST_SETTING_DEFAULT_FREQUENCY;
     settings->preset_index = SUBGHZ_LAST_SETTING_DEFAULT_PRESET;
     settings->rssi = SUBGHZ_RAW_THRESHOLD_MIN;
@@ -248,8 +248,28 @@ static void subghz_scene_receiver_config_reset(SubGhzLastSettings* settings) {
     settings->enable_hopping = false;
 }
 
-void subghz_scene_receiver_config_on_enter(void* context) {
+static void subghz_settings_config_enter_callback(void* context, uint32_t index) {
     SubGhz* subghz = context;
+    switch(index) {
+    case SubGhzSettingIndexGps:
+        subghz_settings_config_leave(subghz, index, SubGhzCustomEventSceneSettingGps);
+        return;
+    case SubGhzSettingIndexRemoveDuplicates:
+        subghz_settings_config_remove_duplicates(subghz);
+        break;
+    case SubGhzSettingIndexResetToDefault:
+        subghz_settings_config_reset(subghz->last_settings);
+        break;
+    case SubGhzSettingIndexLock:
+        subghz->locked = true;
+        break;
+    default:
+        return;
+    }
+    subghz_settings_config_leave(subghz, 0, SubGhzCustomEventSceneSettingBack);
+}
+
+void subghz_settings_config(SubGhz* subghz) {
     VariableItem* item;
     uint8_t value_index;
     SubGhzSetting* setting = subghz_wardriving_txrx_get_setting(subghz->txrx);
@@ -259,17 +279,17 @@ void subghz_scene_receiver_config_on_enter(void* context) {
         subghz,
         "Frequency",
         subghz_setting_get_frequency_count(setting),
-        subghz_scene_receiver_config_set_frequency,
+        subghz_settings_config_set_frequency,
         subghz_setting_get_frequency_default_index(setting),
         NULL);
-    subghz_scene_receiver_config_show_frequency(subghz, item);
+    subghz_settings_config_show_frequency(subghz, item);
 
     value_index = subghz->last_settings->preset_index;
     item = subghz_row_add(
         subghz,
         "Modulation",
         subghz_setting_get_preset_count(setting),
-        subghz_scene_receiver_config_set_preset,
+        subghz_settings_config_set_preset,
         value_index,
         NULL);
     variable_item_set_current_value_text(
@@ -285,17 +305,17 @@ void subghz_scene_receiver_config_on_enter(void* context) {
         subghz,
         value_index ? "Hopping RSSI" : "Hopping",
         HOPPING_MODE_COUNT,
-        subghz_scene_receiver_config_set_hopping,
+        subghz_settings_config_set_hopping,
         value_index,
         hopping_mode_text);
 
-    subghz_scene_receiver_config_show_bin_raw(
+    subghz_settings_config_show_bin_raw(
         subghz,
         subghz_row_add(
             subghz,
             "Bin RAW",
             COMBO_BOX_COUNT,
-            subghz_scene_receiver_config_set_bin_raw,
+            subghz_settings_config_set_bin_raw,
             0,
             combobox_text));
 
@@ -303,7 +323,7 @@ void subghz_scene_receiver_config_on_enter(void* context) {
         subghz,
         "Repeater",
         SubGhzRepeaterStateCount,
-        subghz_scene_receiver_config_set_repeater,
+        subghz_settings_config_set_repeater,
         subghz->last_settings->repeater_state,
         repeater_text);
 
@@ -311,7 +331,7 @@ void subghz_scene_receiver_config_on_enter(void* context) {
         subghz,
         "Remove Duplicates",
         COMBO_BOX_COUNT,
-        subghz_scene_receiver_config_set_duplicates,
+        subghz_settings_config_set_duplicates,
         subghz->last_settings->remove_duplicates,
         combobox_text);
 
@@ -336,13 +356,13 @@ void subghz_scene_receiver_config_on_enter(void* context) {
     // Lock keyboard
     variable_item_list_add(subghz->variable_item_list, "Lock Keyboard", 1, NULL, NULL);
     variable_item_list_set_enter_callback(
-        subghz->variable_item_list, subghz_scene_receiver_config_var_list_enter_callback, subghz);
+        subghz->variable_item_list, subghz_settings_config_enter_callback, subghz);
 
     subghz_row_add(
         subghz,
         "RSSI Threshold:",
         RAW_THRESHOLD_RSSI_COUNT,
-        subghz_scene_receiver_config_set_raw_threshold_rssi,
+        subghz_settings_config_set_raw_threshold_rssi,
         value_index_float(
             subghz->last_settings->rssi, raw_threshold_rssi_value, RAW_THRESHOLD_RSSI_COUNT),
         raw_threshold_rssi_text);
@@ -351,44 +371,4 @@ void subghz_scene_receiver_config_on_enter(void* context) {
         subghz->variable_item_list,
         scene_manager_get_scene_state(subghz->scene_manager, SubGhzSceneReceiverConfig));
     scene_manager_set_scene_state(subghz->scene_manager, SubGhzSceneReceiverConfig, 0);
-
-    view_dispatcher_switch_to_view(subghz->view_dispatcher, SubGhzViewIdVariableItemList);
-}
-
-bool subghz_scene_receiver_config_on_event(void* context, SceneManagerEvent event) {
-    SubGhz* subghz = context;
-    if(event.type != SceneManagerEventTypeCustom) return false;
-
-    switch(event.event) {
-    case SubGhzCustomEventSceneSettingRepeater:
-        scene_manager_next_scene(subghz->scene_manager, SubGhzSceneNeedSaving);
-        return true;
-    case SubGhzSettingIndexGps:
-        scene_manager_set_scene_state(
-            subghz->scene_manager, SubGhzSceneReceiverConfig, SubGhzSettingIndexGps);
-        scene_manager_next_scene(subghz->scene_manager, SubGhzSceneGps);
-        return true;
-    case SubGhzSettingIndexRemoveDuplicates:
-        subghz_scene_receiver_config_remove_duplicates(subghz);
-        break;
-    case SubGhzSettingIndexResetToDefault:
-        subghz_scene_receiver_config_reset(subghz->last_settings);
-        break;
-    case SubGhzSettingIndexLock:
-        subghz->locked = true;
-        break;
-    default:
-        return false;
-    }
-    scene_manager_previous_scene(subghz->scene_manager);
-    return true;
-}
-
-void subghz_scene_receiver_config_on_exit(void* context) {
-    SubGhz* subghz = context;
-
-    variable_item_list_set_selected_item(subghz->variable_item_list, 0);
-    variable_item_list_reset(subghz->variable_item_list);
-
-    subghz_settings_save(subghz);
 }

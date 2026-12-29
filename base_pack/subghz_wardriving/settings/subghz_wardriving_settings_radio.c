@@ -1,5 +1,4 @@
-#include "../subghz_wardriving_i.h"
-#include "../helpers/subghz_wardriving_custom_event.h"
+#include "subghz_wardriving_settings.h"
 #include <lib/toolbox/value_index.h>
 #include <applications/drivers/subghz/cc1101_ext/cc1101_ext_interconnect.h>
 
@@ -63,7 +62,7 @@ static const char* const tx_power_text[SUBGHZ_TX_POWER_COUNT] = {
     "-30dBm",
 };
 
-static void subghz_scene_radio_settings_set_device(VariableItem* item) {
+static void subghz_settings_radio_set_device(VariableItem* item) {
     SubGhz* subghz = variable_item_get_context(item);
     uint8_t index = variable_item_get_current_value_index(item);
 
@@ -72,7 +71,7 @@ static void subghz_scene_radio_settings_set_device(VariableItem* item) {
     variable_item_set_current_value_text(item, radio_device_text[index]);
 }
 
-static void subghz_scene_radio_settings_set_tx_power(VariableItem* item) {
+static void subghz_settings_radio_set_tx_power(VariableItem* item) {
     SubGhz* subghz = variable_item_get_context(item);
     uint8_t index = variable_item_get_current_value_index(item);
 
@@ -82,16 +81,14 @@ static void subghz_scene_radio_settings_set_tx_power(VariableItem* item) {
     subghz->last_settings->tx_power = index;
 }
 
-static void subghz_scene_receiver_config_set_debug_counter(VariableItem* item) {
+static void subghz_settings_radio_set_debug_counter(VariableItem* item) {
     uint8_t index = variable_item_get_current_value_index(item);
 
     variable_item_set_current_value_text(item, debug_counter_text[index]);
     furi_hal_subghz_set_rolling_counter_mult(debug_counter_val[index]);
 }
 
-void subghz_scene_radio_settings_on_enter(void* context) {
-    SubGhz* subghz = context;
-
+void subghz_settings_radio(SubGhz* subghz) {
     const uint8_t devices =
         // Only 1 item if external disconnected
         ((subghz_wardriving_txrx_radio_device_get(subghz->txrx) !=
@@ -104,7 +101,7 @@ void subghz_scene_radio_settings_on_enter(void* context) {
         subghz,
         "Module",
         devices,
-        subghz_scene_radio_settings_set_device,
+        subghz_settings_radio_set_device,
         subghz_wardriving_txrx_radio_device_get(subghz->txrx),
         radio_device_text);
 
@@ -112,7 +109,7 @@ void subghz_scene_radio_settings_on_enter(void* context) {
         subghz,
         "TX Power",
         SUBGHZ_TX_POWER_COUNT,
-        subghz_scene_radio_settings_set_tx_power,
+        subghz_settings_radio_set_tx_power,
         subghz->last_settings->tx_power,
         tx_power_text);
 
@@ -127,24 +124,7 @@ void subghz_scene_radio_settings_on_enter(void* context) {
         subghz,
         "Counter Incr.",
         counters,
-        subghz_scene_receiver_config_set_debug_counter,
+        subghz_settings_radio_set_debug_counter,
         counter,
         debug_counter_text);
-
-    view_dispatcher_switch_to_view(subghz->view_dispatcher, SubGhzViewIdVariableItemList);
-}
-
-bool subghz_scene_radio_settings_on_event(void* context, SceneManagerEvent event) {
-    SubGhz* subghz = context;
-    UNUSED(subghz);
-    UNUSED(event);
-
-    return false;
-}
-
-void subghz_scene_radio_settings_on_exit(void* context) {
-    SubGhz* subghz = context;
-    variable_item_list_set_selected_item(subghz->variable_item_list, 0);
-    variable_item_list_reset(subghz->variable_item_list);
-    subghz_settings_save(subghz);
 }

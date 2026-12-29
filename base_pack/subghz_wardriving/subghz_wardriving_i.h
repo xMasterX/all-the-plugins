@@ -26,6 +26,8 @@
 #include "subghz_wardriving_last_settings.h"
 
 #include <gui/modules/variable_item_list.h>
+#include <flipper_application/api_hashtable/api_hashtable.h>
+#include <flipper_application/plugins/composite_resolver.h>
 #include <lib/toolbox/path.h>
 
 #include "helpers/subghz_wardriving_txrx.h"
@@ -57,6 +59,9 @@ struct SubGhz {
     SubGhzViewReceiver* subghz_receiver;
     SubGhzPanel* panel;
     VariableItemList* variable_item_list;
+    // Only while one of the three screens with settings is open
+    PluginManager* settings_plugin;
+    CompositeApiResolver* settings_api;
 
     SubGhzLastSettings* last_settings;
     // The list of the Sub-GHz app, with a switch of our own in last_settings
@@ -160,18 +165,6 @@ bool subghz_bin_raw_is_on(SubGhz* subghz);
 
 /** Decode what is set. Call it after a change of Bin RAW or of the repeater */
 void subghz_filter_apply(SubGhz* subghz);
-
-/** A row of settings that shows texts[index]. NULL if the caller sets the text */
-VariableItem* subghz_row_add(
-    SubGhz* subghz,
-    const char* label,
-    uint8_t count,
-    VariableItemChangeCallback callback,
-    uint8_t index,
-    const char* const* texts);
-
-/** A row for one bool, OFF or ON */
-VariableItem* subghz_row_add_switch(SubGhz* subghz, const char* label, bool* value);
 
 /** Write the settings, and say so if that fails */
 void subghz_settings_save(SubGhz* subghz);
