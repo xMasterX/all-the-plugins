@@ -14,6 +14,16 @@ void nfc_magic_scene_iso15693_submenu_callback(void* context, uint32_t index) {
     view_dispatcher_send_custom_event(app->view_dispatcher, index);
 }
 
+// Start the UID editor from the card's own UID if "Info" has read it since the scan, otherwise from a
+// valid E0-prefixed template.
+static void nfc_magic_scene_iso15693_seed_target_uid(NfcMagicApp* app) {
+    memcpy(app->iso15693_target_uid, app->iso15693_data->uid, ISO15693_3_UID_SIZE);
+    if(app->iso15693_target_uid[0] != 0xE0) {
+        memset(app->iso15693_target_uid, 0, ISO15693_3_UID_SIZE);
+        app->iso15693_target_uid[0] = 0xE0;
+    }
+}
+
 void nfc_magic_scene_iso15693_on_enter(void* context) {
     NfcMagicApp* app = context;
     app->write_uid_mode = false; // the other families' Write UID; this menu's is iso15693_mode
@@ -73,6 +83,7 @@ bool nfc_magic_scene_iso15693_on_event(void* context, SceneManagerEvent event) {
         } else if(event.event == SubmenuIndexIso15693WriteUid) {
             app->iso15693_mode = NfcMagicIso15693ModeWriteUid;
             app->iso15693_force_gen1 = false; // a fresh Write-UID always tries gen2 first
+            nfc_magic_scene_iso15693_seed_target_uid(app);
             scene_manager_next_scene(app->scene_manager, NfcMagicSceneIso15693WriteInput);
             consumed = true;
         } else if(event.event == SubmenuIndexIso15693Info) {
