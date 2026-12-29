@@ -298,6 +298,14 @@ void nfc_magic_app_show_loading_popup(void* context, bool show);
 
 bool nfc_magic_load_from_file_select(NfcMagicApp* instance);
 
+// Leaves an operation for the menu it was started from. Its own scenes stay out of the way back:
+// entering one of them again starts its work again, a key search or the write itself.
+void nfc_magic_app_switch_to_card_menu(NfcMagicApp* instance);
+
+// Runs a failed write or wipe again. When the failed one already changed a Gen2 or Classic card, that
+// starts at the key search, since the keys and access bits read before may be out of date.
+bool nfc_magic_app_retry(NfcMagicApp* instance);
+
 // The UID length Write UID would keep on the scanned tag: 4 or 7. 0 when the feature is not
 // offered for it: a Gen1 whose length is unknown, a Gen4 configured for a 10-byte UID, and any
 // UID length other than 4 or 7.

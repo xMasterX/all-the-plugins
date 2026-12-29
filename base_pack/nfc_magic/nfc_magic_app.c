@@ -358,6 +358,34 @@ uint8_t nfc_magic_app_get_write_uid_len(const NfcMagicApp* instance) {
     }
 }
 
+void nfc_magic_app_switch_to_card_menu(NfcMagicApp* instance) {
+    furi_assert(instance);
+
+    // Only one of these is ever on the stack: the scan leads to the menu of the card it found.
+    static const uint32_t card_menus[] = {
+        NfcMagicSceneGen1Menu,
+        NfcMagicSceneGen2Menu,
+        NfcMagicSceneMfClassicMenu,
+        NfcMagicSceneGen4Menu,
+        NfcMagicSceneUscuidUlMenu,
+        NfcMagicSceneIso15693,
+        NfcMagicSceneStart, // always there, should a menu ever be missing from this list
+    };
+    scene_manager_search_and_switch_to_previous_scene_one_of(
+        instance->scene_manager, card_menus, COUNT_OF(card_menus));
+}
+
+bool nfc_magic_app_retry(NfcMagicApp* instance) {
+    furi_assert(instance);
+
+    if(instance->gen2_card_changed &&
+       scene_manager_search_and_switch_to_previous_scene(
+           instance->scene_manager, NfcMagicSceneMfClassicDictAttack)) {
+        return true;
+    }
+    return scene_manager_previous_scene(instance->scene_manager);
+}
+
 void nfc_magic_app_start_write_uid(NfcMagicApp* instance) {
     furi_assert(instance);
 

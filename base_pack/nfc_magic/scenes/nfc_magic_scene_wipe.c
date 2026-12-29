@@ -176,6 +176,9 @@ bool nfc_magic_scene_wipe_on_event(void* context, SceneManagerEvent event) {
             scene_manager_next_scene(instance->scene_manager, NfcMagicSceneWipeFail);
             consumed = true;
         }
+    } else if(event.type == SceneManagerEventTypeBack) {
+        nfc_magic_app_switch_to_card_menu(instance);
+        consumed = true;
     }
 
     return consumed;

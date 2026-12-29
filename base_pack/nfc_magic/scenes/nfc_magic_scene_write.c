@@ -604,6 +604,13 @@ bool nfc_magic_scene_write_on_event(void* context, SceneManagerEvent event) {
             // attack, which would start over and, with the card still there, come right back here.
             consumed = scene_manager_search_and_switch_to_previous_scene(
                 instance->scene_manager, NfcMagicSceneWriteUidConfirm);
+        } else if(
+            instance->protocol == NfcMagicProtocolGen2 ||
+            instance->protocol == NfcMagicProtocolClassic) {
+            // The scene below is the write check. With nothing to warn about it goes straight back to
+            // this one, which starts the write from block 0 again (#253).
+            nfc_magic_app_switch_to_card_menu(instance);
+            consumed = true;
         }
     }
 
