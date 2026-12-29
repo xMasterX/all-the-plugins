@@ -78,6 +78,7 @@ typedef struct {
     const char* message_title;
     const char* message_info;
     uint32_t message_at;
+    bool message_failure;
 } SubGhzViewReceiverModel;
 
 static void subghz_view_receiver_show_time(SubGhzViewReceiver* subghz_receiver) {
@@ -108,7 +109,7 @@ void subghz_view_receiver_set_rows(SubGhzViewReceiver* subghz_receiver, SubGhzHi
             const uint16_t id = model->count ? model->rows[model->list.selected].id : 0;
             const bool last = !model->pinned && (model->list.selected + 1 >= model->count);
 
-            model->count = subghz_wardriving_history_get_item(history);
+            model->count = subghz_wardriving_history_get_count(history);
             for(uint16_t i = 0; i < model->count; i++) {
                 SubGhzReceiverRow* row = &model->rows[i];
                 const DateTime at = subghz_wardriving_history_get_datetime(history, i);
@@ -164,19 +165,29 @@ void subghz_view_receiver_set_sending(SubGhzViewReceiver* subghz_receiver, bool 
         true);
 }
 
+// A message is over by itself, nothing has to take it away
+static bool has_message(const SubGhzViewReceiverModel* model) {
+    return model->message_title && (furi_get_tick() - model->message_at < SHOW_MESSAGE_MS) &&
+           (model->message_failure || (model->status.room == SubGhzHistoryRoomLeft));
+}
+
 void subghz_view_receiver_show_message(
     SubGhzViewReceiver* subghz_receiver,
     const char* title,
-    const char* info) {
+    const char* info,
+    bool failure) {
     furi_assert(subghz_receiver);
     // Without a redraw: ignored signals come by the dozen, and the next tick draws anyway
     with_view_model(
         subghz_receiver->view,
         SubGhzViewReceiverModel * model,
         {
-            model->message_title = title;
-            model->message_info = info;
-            model->message_at = furi_get_tick();
+            if(failure || !model->message_failure || !has_message(model)) {
+                model->message_title = title;
+                model->message_info = info;
+                model->message_at = furi_get_tick();
+                model->message_failure = failure;
+            }
         },
         false);
 }
@@ -216,9 +227,13 @@ static void draw_rssi(Canvas* canvas, uint8_t rssi, int32_t y, int32_t end) {
     }
 }
 
-// A message is over by itself, nothing has to take it away
-static bool has_message(const SubGhzViewReceiverModel* model) {
-    return model->message_title && (furi_get_tick() - model->message_at < SHOW_MESSAGE_MS);
+// Next to Config. Returns false if the lock has nothing to say
+static bool draw_lock(Canvas* canvas, const SubGhzViewReceiverModel* model, int32_t base) {
+    const bool locked = model->lock_hint == LockHintLocked;
+    if(!locked && (model->lock_hint != LockHintUnlocked)) return false;
+    canvas_draw_icon(canvas, 64, base - 7, locked ? &I_Lock_7x8 : &I_Unlock_7x8);
+    canvas_draw_str(canvas, 74, base, locked ? "Locked" : "Unlocked");
+    return true;
 }
 
 // Nothing received yet: the screen of the firmware's Read
@@ -243,14 +258,9 @@ static void draw_scanning(Canvas* canvas, const SubGhzViewReceiverModel* model) 
         text, sizeof(text), "%s        Mod: %s", status->external ? "Ext" : "Int", status->preset);
     canvas_draw_str_aligned(canvas, 125, 7, AlignRight, AlignBottom, text);
 
-    if((model->lock_hint == LockHintLocked) || (model->lock_hint == LockHintUnlocked)) {
-        const bool locked = model->lock_hint == LockHintLocked;
-        canvas_draw_icon(canvas, 64, 55, locked ? &I_Lock_7x8 : &I_Unlock_7x8);
-        canvas_draw_str(canvas, 74, 62, locked ? "Locked" : "Unlocked");
-        return;
-    }
+    if(draw_lock(canvas, model, 62)) return;
     if(has_message(model)) {
-        snprintf(text, sizeof(text), "%s %s", model->message_title, model->message_info);
+        snprintf(text, sizeof(text), "%s: %s", model->message_title, model->message_info);
         ink_str_fit(canvas, 44, 62, text, INK_W - 44);
         return;
     }
@@ -283,7 +293,7 @@ static void draw_row_name(
     const SubGhzReceiverRow* row,
     int32_t y,
     int32_t width,
-    bool brief) {
+    bool with_button) {
     char repeats[8] = "";
     if(row->repeats) {
         snprintf(repeats, sizeof(repeats), "x%u ", MIN(row->repeats + 1u, 9999u));
@@ -291,11 +301,11 @@ static void draw_row_name(
 
     const char* name = row->name;
     size_t length = strcspn(name, "\t\v");
+    const bool can_cut = name[length] == '\t'; // others say nothing when they are cut
     const char* serial = &name[length];
-    const bool whole = *serial != '\t'; // a name that says nothing when it is cut
     if(*serial) serial++;
     const size_t button = strcspn(serial, "/");
-    size_t serial_length = brief ? button : strlen(serial);
+    size_t serial_length = with_button ? strlen(serial) : button;
 
     char text[sizeof(repeats) + ROW_NAME_SIZE + 4];
     size_t shown = length;
@@ -316,7 +326,7 @@ static void draw_row_name(
             serial_length = button;
         } else if(!*serial || !shown) {
             break; // cut at its end
-        } else if(whole || (shown <= 2)) {
+        } else if(!can_cut || (shown <= 2)) {
             // Not even a piece of the name fits
             length = shown = 0;
         } else if((shown == length) && !strncmp(name, "KL ", 3)) {
@@ -344,9 +354,9 @@ static void draw_row(Canvas* canvas, const SubGhzViewReceiverModel* model, uint8
     canvas_draw_icon(canvas, 3, y + 2, type_icon(row->type));
     canvas_set_font(canvas, FontSecondary);
 
-    const bool far = (model->status.gps.state == SubGhzGpsStateReady) &&
-                     subghz_geo_is_known(row->heard);
-    if(far) {
+    const bool has_distance = (model->status.gps.state == SubGhzGpsStateReady) &&
+                              subghz_geo_is_known(row->heard);
+    if(has_distance) {
         char number[8];
         char distance[12];
         const char* unit = subghz_geo_format_distance(
@@ -362,7 +372,7 @@ static void draw_row(Canvas* canvas, const SubGhzViewReceiverModel* model, uint8
         snprintf(time, sizeof(time), "%02u:%02u:%02u", row->hour, row->minute, row->second);
         canvas_draw_str(canvas, ROW_NAME_X, y + 9, time);
     } else {
-        draw_row_name(canvas, row, y + 9, right - ROW_NAME_X, far);
+        draw_row_name(canvas, row, y + 9, right - ROW_NAME_X, !has_distance);
     }
     if(selected) ink_focus(canvas, 0, y, width, INK_ROW_H);
 }
@@ -415,12 +425,8 @@ static void draw_list_bottom(Canvas* canvas, const SubGhzViewReceiverModel* mode
     }
 
     ink_keys(canvas, "Config", NULL, NULL);
-    if((model->lock_hint == LockHintLocked) || (model->lock_hint == LockHintUnlocked)) {
-        const bool locked = model->lock_hint == LockHintLocked;
-        canvas_draw_icon(canvas, 64, 54, locked ? &I_Lock_7x8 : &I_Unlock_7x8);
-        canvas_draw_str(canvas, 74, 61, locked ? "Locked" : "Unlocked");
-        return;
-    }
+    if(draw_lock(canvas, model, 61)) return;
+
     char count[8];
     snprintf(count, sizeof(count), "#%u", model->count);
     const int32_t x = 126 - canvas_string_width(canvas, count);
@@ -500,6 +506,30 @@ static void
     }
 }
 
+// OK and Right act on the signal that is under the cursor when they go down
+static void
+    subghz_view_receiver_input_press(SubGhzViewReceiver* subghz_receiver, InputKey key, bool down) {
+    bool holds = false;
+    with_view_model(
+        subghz_receiver->view,
+        SubGhzViewReceiverModel * model,
+        {
+            // Any other key lets go of Right as well
+            holds = down && (key == InputKeyRight) && model->count && !model->sending;
+            ink_hold_set(&model->hold, holds, furi_get_tick());
+            if((key == InputKeyOk) || (key == InputKeyRight)) {
+                model->pinned = down;
+                if(down) model->picked = model->count ? model->rows[model->list.selected].id : 0;
+            }
+        },
+        true);
+    if(holds) {
+        furi_timer_start(subghz_receiver->hold_timer, HOLD_FRAME_MS);
+    } else {
+        furi_timer_stop(subghz_receiver->hold_timer);
+    }
+}
+
 static bool subghz_view_receiver_input(InputEvent* event, void* context) {
     furi_assert(context);
     SubGhzViewReceiver* subghz_receiver = context;
@@ -510,39 +540,27 @@ static bool subghz_view_receiver_input(InputEvent* event, void* context) {
     }
     if(event->key == InputKeyBack) return false;
 
-    const bool step = (event->type == InputTypeShort) || (event->type == InputTypeRepeat);
-    const bool vertical = (event->key == InputKeyUp) || (event->key == InputKeyDown);
+    if((event->type == InputTypePress) || (event->type == InputTypeRelease)) {
+        subghz_view_receiver_input_press(
+            subghz_receiver, event->key, event->type == InputTypePress);
+    }
+
+    const bool moves = ((event->key == InputKeyUp) || (event->key == InputKeyDown)) &&
+                       ((event->type == InputTypeShort) || (event->type == InputTypeRepeat));
     bool signals = false;
-    bool holds = false;
     with_view_model(
         subghz_receiver->view,
         SubGhzViewReceiverModel * model,
         {
             signals = model->count > 0;
-            if((event->type == InputTypePress) || (event->type == InputTypeRelease)) {
-                const bool down = event->type == InputTypePress;
-                // Any other key lets go of Right as well
-                holds = signals && !model->sending && down && (event->key == InputKeyRight);
-                ink_hold_set(&model->hold, holds, furi_get_tick());
-                if((event->key == InputKeyOk) || (event->key == InputKeyRight)) {
-                    model->pinned = down;
-                    if(down) {
-                        model->picked = signals ? model->rows[model->list.selected].id : 0;
-                    }
-                }
-            } else if(vertical && step && !model->sending) {
+            if(moves && !model->sending) {
                 ink_list_move(
                     &model->list, (event->key == InputKeyUp) ? -1 : 1, model->count, INK_ROWS_KEYS);
             }
         },
-        true);
-    if(holds) {
-        furi_timer_start(subghz_receiver->hold_timer, HOLD_FRAME_MS);
-    } else if((event->type == InputTypePress) || (event->type == InputTypeRelease)) {
-        furi_timer_stop(subghz_receiver->hold_timer);
-    }
+        moves);
 
-    if(vertical && step && signals) {
+    if(moves && signals) {
         subghz_view_receiver_show_time(subghz_receiver);
     } else if((event->key == InputKeyLeft) && (event->type == InputTypeShort)) {
         subghz_receiver->callback(SubGhzCustomEventViewReceiverConfig, subghz_receiver->context);

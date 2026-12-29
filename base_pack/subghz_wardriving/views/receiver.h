@@ -43,11 +43,15 @@ void subghz_receiver_rssi(SubGhzViewReceiver* subghz_receiver, float rssi);
 /** The radio sends the signal under the cursor. Call it on every tick meanwhile, it moves a bar */
 void subghz_view_receiver_set_sending(SubGhzViewReceiver* subghz_receiver, bool sending);
 
-/** Say something for two seconds, from the next redraw on. Both texts have to stay valid */
+/** Say something for two seconds, from the next redraw on. Both texts have to stay valid
+ *
+ * @param failure  something went wrong. Other messages give way to it, and to a full list
+ */
 void subghz_view_receiver_show_message(
     SubGhzViewReceiver* subghz_receiver,
     const char* title,
-    const char* info);
+    const char* info,
+    bool failure);
 
 void subghz_view_receiver_set_lock(SubGhzViewReceiver* subghz_receiver, bool lock);
 

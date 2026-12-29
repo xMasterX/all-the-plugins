@@ -3,7 +3,7 @@
 // Where the signal is in the list, which changes while it is open. Called with history_mutex held
 static void
     subghz_scene_receiver_info_show_place(SubGhz* subghz, SubGhzPanelModel* model, uint16_t idx) {
-    model->count = subghz_wardriving_history_get_item(subghz->history);
+    model->count = subghz_wardriving_history_get_count(subghz->history);
     model->list.selected = model->list.offset = idx;
 }
 
@@ -45,7 +45,7 @@ static void subghz_scene_receiver_info_page(SubGhz* subghz, int32_t delta) {
     furi_mutex_acquire(subghz->history_mutex, FuriWaitForever);
     if(subghz_wardriving_history_find(subghz->history, subghz->open_id, &idx)) {
         const int32_t next = idx + delta;
-        if((next >= 0) && (next < subghz_wardriving_history_get_item(subghz->history))) {
+        if((next >= 0) && (next < subghz_wardriving_history_get_count(subghz->history))) {
             subghz->open_id = subghz_wardriving_history_get_id(subghz->history, next);
             moved = true;
         }
@@ -54,22 +54,22 @@ static void subghz_scene_receiver_info_page(SubGhz* subghz, int32_t delta) {
     if(moved) subghz_scene_receiver_info_show(subghz);
 }
 
+static bool subghz_scene_receiver_info_can(SubGhz* subghz, bool save) {
+    SubGhzPanelModel* model = subghz_panel_lock(subghz->panel);
+    const bool can = save ? model->can_save : model->can_send;
+    subghz_panel_unlock(subghz->panel);
+    return can;
+}
+
 static void subghz_scene_receiver_info_save(SubGhz* subghz) {
-    //CC1101 Stop RX -> Save
+    // The list stays as it is while the name is typed. Back from there receives again
     subghz_signal_stop(subghz);
-    subghz_wardriving_txrx_hopper_set_state(subghz->txrx, SubGhzHopperStateOFF);
+    subghz_wardriving_txrx_hopper_pause(subghz->txrx);
     subghz_wardriving_txrx_stop(subghz->txrx);
     subghz->state_notifications = SubGhzNotificationStateIDLE;
 
-    uint16_t idx;
-    if(subghz_signal_load(subghz, &idx) &&
-       subghz_wardriving_txrx_protocol_is_serializable(subghz->txrx)) {
-        subghz_file_name_clear(subghz);
-
-        subghz->save_datetime = subghz_wardriving_history_get_datetime(subghz->history, idx);
-        subghz->save_datetime_set = true;
-        scene_manager_next_scene(subghz->scene_manager, SubGhzSceneSaveName);
-    }
+    subghz_file_name_clear(subghz);
+    scene_manager_next_scene(subghz->scene_manager, SubGhzSceneSaveName);
 }
 
 void subghz_scene_receiver_info_on_enter(void* context) {
@@ -82,15 +82,11 @@ bool subghz_scene_receiver_info_on_event(void* context, SceneManagerEvent event)
     SubGhz* subghz = context;
     if(event.type == SceneManagerEventTypeCustom) {
         switch(event.event) {
-        case SUBGHZ_PANEL_KEY(InputKeyOk, InputTypePress): {
-            SubGhzPanelModel* model = subghz_panel_lock(subghz->panel);
-            const bool can_send = model->can_send;
-            subghz_panel_unlock(subghz->panel);
-            if(can_send && subghz_signal_send(subghz)) {
+        case SUBGHZ_PANEL_KEY(InputKeyOk, InputTypePress):
+            if(subghz_scene_receiver_info_can(subghz, false) && subghz_signal_send(subghz)) {
                 subghz_scene_receiver_info_tick(subghz, true);
             }
             return true;
-        }
         case SUBGHZ_PANEL_KEY(InputKeyOk, InputTypeRelease):
             subghz_signal_release(subghz);
             return true;
@@ -103,7 +99,9 @@ bool subghz_scene_receiver_info_on_event(void* context, SceneManagerEvent event)
             subghz_scene_receiver_info_page(subghz, 1);
             return true;
         case SUBGHZ_PANEL_KEY(InputKeyRight, InputTypeShort):
-            subghz_scene_receiver_info_save(subghz);
+            if(subghz_scene_receiver_info_can(subghz, true)) {
+                subghz_scene_receiver_info_save(subghz);
+            }
             return true;
         case SUBGHZ_PANEL_KEY(InputKeyLeft, InputTypeShort):
             scene_manager_set_scene_state(subghz->scene_manager, SubGhzSceneGeo, false);
@@ -121,7 +119,6 @@ bool subghz_scene_receiver_info_on_event(void* context, SceneManagerEvent event)
         } else {
             subghz_scene_receiver_info_tick(subghz, sending);
         }
-        if(!sending) subghz_rx_tick(subghz);
     }
     return false;
 }

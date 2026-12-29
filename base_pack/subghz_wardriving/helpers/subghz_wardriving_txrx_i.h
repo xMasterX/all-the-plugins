@@ -36,7 +36,4 @@ struct SubGhzWarDrivingTxRx {
     void* rx_callback_context;
 
     bool debug_pin_state;
-
-    float latitude;
-    float longitude;
 };

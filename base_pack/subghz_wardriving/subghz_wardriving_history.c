@@ -65,18 +65,15 @@ typedef struct {
 
 struct SubGhzHistory {
     uint32_t last_update_timestamp;
-    uint16_t last_index_write;
     uint16_t last_id;
     uint8_t code_last_hash_data;
     bool code_last_hash_data_set;
     bool full;
-    FuriString* tmp_string;
     SubGhzHistoryStruct* history;
 };
 
 SubGhzHistory* subghz_wardriving_history_alloc(void) {
     SubGhzHistory* instance = malloc(sizeof(SubGhzHistory));
-    instance->tmp_string = furi_string_alloc();
     instance->history = malloc(sizeof(SubGhzHistoryStruct));
     SubGhzHistoryItemArray_init(instance->history->data);
     instance->full = false;
@@ -92,7 +89,6 @@ static void subghz_wardriving_history_item_free(SubGhzHistoryItem* item) {
 
 void subghz_wardriving_history_free(SubGhzHistory* instance) {
     furi_assert(instance);
-    furi_string_free(instance->tmp_string);
     for
         M_EACH(item, instance->history->data, SubGhzHistoryItemArray_t) {
             subghz_wardriving_history_item_free(item);
@@ -138,7 +134,6 @@ SubGhzGeoPoint subghz_wardriving_history_get_point(SubGhzHistory* instance, uint
 
 void subghz_wardriving_history_reset(SubGhzHistory* instance) {
     furi_assert(instance);
-    furi_string_reset(instance->tmp_string);
     for
         M_EACH(item, instance->history->data, SubGhzHistoryItemArray_t) {
             subghz_wardriving_history_item_free(item);
@@ -146,7 +141,6 @@ void subghz_wardriving_history_reset(SubGhzHistory* instance) {
     SubGhzHistoryItemArray_reset(instance->history->data);
     subghz_wardriving_txrx_tx_block_reserve(SUBGHZ_TX_MIN_FREE_BLOCK_DEFAULT);
     instance->full = false;
-    instance->last_index_write = 0;
     instance->code_last_hash_data_set = false;
 }
 
@@ -168,16 +162,15 @@ void subghz_wardriving_history_delete_item(SubGhzHistory* instance, uint16_t idx
         SubGhzHistoryItem* item = SubGhzHistoryItemArray_get(instance->history->data, idx);
         subghz_wardriving_history_item_free(item);
         SubGhzHistoryItemArray_remove_v(instance->history->data, idx, idx + 1);
-        instance->last_index_write--;
         // Something real changed, so the next check measures the heap as it is now
         instance->full = false;
         subghz_wardriving_txrx_tx_block_shrink(subghz_wardriving_history_tx_block_need(instance));
     }
 }
 
-uint16_t subghz_wardriving_history_get_item(SubGhzHistory* instance) {
+uint16_t subghz_wardriving_history_get_count(SubGhzHistory* instance) {
     furi_assert(instance);
-    return instance->last_index_write;
+    return (uint16_t)SubGhzHistoryItemArray_size(instance->history->data);
 }
 
 uint8_t subghz_wardriving_history_get_type_protocol(SubGhzHistory* instance, uint16_t idx) {
@@ -188,38 +181,17 @@ uint8_t subghz_wardriving_history_get_type_protocol(SubGhzHistory* instance, uin
 
 const char* subghz_wardriving_history_get_protocol_name(SubGhzHistory* instance, uint16_t idx) {
     furi_assert(instance);
-    SubGhzHistoryItem* item = SubGhzHistoryItemArray_get(instance->history->data, idx);
-    if(!item || !item->flipper_string) {
-        FURI_LOG_E(TAG, "Missing Item");
-        furi_string_reset(instance->tmp_string);
-        return furi_string_get_cstr(instance->tmp_string);
-    }
-    flipper_format_rewind(item->flipper_string);
-    if(!flipper_format_read_string(item->flipper_string, "Protocol", instance->tmp_string)) {
-        FURI_LOG_E(TAG, "Missing Protocol get_protocol_name");
-        furi_string_reset(instance->tmp_string);
-    }
-    return furi_string_get_cstr(instance->tmp_string);
+    return SubGhzHistoryItemArray_get(instance->history->data, idx)->protocol->name;
 }
 
 DateTime subghz_wardriving_history_get_datetime(SubGhzHistory* instance, uint16_t idx) {
     furi_assert(instance);
-    SubGhzHistoryItem* item = SubGhzHistoryItemArray_get(instance->history->data, idx);
-    if(item) {
-        return item->datetime;
-    } else {
-        return (DateTime){};
-    }
+    return SubGhzHistoryItemArray_get(instance->history->data, idx)->datetime;
 }
 
 FlipperFormat* subghz_wardriving_history_get_raw_data(SubGhzHistory* instance, uint16_t idx) {
     furi_assert(instance);
-    SubGhzHistoryItem* item = SubGhzHistoryItemArray_get(instance->history->data, idx);
-    if(item->flipper_string) {
-        return item->flipper_string;
-    } else {
-        return NULL;
-    }
+    return SubGhzHistoryItemArray_get(instance->history->data, idx)->flipper_string;
 }
 
 // Is there a free block for the largest allocation one more signal of this type makes
@@ -275,7 +247,7 @@ bool subghz_wardriving_history_needs_heap(SubGhzHistory* instance, uint8_t type)
 
 bool subghz_wardriving_history_full(SubGhzHistory* instance, uint8_t type) {
     furi_assert(instance);
-    if(instance->last_index_write >= SUBGHZ_HISTORY_MAX) return true;
+    if(subghz_wardriving_history_get_count(instance) >= SUBGHZ_HISTORY_MAX) return true;
     instance->full = !subghz_wardriving_history_has_room_for(
         type, instance->full ? SUBGHZ_HISTORY_FULL_CLEAR_SLACK : 0);
     return instance->full;
@@ -283,14 +255,11 @@ bool subghz_wardriving_history_full(SubGhzHistory* instance, uint8_t type) {
 
 SubGhzHistoryRoom subghz_wardriving_history_get_room(SubGhzHistory* instance) {
     furi_assert(instance);
-    if(instance->last_index_write >= SUBGHZ_HISTORY_MAX) return SubGhzHistoryRoomNoRow;
+    if(subghz_wardriving_history_get_count(instance) >= SUBGHZ_HISTORY_MAX)
+        return SubGhzHistoryRoomNoRow;
     return subghz_wardriving_history_full(instance, SubGhzProtocolTypeStatic) ?
                SubGhzHistoryRoomNoMemory :
                SubGhzHistoryRoomLeft;
-}
-
-uint16_t subghz_wardriving_history_get_last_index(SubGhzHistory* instance) {
-    return instance->last_index_write;
 }
 
 const char* subghz_wardriving_history_get_row_text(SubGhzHistory* instance, uint16_t idx) {
@@ -380,6 +349,20 @@ static bool
     return true;
 }
 
+// Without the bits at the end of "Princeton 24bit" and "Hay21 - 21bit"
+static size_t subghz_wardriving_history_name_length(const char* line, size_t length) {
+    size_t name_length = length;
+    while(name_length && (line[name_length - 1] != ' ')) {
+        name_length--;
+    }
+    const size_t digits = strspn(&line[name_length], "0123456789");
+    if(!name_length || !digits || (line[name_length + digits] != 'b')) name_length = length;
+    while(name_length && strchr(" -", line[name_length - 1])) {
+        name_length--;
+    }
+    return name_length;
+}
+
 // The name of the remote and what tells it apart from another one, as in the list of the
 // firmware's Read
 static FuriString* subghz_wardriving_history_make_row_text(
@@ -395,17 +378,7 @@ static FuriString* subghz_wardriving_history_make_row_text(
 
     // The first line has the name of the variant, which the protocol's own name lacks
     const char* line = furi_string_get_cstr(text);
-    size_t length = strcspn(line, "\r\n");
-    size_t name_length = length;
-    while(name_length && (line[name_length - 1] != ' ')) {
-        name_length--;
-    }
-    // "Princeton 24bit", also "KeeLoq 64b HR" and "Hay21 - 21bit"
-    const size_t digits = strspn(&line[name_length], "0123456789");
-    if(!name_length || !digits || (line[name_length + digits] != 'b')) name_length = length;
-    while(name_length && strchr(" -", line[name_length - 1])) {
-        name_length--;
-    }
+    const size_t length = strcspn(line, "\r\n");
 
     // These two are used by many makers, and that name says more
     FuriString* row = furi_string_alloc();
@@ -421,7 +394,7 @@ static FuriString* subghz_wardriving_history_make_row_text(
         const bool hr = (length > 3) && !strncmp(&line[length - 3], " HR", 3);
         furi_string_printf(row, "KL %s%s", hr ? "HR " : "", furi_string_get_cstr(maker));
     } else {
-        furi_string_set_strn(row, line, name_length);
+        furi_string_set_strn(row, line, subghz_wardriving_history_name_length(line, length));
     }
 
     const bool rolling =
@@ -485,6 +458,13 @@ static SubGhzHistoryItem* subghz_wardriving_history_find_same(
     return NULL;
 }
 
+// A file without a position is not all there is to save any more. Called before it is set
+static void subghz_wardriving_history_found_place(SubGhzHistoryItem* item) {
+    if((item->save_state == SubGhzSaveStateSaved) && !subghz_geo_is_known(item->point)) {
+        item->save_state = SubGhzSaveStateNone;
+    }
+}
+
 bool subghz_wardriving_history_merge(
     SubGhzHistory* instance,
     void* context,
@@ -523,15 +503,16 @@ bool subghz_wardriving_history_merge(
     furi_hal_rtc_get_datetime(&item->datetime);
     item->repeats++;
     // Heard again without a position: the last known one still says more than none
-    if(subghz_geo_is_known(point)) item->point = point;
-
-    const SubGhzHistoryItem moved = *item;
-    const size_t last = SubGhzHistoryItemArray_size(instance->history->data) - 1;
-    for(size_t i = item - SubGhzHistoryItemArray_get(instance->history->data, 0); i < last; i++) {
-        *SubGhzHistoryItemArray_get(instance->history->data, i) =
-            *SubGhzHistoryItemArray_get(instance->history->data, i + 1);
+    if(subghz_geo_is_known(point)) {
+        subghz_wardriving_history_found_place(item);
+        item->point = point;
     }
-    *SubGhzHistoryItemArray_get(instance->history->data, last) = moved;
+
+    // To the end
+    const SubGhzHistoryItem moved = *item;
+    const size_t idx = item - SubGhzHistoryItemArray_get(instance->history->data, 0);
+    SubGhzHistoryItemArray_remove_v(instance->history->data, idx, idx + 1);
+    *SubGhzHistoryItemArray_push_raw(instance->history->data) = moved;
     return true;
 }
 
@@ -587,31 +568,30 @@ bool subghz_wardriving_history_add_to_history(
     item->id = instance->last_id;
 
     item->row_text = subghz_wardriving_history_make_row_text(decoder_base, flipper_string, key);
-    instance->last_index_write++;
     return true;
 }
 
 void subghz_wardriving_history_remove_duplicates(SubGhzHistory* instance) {
     furi_assert(instance);
 
-    // Keep the newest record of every signal. m-lib shifts down only what sits above the
-    // removed slot, so deleting below the cursor keeps the lower indexes valid - but the kept
-    // item slides down with it, hence the i--
-    size_t i = SubGhzHistoryItemArray_size(instance->history->data);
-    while(i > 0) {
-        i--;
-        size_t j = i;
-        while(j > 0) {
-            j--;
-            SubGhzHistoryItem* keep = SubGhzHistoryItemArray_get(instance->history->data, i);
-            const SubGhzHistoryItem* item = SubGhzHistoryItemArray_get(instance->history->data, j);
-            if((item->hash_data == keep->hash_data) && (item->protocol == keep->protocol) &&
-               (item->key == keep->key)) {
-                if(!subghz_geo_is_known(keep->point)) keep->point = item->point;
-                subghz_wardriving_history_delete_item(instance, (uint16_t)j);
-                i--;
-            }
+    // From the newest down, so that a delete moves only what was already looked at
+    for(uint16_t idx = subghz_wardriving_history_get_count(instance); idx > 0; idx--) {
+        const SubGhzHistoryItem* item =
+            SubGhzHistoryItemArray_get(instance->history->data, idx - 1);
+        SubGhzHistoryItem* newest = subghz_wardriving_history_find_same(
+            instance, item->protocol, item->hash_data, item->key);
+        if(newest == item) continue;
+        const bool placed = subghz_geo_is_known(item->point);
+        if(placed && !subghz_geo_is_known(newest->point)) {
+            subghz_wardriving_history_found_place(newest);
+            newest->point = item->point;
         }
+        // Its file is as good as one of the newest, unless only that one has a position
+        if((item->save_state == SubGhzSaveStateSaved) &&
+           (placed || !subghz_geo_is_known(newest->point))) {
+            newest->save_state = SubGhzSaveStateSaved;
+        }
+        subghz_wardriving_history_delete_item(instance, idx - 1);
     }
 }
 
@@ -631,7 +611,7 @@ void subghz_wardriving_history_set_save_state(
 uint16_t subghz_wardriving_history_get_unsaved(SubGhzHistory* instance) {
     furi_assert(instance);
     uint16_t count = 0;
-    for(uint16_t i = 0; i < instance->last_index_write; i++) {
+    for(uint16_t i = 0; i < subghz_wardriving_history_get_count(instance); i++) {
         if(subghz_wardriving_history_get_save_state(instance, i) != SubGhzSaveStateSaved) count++;
     }
     return count;

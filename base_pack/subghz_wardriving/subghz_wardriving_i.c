@@ -14,17 +14,6 @@
 
 #define TAG "SubGhzWarDriving_i"
 
-void subghz_blink_start(SubGhz* subghz) {
-    furi_assert(subghz);
-    notification_message(subghz->notifications, &sequence_blink_stop);
-    notification_message(subghz->notifications, &sequence_blink_start_magenta);
-}
-
-void subghz_blink_stop(SubGhz* subghz) {
-    furi_assert(subghz);
-    notification_message(subghz->notifications, &sequence_blink_stop);
-}
-
 // Deleting old signals makes room for a send as well as for a reception: the list is what
 // is holding the heap, so the oldest record goes and the send tries again. Only records
 // older than the one being sent are dropped. RX is stopped here, so nothing else changes the list
@@ -52,9 +41,7 @@ bool subghz_tx_start(SubGhz* subghz, FlipperFormat* flipper_format) {
         dialog_message_show_storage_error(
             subghz->dialogs, "Error in protocol\nparameters\ndescription");
     } else {
-        const SubGhzRadioPreset preset = subghz_wardriving_txrx_get_preset(subghz->txrx);
-        subghz->not_sent = state;
-        subghz_format_radio(&preset, subghz->not_sent_radio);
+        scene_manager_set_scene_state(subghz->scene_manager, SubGhzSceneNotSent, state);
         scene_manager_next_scene(subghz->scene_manager, SubGhzSceneNotSent);
     }
     return false;
@@ -126,8 +113,6 @@ bool subghz_signal_send(SubGhz* subghz) {
             subghz->txrx,
             furi_string_get_cstr(preset->name),
             preset->frequency,
-            NAN,
-            NAN,
             preset->data,
             preset->data_size);
 
@@ -181,12 +166,16 @@ void subghz_rx_restart(SubGhz* subghz) {
     subghz_receiver_reset(subghz_wardriving_txrx_get_receiver(subghz->txrx));
     subghz_wardriving_txrx_rx_start(subghz->txrx);
     subghz_wardriving_txrx_hopper_unpause(subghz->txrx);
-    subghz->state_notifications = subghz->history_full ? SubGhzNotificationStateIDLE :
-                                                         SubGhzNotificationStateRx;
+    subghz->state_notifications = SubGhzNotificationStateRx;
 }
 
 void subghz_rx_tick(SubGhz* subghz) {
     furi_assert(subghz);
+    // Without RX hopping would start it again, and Read has more to do on its tick
+    if((subghz->txrx->txrx_state != SubGhzTxRxStateRx) ||
+       (scene_manager_get_current_scene(subghz->scene_manager) == SubGhzSceneReceiver)) {
+        return;
+    }
     subghz_wardriving_txrx_hopper_update(subghz->txrx, subghz->last_settings->hopping_threshold);
     if(subghz->state_notifications == SubGhzNotificationStateRx) {
         subghz_rx_blink(subghz);
@@ -198,6 +187,7 @@ void subghz_rx_tick(SubGhz* subghz) {
 
 void subghz_rx_blink(SubGhz* subghz) {
     furi_assert(subghz);
+    if(subghz->history_full) return;
     const SubGhzGpsState state = subghz_gps_get_report(subghz).state;
     notification_message(
         subghz->notifications,
@@ -231,45 +221,27 @@ void subghz_gps_reload(SubGhz* subghz) {
     furi_mutex_release(subghz->history_mutex);
 }
 
-void subghz_dialog_message_freq_error(SubGhz* subghz, bool only_rx) {
-    DialogsApp* dialogs = subghz->dialogs;
-    DialogMessage* message = dialog_message_alloc();
-    const char* header_text = "Frequency not supported";
-    const char* message_text = "Frequency\nis outside of\nsupported range.";
-
-    if(only_rx) {
-        header_text = "Transmission is blocked";
-        message_text = "Frequency\nis outside of\ndefault range.\nCheck docs.";
+void subghz_settings_save(SubGhz* subghz) {
+    furi_assert(subghz);
+    if(!subghz_wardriving_last_settings_save(subghz->last_settings)) {
+        dialog_message_show_storage_error(subghz->dialogs, "Cannot save\nsettings");
     }
-
-    dialog_message_set_header(message, header_text, 64, 3, AlignCenter, AlignTop);
-    dialog_message_set_text(message, message_text, 3, 20, AlignLeft, AlignTop);
-
-    dialog_message_set_icon(message, &I_WarningDolphinFlip_45x42, 83, 22);
-
-    dialog_message_show(dialogs, message);
-    dialog_message_free(message);
 }
 
-bool subghz_key_load(SubGhz* subghz, const char* file_path, bool show_dialog) {
+bool subghz_key_load(SubGhz* subghz, const char* file_path) {
     furi_assert(subghz);
     furi_assert(file_path);
 
     Storage* storage = furi_record_open(RECORD_STORAGE);
     FlipperFormat* fff_data_file = flipper_format_file_alloc(storage);
-    Stream* fff_data_stream =
-        flipper_format_get_raw_stream(subghz_wardriving_txrx_get_fff_data(subghz->txrx));
+    FlipperFormat* fff_data = subghz_wardriving_txrx_get_fff_data(subghz->txrx);
 
-    SubGhzLoadKeyState load_key_state = SubGhzLoadKeyStateParseErr;
+    const char* error = "Cannot parse\nfile";
     FuriString* temp_str = furi_string_alloc();
     uint32_t temp_data32;
-    //Using NAN in order to avoid the null island problem
-    float temp_lat = NAN;
-    float temp_lon = NAN;
-    //SubGhzTx can_tx = SubGhzTxUnsupported;
 
     do {
-        stream_clean(fff_data_stream);
+        stream_clean(flipper_format_get_raw_stream(fff_data));
         if(!flipper_format_file_open_existing(fff_data_file, file_path)) {
             FURI_LOG_E(TAG, "Error open file %s", file_path);
             break;
@@ -280,10 +252,9 @@ bool subghz_key_load(SubGhz* subghz, const char* file_path, bool show_dialog) {
             break;
         }
 
-        if(((!strcmp(furi_string_get_cstr(temp_str), SUBGHZ_KEY_FILE_TYPE)) ||
-            (!strcmp(furi_string_get_cstr(temp_str), SUBGHZ_RAW_FILE_TYPE))) &&
-           temp_data32 == SUBGHZ_KEY_FILE_VERSION) {
-        } else {
+        if((furi_string_cmp(temp_str, SUBGHZ_KEY_FILE_TYPE) &&
+            furi_string_cmp(temp_str, SUBGHZ_RAW_FILE_TYPE)) ||
+           (temp_data32 != SUBGHZ_KEY_FILE_VERSION)) {
             FURI_LOG_E(TAG, "Type or version mismatch");
             break;
         }
@@ -295,16 +266,7 @@ bool subghz_key_load(SubGhz* subghz, const char* file_path, bool show_dialog) {
         }
 
         if(!subghz_wardriving_txrx_radio_device_is_frequency_valid(subghz->txrx, temp_data32)) {
-            FURI_LOG_E(TAG, "Frequency not supported on chosen radio module");
-            load_key_state = SubGhzLoadKeyStateUnsuportedFreq;
-            break;
-        }
-
-        // TODO: use different frequency allowed lists for differnet modules (non cc1101)
-        if(!furi_hal_subghz_is_tx_allowed(temp_data32)) {
-            FURI_LOG_E(TAG, "This frequency can only be used for RX");
-
-            load_key_state = SubGhzLoadKeyStateOnlyRx;
+            error = "Frequency not\nsupported by\nthe radio";
             break;
         }
 
@@ -317,12 +279,10 @@ bool subghz_key_load(SubGhz* subghz, const char* file_path, bool show_dialog) {
         furi_string_set_str(
             temp_str,
             subghz_wardriving_txrx_get_preset_name(subghz->txrx, furi_string_get_cstr(temp_str)));
-        if(!strcmp(furi_string_get_cstr(temp_str), "")) {
-            break;
-        }
+        if(furi_string_empty(temp_str)) break;
         SubGhzSetting* setting = subghz_wardriving_txrx_get_setting(subghz->txrx);
 
-        if(!strcmp(furi_string_get_cstr(temp_str), "CUSTOM")) {
+        if(!furi_string_cmp(temp_str, "CUSTOM")) {
             //TODO FL-3551: add Custom_preset_module
             //delete preset if it already exists
             subghz_setting_delete_custom_preset(setting, furi_string_get_cstr(temp_str));
@@ -335,28 +295,23 @@ bool subghz_key_load(SubGhz* subghz, const char* file_path, bool show_dialog) {
         }
 
         //Load latitude and longitude if present
+        SubGhzGeoPoint point = SUBGHZ_GEO_NONE;
         //Strict mode to fail if next key doesn't match, instead of reading whole file
         flipper_format_set_strict_mode(fff_data_file, true);
         //Save position and seek instead of rewinding whole file when keys aren't found
         Stream* fff_raw_stream = flipper_format_get_raw_stream(fff_data_file);
         size_t pos_before_lat_lon = stream_tell(fff_raw_stream);
-        if(!flipper_format_read_float(fff_data_file, "Lat", (float*)&temp_lat, 1) ||
-           !flipper_format_read_float(fff_data_file, "Lon", (float*)&temp_lon, 1)) {
+        if(!flipper_format_read_float(fff_data_file, "Lat", &point.latitude, 1) ||
+           !flipper_format_read_float(fff_data_file, "Lon", &point.longitude, 1)) {
             stream_seek(fff_raw_stream, pos_before_lat_lon, StreamOffsetFromStart);
             //Fallback to older keys "Latitute", "Longitude"
-            if(!flipper_format_read_float(fff_data_file, "Latitute", (float*)&temp_lat, 1) ||
-               !flipper_format_read_float(fff_data_file, "Longitude", (float*)&temp_lon, 1)) {
-                FURI_LOG_W(TAG, "Missing Lat and Lon (optional)");
+            if(!flipper_format_read_float(fff_data_file, "Latitute", &point.latitude, 1) ||
+               !flipper_format_read_float(fff_data_file, "Longitude", &point.longitude, 1)) {
                 stream_seek(fff_raw_stream, pos_before_lat_lon, StreamOffsetFromStart);
             }
         }
         flipper_format_set_strict_mode(fff_data_file, false);
-
-        //Avoid null island when reading
-        if(temp_lat == (float)0.0 && temp_lon == (float)0.0) {
-            temp_lat = NAN;
-            temp_lon = NAN;
-        }
+        subghz->file_point = point;
 
         size_t preset_index =
             subghz_setting_get_inx_preset_by_name(setting, furi_string_get_cstr(temp_str));
@@ -371,8 +326,6 @@ bool subghz_key_load(SubGhz* subghz, const char* file_path, bool show_dialog) {
             subghz->txrx,
             furi_string_get_cstr(temp_str),
             temp_data32,
-            temp_lat,
-            temp_lon,
             preset_data,
             preset_data_size);
 
@@ -381,118 +334,34 @@ bool subghz_key_load(SubGhz* subghz, const char* file_path, bool show_dialog) {
             FURI_LOG_E(TAG, "Missing Protocol");
             break;
         }
-
-        FlipperFormat* fff_data = subghz_wardriving_txrx_get_fff_data(subghz->txrx);
-        if(!strcmp(furi_string_get_cstr(temp_str), "RAW")) {
-            //if RAW
-            subghz->load_type_file = SubGhzLoadTypeFileRaw;
-            subghz_protocol_raw_gen_fff_data(
-                fff_data, file_path, subghz_wardriving_txrx_radio_device_get_name(subghz->txrx));
-        } else {
-            subghz->load_type_file = SubGhzLoadTypeFileKey;
-            stream_copy_full(
-                flipper_format_get_raw_stream(fff_data_file),
-                flipper_format_get_raw_stream(fff_data));
-        }
-
-        if(subghz_wardriving_txrx_load_decoder_by_name_protocol(
-               subghz->txrx, furi_string_get_cstr(temp_str))) {
-            SubGhzProtocolStatus status = subghz_protocol_decoder_base_deserialize(
-                subghz_wardriving_txrx_get_decoder(subghz->txrx), fff_data);
-            if(status != SubGhzProtocolStatusOk) {
-                load_key_state = SubGhzLoadKeyStateProtocolDescriptionErr;
-                break;
-            }
-        } else {
-            FURI_LOG_E(TAG, "Protocol not found");
+        if(!furi_string_cmp(temp_str, "RAW")) {
+            error = "RAW files open\nin the Sub-GHz\napp";
             break;
         }
 
-        load_key_state = SubGhzLoadKeyStateOK;
+        stream_copy_full(
+            flipper_format_get_raw_stream(fff_data_file), flipper_format_get_raw_stream(fff_data));
+
+        if(!subghz_wardriving_txrx_load_decoder_by_name_protocol(
+               subghz->txrx, furi_string_get_cstr(temp_str))) {
+            FURI_LOG_E(TAG, "Protocol not found");
+            break;
+        }
+        if(subghz_protocol_decoder_base_deserialize(
+               subghz_wardriving_txrx_get_decoder(subghz->txrx), fff_data) !=
+           SubGhzProtocolStatusOk) {
+            error = "Error in protocol\nparameters\ndescription";
+            break;
+        }
+        error = NULL;
     } while(0);
 
     furi_string_free(temp_str);
     flipper_format_free(fff_data_file);
     furi_record_close(RECORD_STORAGE);
 
-    switch(load_key_state) {
-    case SubGhzLoadKeyStateParseErr:
-        if(show_dialog) {
-            dialog_message_show_storage_error(subghz->dialogs, "Cannot parse\nfile");
-        }
-        return false;
-    case SubGhzLoadKeyStateProtocolDescriptionErr:
-        if(show_dialog) {
-            dialog_message_show_storage_error(
-                subghz->dialogs, "Error in protocol\nparameters\ndescription");
-        }
-        return false;
-
-    case SubGhzLoadKeyStateUnsuportedFreq:
-        if(show_dialog) {
-            subghz_dialog_message_freq_error(subghz, false);
-        }
-        return false;
-
-    case SubGhzLoadKeyStateOnlyRx:
-        if(show_dialog) {
-            subghz_dialog_message_freq_error(subghz, true);
-        }
-        return false;
-
-    case SubGhzLoadKeyStateOK:
-        return true;
-
-    default:
-        furi_crash("SubGhz: Unknown load_key_state.");
-        return false;
-    }
-}
-
-SubGhzLoadTypeFile subghz_get_load_type_file(SubGhz* subghz) {
-    furi_assert(subghz);
-    return subghz->load_type_file;
-}
-
-bool subghz_get_next_name_file(SubGhz* subghz, uint8_t max_len) {
-    furi_assert(subghz);
-
-    Storage* storage = furi_record_open(RECORD_STORAGE);
-    FuriString* temp_str = furi_string_alloc();
-    FuriString* file_name = furi_string_alloc();
-    FuriString* file_path = furi_string_alloc();
-
-    bool res = false;
-
-    if(subghz_path_is_file(subghz->file_path)) {
-        //get the name of the next free file
-        path_extract_filename(subghz->file_path, file_name, true);
-        path_extract_dirname(furi_string_get_cstr(subghz->file_path), file_path);
-
-        storage_get_next_filename(
-            storage,
-            furi_string_get_cstr(file_path),
-            furi_string_get_cstr(file_name),
-            SUBGHZ_APP_FILENAME_EXTENSION,
-            file_name,
-            max_len);
-
-        furi_string_printf(
-            temp_str,
-            "%s/%s%s",
-            furi_string_get_cstr(file_path),
-            furi_string_get_cstr(file_name),
-            SUBGHZ_APP_FILENAME_EXTENSION);
-        furi_string_set(subghz->file_path, temp_str);
-        res = true;
-    }
-
-    furi_string_free(temp_str);
-    furi_string_free(file_path);
-    furi_string_free(file_name);
-    furi_record_close(RECORD_STORAGE);
-
-    return res;
+    if(error) dialog_message_show_storage_error(subghz->dialogs, error);
+    return !error;
 }
 
 // Everything up to the protocol, the position if there is one, and the rest. The loader of this
@@ -547,24 +416,36 @@ bool subghz_save_protocol_to_file(
     //flipper_format_delete_key(flipper_format, "Manufacture");
 
     bool saved = false;
+    // Under another name first: half a signal would look saved, and a file that is there already
+    // stays as it is until all of the new one is written
+    FuriString* part = furi_string_alloc_printf("%s.part", dev_file_name);
+    const char* part_path = furi_string_get_cstr(part);
     // Create subghz folder directory if necessary
     if(storage_simply_mkdir(storage, furi_string_get_cstr(file_dir))) {
-        saved = subghz_write_signal(flipper_format, point, storage, dev_file_name);
-        // Half a signal is worse than none: it looks saved
-        if(!saved) storage_simply_remove(storage, dev_file_name);
+        if(subghz_write_signal(flipper_format, point, storage, part_path)) {
+            saved = storage_common_rename(storage, part_path, dev_file_name) == FSE_OK;
+        } else {
+            storage_simply_remove(storage, part_path);
+        }
     }
 
+    furi_string_free(part);
     furi_string_free(file_dir);
     furi_record_close(RECORD_STORAGE);
     return saved;
 }
 
+const char* subghz_file_name_prefix(SubGhz* subghz, uint16_t idx) {
+    furi_assert(subghz);
+    return subghz->last_settings->protocol_file_names ?
+               subghz_wardriving_history_get_protocol_name(subghz->history, idx) :
+               SUBGHZ_APP_FILENAME_PREFIX;
+}
+
 bool subghz_save_history_item(SubGhz* subghz, uint16_t idx, const char* folder) {
     furi_assert(subghz);
     char file[SUBGHZ_MAX_LEN_NAME] = {0};
-    const char* prefix = subghz->last_settings->protocol_file_names ?
-                             subghz_wardriving_history_get_protocol_name(subghz->history, idx) :
-                             SUBGHZ_APP_FILENAME_PREFIX;
+    const char* prefix = subghz_file_name_prefix(subghz, idx);
     DateTime time = subghz_wardriving_history_get_datetime(subghz->history, idx);
     name_generator_make_detailed_datetime(file, sizeof(file), prefix, &time);
 
@@ -584,8 +465,38 @@ bool subghz_save_history_item(SubGhz* subghz, uint16_t idx, const char* folder) 
         furi_string_get_cstr(path));
     furi_string_free(path);
     subghz_wardriving_history_set_save_state(
-        subghz->history, idx, saved ? SubGhzSaveStateSaved : SubGhzSaveStateFailed);
+        subghz->history, idx, saved ? SubGhzSaveStateSaved : SubGhzSaveStateNone);
     return saved;
+}
+
+// Each signal is tried once, so a failing card cannot spin here
+void subghz_autosave(SubGhz* subghz) {
+    furi_assert(subghz);
+    bool failed = false;
+    bool found = true;
+    while(found) {
+        found = false;
+        // Taken for one signal at a time, so that a new one gets in between
+        furi_mutex_acquire(subghz->history_mutex, FuriWaitForever);
+        subghz->autosave_asked = false;
+        const uint16_t count = subghz_wardriving_history_get_count(subghz->history);
+        for(uint16_t i = 0; (i < count) && !found; i++) {
+            if(subghz_wardriving_history_get_save_state(subghz->history, i) !=
+               SubGhzSaveStateQueued) {
+                continue;
+            }
+            found = true;
+            if(!subghz_save_history_item(subghz, i, SUBGHZ_WARDR_APP_FOLDER "/autosaved")) {
+                failed = true;
+            }
+        }
+        furi_mutex_release(subghz->history_mutex);
+    }
+    if(failed) {
+        subghz_view_receiver_show_message(
+            subghz->subghz_receiver, "Not autosaved", "SD card?", true);
+        notification_message(subghz->notifications, &sequence_error);
+    }
 }
 
 void subghz_save_to_file(void* context) {
@@ -598,14 +509,13 @@ void subghz_save_to_file(void* context) {
            subghz_wardriving_txrx_get_fff_data(subghz->txrx),
            SUBGHZ_GEO_NONE,
            furi_string_get_cstr(subghz->file_path))) {
-        notification_message(subghz->notifications, &sequence_error);
+        // Said once the radio is off
+        subghz->counter_lost = true;
     }
 }
 
 bool subghz_load_protocol_from_file(SubGhz* subghz) {
     furi_assert(subghz);
-
-    FuriString* file_path = furi_string_alloc();
 
     DialogsFileBrowserOptions browser_options;
     dialog_file_browser_set_basic_options(
@@ -622,10 +532,8 @@ bool subghz_load_protocol_from_file(SubGhz* subghz) {
         subghz->dialogs, subghz->file_path, subghz->file_path, &browser_options);
 
     if(res) {
-        res = subghz_key_load(subghz, furi_string_get_cstr(subghz->file_path), true);
+        res = subghz_key_load(subghz, furi_string_get_cstr(subghz->file_path));
     }
-
-    furi_string_free(file_path);
 
     return res;
 }
@@ -649,23 +557,6 @@ bool subghz_rename_file(SubGhz* subghz) {
     }
     furi_record_close(RECORD_STORAGE);
 
-    return ret;
-}
-
-bool subghz_file_available(SubGhz* subghz) {
-    furi_assert(subghz);
-    bool ret = true;
-    Storage* storage = furi_record_open(RECORD_STORAGE);
-
-    FS_Error fs_result =
-        storage_common_stat(storage, furi_string_get_cstr(subghz->file_path), NULL);
-
-    if(fs_result != FSE_OK) {
-        dialog_message_show_storage_error(subghz->dialogs, "File not available\n file/directory");
-        ret = false;
-    }
-
-    furi_record_close(RECORD_STORAGE);
     return ret;
 }
 

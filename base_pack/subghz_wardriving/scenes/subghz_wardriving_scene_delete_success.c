@@ -31,7 +31,6 @@ bool subghz_scene_delete_success_on_event(void* context, SceneManagerEvent event
     }
     if(event.type == SceneManagerEventTypeCustom) {
         if(event.event == SubGhzCustomEventSceneDeleteSuccess) {
-            subghz_rx_key_state_set(subghz, SubGhzRxKeyStateIDLE);
             scene_manager_search_and_switch_to_previous_scene(
                 subghz->scene_manager, SubGhzSceneStart);
 

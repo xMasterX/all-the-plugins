@@ -9,6 +9,7 @@ struct SubGhzPanel {
     FuriTimer* timer;
     SubGhzPanelCallback callback;
     void* context;
+    uint8_t pressed; // a bit for each key that went down on this screen
 };
 
 static void subghz_panel_draw(Canvas* canvas, void* model) {
@@ -47,7 +48,14 @@ static void subghz_panel_timer(void* context) {
 
 static bool subghz_panel_input(InputEvent* event, void* context) {
     SubGhzPanel* panel = context;
-    if((event->key == InputKeyBack) || (event->type == InputTypeLong)) return false;
+    if(event->key == InputKeyBack) return false;
+
+    // The rest of a press that began on the screen before says nothing here
+    const uint8_t key = 1 << event->key;
+    if(event->type == InputTypePress) panel->pressed |= key;
+    if(!(panel->pressed & key)) return true;
+    if(event->type == InputTypeRelease) panel->pressed &= ~key;
+    if(event->type == InputTypeLong) return false;
 
     bool holds = false;
     bool moved = false;
@@ -75,8 +83,11 @@ static bool subghz_panel_input(InputEvent* event, void* context) {
     return true;
 }
 
+// Also called when the next screen is another one of this view
 static void subghz_panel_exit(void* context) {
-    subghz_panel_hold(context, false);
+    SubGhzPanel* panel = context;
+    panel->pressed = 0;
+    subghz_panel_hold(panel, false);
 }
 
 SubGhzPanel* subghz_panel_alloc(SubGhzPanelCallback callback, void* context) {
@@ -106,8 +117,6 @@ View* subghz_panel_get_view(SubGhzPanel* panel) {
 }
 
 SubGhzPanelModel* subghz_panel_open(SubGhzPanel* panel, SubGhzPanelDraw draw) {
-    // The next screen uses the same view, so nobody calls its exit callback
-    subghz_panel_hold(panel, false);
     SubGhzPanelModel* model = subghz_panel_lock(panel);
     memset(model, 0, sizeof(SubGhzPanelModel));
     model->draw = draw;

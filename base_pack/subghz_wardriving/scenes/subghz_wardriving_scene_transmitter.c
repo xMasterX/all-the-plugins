@@ -36,8 +36,8 @@ void subghz_scene_transmitter_on_enter(void* context) {
     subghz_panel_unlock(subghz->panel);
     view_dispatcher_switch_to_view(subghz->view_dispatcher, SubGhzViewIdPanel);
     if(!subghz_scene_transmitter_show(subghz)) {
-        furi_string_set(subghz->error_str, "Protocol not\nfound!");
-        scene_manager_next_scene(subghz->scene_manager, SubGhzSceneShowErrorSub);
+        dialog_message_show_storage_error(subghz->dialogs, "Cannot parse\nfile");
+        scene_manager_search_and_switch_to_previous_scene(subghz->scene_manager, SubGhzSceneStart);
     }
 }
 
@@ -74,6 +74,10 @@ static void subghz_scene_transmitter_stop(SubGhz* subghz) {
             subghz_wardriving_txrx_stop(subghz->txrx);
         }
         furi_hal_subghz_set_rolling_counter_mult(tmp_counter);
+    }
+    if(subghz->counter_lost) {
+        subghz->counter_lost = false;
+        dialog_message_show_storage_error(subghz->dialogs, "Cannot save\nnew counter");
     }
 }
 

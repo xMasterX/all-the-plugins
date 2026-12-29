@@ -1,12 +1,13 @@
 #include "../subghz_wardriving_i.h"
+#include <lib/toolbox/value_index.h>
 
 static void subghz_scene_gps_next_baudrate(SubGhz* subghz) {
-    size_t next = 0;
-    for(size_t i = 0; i < SUBGHZ_GPS_BAUDRATE_COUNT; i++) {
-        if(subghz_gps_baudrates[i] == subghz->last_settings->gps_baudrate) next = i + 1;
-    }
+    const size_t next =
+        value_index_uint32(
+            subghz->last_settings->gps_baudrate, subghz_gps_baudrates, SUBGHZ_GPS_BAUDRATE_COUNT) +
+        1;
     subghz->last_settings->gps_baudrate = subghz_gps_baudrates[next % SUBGHZ_GPS_BAUDRATE_COUNT];
-    subghz_wardriving_last_settings_save(subghz->last_settings);
+    subghz_settings_save(subghz);
     subghz_gps_reload(subghz);
 }
 

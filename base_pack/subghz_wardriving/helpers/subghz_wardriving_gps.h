@@ -1,15 +1,17 @@
 #pragma once
 
 #include <furi_hal.h>
-#include <flipper_application/flipper_application.h>
+#include <flipper_application/plugins/plugin_manager.h>
 #include <gps/gps.h>
 #include "subghz_wardriving_geo.h"
 #include "ubox.h"
 
-#define RX_BUF_SIZE 1024
+// Bytes on their way to the worker, and the line it puts together. NMEA lines have up to 82
+#define SUBGHZ_GPS_STREAM_SIZE 1024
+#define SUBGHZ_GPS_LINE_SIZE   256
 
 // The app and the plugin share the structs below: raise it whenever one of them changes
-#define SUBGHZ_GPS_PLUGIN_VERSION 4
+#define SUBGHZ_GPS_PLUGIN_VERSION 5
 
 // Order matches the config menu.
 typedef enum {
@@ -17,6 +19,7 @@ typedef enum {
     SubGhzGpsProtocolRpc,
     SubGhzGpsProtocolNmea,
     SubGhzGpsProtocolUbox,
+    SubGhzGpsProtocolCount,
 } SubGhzGpsProtocol;
 
 // UART pins the GPS module is wired to. Order matches the config menu.
@@ -26,7 +29,8 @@ typedef enum {
     SubGhzGpsPinsCount,
 } SubGhzGpsPins;
 
-#define SUBGHZ_GPS_BAUDRATE_COUNT 6
+#define SUBGHZ_GPS_BAUDRATE_COUNT   6
+#define SUBGHZ_GPS_BAUDRATE_DEFAULT 9600
 extern const uint32_t subghz_gps_baudrates[SUBGHZ_GPS_BAUDRATE_COUNT];
 
 /** Everything GPS can be. All screens show one of these, see subghz_gps_report() */
@@ -85,10 +89,11 @@ typedef struct {
 typedef struct SubGhzGPS SubGhzGPS;
 
 struct SubGhzGPS {
-    FlipperApplication* plugin_app; // set for the UART plugin, NULL for inline RPC
+    PluginManager* plugin; // set for the UART plugin, NULL for inline RPC
     FuriThread* thread;
     FuriStreamBuffer* rx_stream;
-    uint8_t rx_buf[RX_BUF_SIZE];
+    char line[SUBGHZ_GPS_LINE_SIZE];
+    size_t line_length;
     FuriHalSerialHandle* serial_handle;
     SubGhzGpsProtocol protocol;
     uint32_t baudrate;
@@ -119,48 +124,24 @@ SubGhzGpsState
 /** A source that has told nothing yet */
 void subghz_gps_facts_reset(SubGhzGpsFacts* facts, uint32_t now);
 
-/**
- * Load the UART GPS plugin (.fal) for NMEA or Ubox.
- *
- * @return SubGhzGPS* object, or NULL on load failure
-*/
+/** Load the plugin for a module on the UART pins and start it. NULL if that fails */
 SubGhzGPS*
-    subghz_gps_plugin_init(SubGhzGpsProtocol protocol, uint32_t baudrate, SubGhzGpsPins pins);
+    subghz_gps_plugin_start(SubGhzGpsProtocol protocol, uint32_t baudrate, SubGhzGpsPins pins);
+void subghz_gps_plugin_stop(SubGhzGPS* subghz_gps);
 
-/**
- * Unload the UART GPS plugin.
-*/
-void subghz_gps_plugin_deinit(SubGhzGPS* subghz_gps);
-
-/**
- * Start the inline RPC GPS source (RECORD_GPS, companion over USB/BLE).
- * No plugin is loaded. Returns a SubGhzGPS with the same data contract.
-*/
+/** Take positions from a phone, over USB or BLE */
 SubGhzGPS* subghz_gps_rpc_start(void);
-
-/**
- * Stop the inline RPC GPS source.
-*/
 void subghz_gps_rpc_stop(SubGhzGPS* subghz_gps);
 
-/**
- * Stop and free whatever GPS source is active (UART plugin or inline RPC).
- * NULL-safe.
-*/
+/** Stop and free the source, whichever it is. NULL is fine */
 void subghz_gps_stop(SubGhzGPS* subghz_gps);
 
-/**
- * Reconcile the active GPS source with the current settings.
+/** Make the source match the settings. Does nothing if it does already, so it is cheap to call
+ * before every Read. Use subghz_gps_reload(), which keeps the radio thread away from it meanwhile
  *
- * Loads, reloads (on protocol, baudrate or pins change) or unloads the source
- * so it matches @p protocol / @p baudrate / @p pins. A no-op when the running
- * source already matches, so it is cheap to call before every Read. Call as:
- *     subghz->gps = subghz_gps_apply(subghz->gps, protocol, baudrate, pins);
- *
- * @param current  currently active source, or NULL if none
- * @return the source that now matches the settings, or NULL if protocol is off
- *         (or a UART plugin failed to load)
-*/
+ * @param current  the running source or NULL. It is freed if it does not match
+ * @return the one that matches, NULL if GPS is off or did not start
+ */
 SubGhzGPS* subghz_gps_apply(
     SubGhzGPS* current,
     SubGhzGpsProtocol protocol,

@@ -66,8 +66,6 @@ struct SubGhz {
     SubGhzViewReceiver* subghz_receiver;
     SubGhzPanel* panel;
     VariableItemList* variable_item_list;
-    bool save_datetime_set;
-    DateTime save_datetime;
 
     SubGhzLastSettings* last_settings;
     // The list of the Sub-GHz app, with a switch of our own in last_settings
@@ -75,10 +73,6 @@ struct SubGhz {
 
     SubGhzProtocolFlag filter;
     bool remove_duplicates;
-    FuriString* error_str;
-    // What the last send failed on, for the scene that says so
-    SubGhzTxRxStartTxState not_sent;
-    char not_sent_radio[SUBGHZ_RADIO_TEXT_SIZE];
     SubGhzLock lock;
 
     SubGhzThresholdRssi* threshold_rssi;
@@ -86,29 +80,29 @@ struct SubGhz {
 
     // A decoded signal arrives on the radio worker thread, while the app's own thread shows,
     // sends, saves and deletes from the same list. Hold it around every use of the history and
-    // around replacing gps. Never while RX is started or stopped: that waits for the worker
+    // around replacing gps, or stop RX first. Never while RX is started or stopped: that waits
+    // for the worker
     FuriMutex* history_mutex;
     SubGhzHistory* history;
+    bool autosave_asked; // one event at a time, a full queue would stop the worker
     // The signal that is open or being sent, 0 for none. New ones never push it out
     uint16_t open_id;
 
-    // Whether the history had room, as of the last time the status bar was drawn. The
-    // answer moves with the heap, so re-asking it somewhere else gives a different one and
-    // the LED ends up saying the opposite of the bar. Decided once, read everywhere
+    // Whether the history had room when the status bar was last drawn. The answer moves with the
+    // heap, so asking again for the LED could make it say the opposite of the bar
     bool history_full;
     SubGhzGPS* gps;
     SubGhzRepeaterState repeater;
     bool repeater_bin_raw_was_off;
 
-    SubGhzLoadTypeFile load_type_file;
+    // Of the opened file
+    SubGhzGeoPoint file_point;
+    bool counter_lost; // sent, but not written back
 
     FuriTimer* timer;
 
     uint8_t tx_power;
 };
-
-void subghz_blink_start(SubGhz* subghz);
-void subghz_blink_stop(SubGhz* subghz);
 
 /** Send a signal with the preset that is set. If that fails, the scene that says why opens */
 bool subghz_tx_start(SubGhz* subghz, FlipperFormat* flipper_format);
@@ -149,35 +143,43 @@ void subghz_signal_stop(SubGhz* subghz);
 /** Receive on the frequency and modulation set for Read, not those of the last opened signal */
 void subghz_rx_restart(SubGhz* subghz);
 
-/** What receiving needs on every tick while a signal is open: the LED and the next frequency */
+/** Receiving goes on behind the screens that are opened from Read: the LED and the next frequency.
+ * Called on every tick, does nothing on other screens */
 void subghz_rx_tick(SubGhz* subghz);
 
-/** The LED while receiving. Green: signals get a position, red: they do not, cyan: GPS is off */
+/** The LED while receiving. Green: signals get a position, red: they do not, cyan: GPS is off,
+ * dark: the list has no room */
 void subghz_rx_blink(SubGhz* subghz);
 
 SubGhzGpsReport subghz_gps_get_report(SubGhz* subghz);
 
 /** Restart GPS if its settings changed */
 void subghz_gps_reload(SubGhz* subghz);
-void subghz_dialog_message_freq_error(SubGhz* subghz, bool only_rx);
 
-bool subghz_key_load(SubGhz* subghz, const char* file_path, bool show_dialog);
-bool subghz_get_next_name_file(SubGhz* subghz, uint8_t max_len);
+/** Write the settings, and say so if that fails */
+void subghz_settings_save(SubGhz* subghz);
+
+bool subghz_key_load(SubGhz* subghz, const char* file_path);
 bool subghz_save_protocol_to_file(
     SubGhz* subghz,
     FlipperFormat* flipper_format,
     SubGhzGeoPoint point,
     const char* dev_file_name);
+
+/** What the name of a new file starts with. Called with history_mutex held or RX stopped */
+const char* subghz_file_name_prefix(SubGhz* subghz, uint16_t idx);
+
 /** Save a signal of the list under a name made from its time. Called with history_mutex held */
 bool subghz_save_history_item(SubGhz* subghz, uint16_t idx, const char* folder);
+
+/** Write the signals that wait for it */
+void subghz_autosave(SubGhz* subghz);
 void subghz_save_to_file(void* context);
 bool subghz_load_protocol_from_file(SubGhz* subghz);
 bool subghz_rename_file(SubGhz* subghz);
-bool subghz_file_available(SubGhz* subghz);
 bool subghz_delete_file(SubGhz* subghz);
 void subghz_file_name_clear(SubGhz* subghz);
 bool subghz_path_is_file(FuriString* path);
-SubGhzLoadTypeFile subghz_get_load_type_file(SubGhz* subghz);
 
 void subghz_lock(SubGhz* subghz);
 void subghz_unlock(SubGhz* subghz);

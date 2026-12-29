@@ -23,6 +23,7 @@ struct SubGhzPanelModel {
     uint8_t rows; // visible at once. Up and Down move the cursor by themselves then
 
     uint16_t unsaved; // signals
+    bool leaves; // Read, and does not only clear its list
 
     bool can_send;
     bool can_save;

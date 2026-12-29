@@ -10,7 +10,7 @@ enum {
 };
 
 // index == SubGhzGpsProtocol
-static const char* const source_text[] = {"OFF", "Phone", "NMEA", "Ubox"};
+static const char* const source_text[SubGhzGpsProtocolCount] = {"OFF", "Phone", "NMEA", "Ubox"};
 
 // index == SubGhzGpsPins
 static const char* const pins_text[SubGhzGpsPinsCount] = {"13,14", "15,16"};
@@ -60,7 +60,6 @@ void subghz_scene_gps_settings_on_enter(void* context) {
     VariableItemList* list = subghz->variable_item_list;
 
     uint8_t index = subghz->last_settings->gps_protocol;
-    if(index >= COUNT_OF(source_text)) index = SubGhzGpsProtocolOff;
     VariableItem* item = variable_item_list_add(
         list, "Source", COUNT_OF(source_text), subghz_scene_gps_settings_set_source, subghz);
     variable_item_set_current_value_index(item, index);
@@ -78,7 +77,6 @@ void subghz_scene_gps_settings_on_enter(void* context) {
     subghz_scene_gps_settings_show_baudrate(item, index);
 
     index = subghz->last_settings->gps_pins;
-    if(index >= SubGhzGpsPinsCount) index = SubGhzGpsPinsUsart;
     item = variable_item_list_add(
         list, "Pins", SubGhzGpsPinsCount, subghz_scene_gps_settings_set_pins, subghz);
     variable_item_set_current_value_index(item, index);
@@ -98,6 +96,6 @@ void subghz_scene_gps_settings_on_exit(void* context) {
     SubGhz* subghz = context;
     variable_item_list_set_selected_item(subghz->variable_item_list, 0);
     variable_item_list_reset(subghz->variable_item_list);
-    subghz_wardriving_last_settings_save(subghz->last_settings);
+    subghz_settings_save(subghz);
     subghz_gps_reload(subghz);
 }

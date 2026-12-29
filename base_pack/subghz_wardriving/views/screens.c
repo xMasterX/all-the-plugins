@@ -4,10 +4,11 @@
 #include <assets_icons.h>
 #include <subghz_wardriving_icons.h>
 
-#define TEXT_LINES 4
-#define TEXT_WIDTH 121 // the scrollbar is right of it
-#define TEXT_GAP   6
-#define NAME_CHARS 48 // more than fit into a line
+#define TEXT_LINES  4
+#define TEXT_PIECES (TEXT_LINES * 2)
+#define TEXT_WIDTH  121 // the scrollbar is right of it
+#define TEXT_GAP    6
+#define NAME_CHARS  48 // more than fit into a line
 
 void subghz_screen_draw_sending(Canvas* canvas) {
     ink_busy(canvas, 2, 55, 58, furi_get_tick() / 100);
@@ -68,60 +69,69 @@ static void text_compact(char* line) {
     *out = '\0';
 }
 
+// What fits into one line, up to a space if there is one
+static TextPiece text_piece_cut(Canvas* canvas, char* line) {
+    TextPiece piece = {.start = line, .length = strlen(line)};
+    while(text_piece_width(canvas, &piece) > TEXT_WIDTH) {
+        piece.length--;
+    }
+    if(!line[piece.length]) return piece;
+
+    size_t space = piece.length;
+    while(space && (line[space] != ' ')) {
+        space--;
+    }
+    if(space) piece.length = space;
+    return piece;
+}
+
+// Cuts the lines of text into pieces that fit. Returns how many there are
+static size_t text_wrap(Canvas* canvas, char* text, TextPiece* pieces) {
+    size_t count = 0;
+    while(*text && (count < TEXT_PIECES)) {
+        char* line = text;
+        text += strcspn(text, "\r\n");
+        if(*text) *text++ = '\0';
+        if(canvas_string_width(canvas, line) > TEXT_WIDTH) text_compact(line);
+
+        // A long key leaves the last line to what comes after it
+        for(size_t i = 0; *line && (i < TEXT_LINES - 1) && (count < TEXT_PIECES); i++) {
+            pieces[count] = text_piece_cut(canvas, line);
+            line += pieces[count++].length;
+            line += strspn(line, " ");
+        }
+    }
+    return count;
+}
+
+// Lets short pieces share a line, from the last one up, until all fit. Returns the number of lines
+static int32_t text_join(Canvas* canvas, TextPiece* pieces, size_t count) {
+    int32_t lines = count;
+    int32_t below = 0; // width of what is already joined to the piece below
+    for(size_t i = count; (i > 1) && (lines > TEXT_LINES); i--) {
+        TextPiece* piece = &pieces[i - 1];
+        const int32_t width = text_piece_width(canvas, piece) + below;
+        piece->joined = text_piece_width(canvas, piece - 1) + TEXT_GAP + width <= TEXT_WIDTH;
+        below = piece->joined ? TEXT_GAP + width : 0;
+        if(piece->joined) lines--;
+    }
+    return lines;
+}
+
 // The text of a decoder is made for its own screen: lines can be too wide for this one, and there
 // can be more than fit. Wide ones are made shorter, then wrapped, and short ones share a line
 static void draw_text(Canvas* canvas, const char* text) {
     char copy[sizeof(((SubGhzPanelModel*)NULL)->text)];
-    TextPiece pieces[TEXT_LINES * 2];
-    size_t count = 0;
+    TextPiece pieces[TEXT_PIECES];
     canvas_set_font(canvas, FontSecondary);
-
     strlcpy(copy, text, sizeof(copy));
-    char* next = copy;
-    while(*next && (count < COUNT_OF(pieces))) {
-        char* line = next;
-        next += strcspn(next, "\r\n");
-        if(*next) *next++ = '\0';
-        next += strspn(next, "\r\n");
-        if(canvas_string_width(canvas, line) > TEXT_WIDTH) text_compact(line);
-
-        // A long key leaves the last line to what comes after it
-        for(size_t i = 0; *line && (i < TEXT_LINES - 1) && (count < COUNT_OF(pieces)); i++) {
-            TextPiece piece = {.start = line, .length = strlen(line)};
-            while(text_piece_width(canvas, &piece) > TEXT_WIDTH) {
-                piece.length--;
-            }
-            if(line[piece.length]) {
-                // Between two words if there are any
-                size_t space = piece.length;
-                while(space && (line[space] != ' ')) {
-                    space--;
-                }
-                if(space) piece.length = space;
-            }
-            pieces[count++] = piece;
-            line += piece.length;
-            line += strspn(line, " ");
-        }
-    }
-
-    size_t lines = count;
-    int32_t below = 0; // width of what is already joined to the piece below
-    for(size_t i = count; (i > 1) && (lines > TEXT_LINES); i--) {
-        const int32_t width = text_piece_width(canvas, &pieces[i - 1]) + below;
-        const int32_t above = text_piece_width(canvas, &pieces[i - 2]);
-        pieces[i - 1].joined = above + TEXT_GAP + width <= TEXT_WIDTH;
-        below = 0;
-        if(pieces[i - 1].joined) {
-            below = TEXT_GAP + width;
-            lines--;
-        }
-    }
+    const size_t count = text_wrap(canvas, copy, pieces);
+    const int32_t lines = text_join(canvas, pieces, count);
 
     // The first line is the raw key, and the ones after it say what is in it. So that is what goes
-    // if there are still too many
+    // if there are still too many: the first rows are above the screen
+    int32_t row = MIN(TEXT_LINES - lines, 0) - 1;
     int32_t x = 2;
-    int32_t row = TEXT_LINES - (int32_t)MAX(lines, (size_t)TEXT_LINES) - 1;
     for(size_t i = 0; i < count; i++) {
         if(!pieces[i].joined) {
             x = 2;
@@ -279,6 +289,8 @@ void subghz_screen_geo(Canvas* canvas, const SubGhzPanelModel* model) {
         ink_reading(canvas, 34, distance, unit);
         canvas_set_font(canvas, FontSecondary);
         canvas_draw_str_aligned(canvas, 76, 46, AlignCenter, AlignBottom, "to where you heard it");
+    } else if(model->gps.state == SubGhzGpsStateOff) {
+        ink_verdict(canvas, InkGlyphNone, "GPS is off", "Turn it on to see", "how far away it is");
     } else {
         subghz_gps_answer_draw(canvas, &model->gps, &model->source);
     }
@@ -350,12 +362,12 @@ void subghz_screen_delete(Canvas* canvas, const SubGhzPanelModel* model) {
     }
     if(model->text[length]) {
         // All of it, over both lines, as a name can be all that tells two files apart
-        line2 = &model->text[length];
         const char* dash = strrchr(line1, '-');
         if(dash && (canvas_string_width(canvas, &model->text[dash - line1]) <= width)) {
-            line2 = &model->text[dash - line1];
-            line1[dash - line1] = '\0';
+            length = dash - line1;
+            line1[length] = '\0';
         }
+        line2 = &model->text[length];
     }
 
     ink_header(canvas, "Delete file?", NULL);
@@ -366,7 +378,7 @@ void subghz_screen_delete(Canvas* canvas, const SubGhzPanelModel* model) {
 void subghz_screen_lose(Canvas* canvas, const SubGhzPanelModel* model) {
     char text[24];
     snprintf(text, sizeof(text), "%u signal%s", model->count, (model->count == 1) ? "" : "s");
-    ink_header(canvas, model->title, text);
+    ink_header(canvas, model->leaves ? "Leave Read?" : "Clear list?", text);
 
     snprintf(text, sizeof(text), "%u not saved", model->unsaved);
     if(model->saving) {
@@ -377,13 +389,14 @@ void subghz_screen_lose(Canvas* canvas, const SubGhzPanelModel* model) {
         canvas,
         InkGlyphUnknown,
         text,
-        model->text,
+        model->leaves ? "Hold Right to leave" : "Hold Right to clear",
         (model->unsaved == 1) ? "and lose it" : "and lose them");
+    const char* right = model->leaves ? "Exit" : "Clear";
     if(model->hold.down) {
-        ink_keys_hold(canvas, model->info, ink_hold_progress(&model->hold, furi_get_tick()));
+        ink_keys_hold(canvas, right, ink_hold_progress(&model->hold, furi_get_tick()));
     } else {
         // "Clear" leaves less room than "Exit"
-        ink_keys(canvas, "Cancel", (strlen(model->info) > 4) ? "Save" : "Save all", model->info);
+        ink_keys(canvas, "Cancel", model->leaves ? "Save all" : "Save", right);
     }
 }
 

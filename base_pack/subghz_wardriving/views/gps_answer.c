@@ -20,8 +20,8 @@ static const SubGhzGpsAnswer answers[SubGhzGpsStateCount] = {
          false,
          "GPS failed",
          "GPS did not start",
-         "A file of this app is",
-         "missing. Reinstall it"},
+         "Restart the app. If that",
+         "fails, reinstall it"},
     // %u is the pin the module sends to
     [SubGhzGpsStateWaiting] =
         {InkGlyphNone, true, "Waiting", "Waiting for data", "Module TX goes to pin %u", NULL},
@@ -38,7 +38,7 @@ static const SubGhzGpsAnswer answers[SubGhzGpsStateCount] = {
          "Bad data",
          "Can't read the data",
          "The module may use",
-         "another baud rate"},
+         "another baud or Ubox"},
     [SubGhzGpsStateSearching] =
         {InkGlyphNone, true, "Searching", "Looking for satellites", "Best outside, open sky", NULL},
     [SubGhzGpsStateNoPhone] =
@@ -49,7 +49,7 @@ static const SubGhzGpsAnswer answers[SubGhzGpsStateCount] = {
          "Connect the Flipper",
          "in the qUnleashed app"},
     [SubGhzGpsStatePhoneQuiet] =
-        {InkGlyphNone, true, "Waiting", "Waiting for the phone", "It has no position yet", NULL},
+        {InkGlyphNone, true, "Waiting", "Waiting for the phone", "No position from it yet", NULL},
     [SubGhzGpsStatePhoneDenied] =
         {InkGlyphCross,
          false,
@@ -95,6 +95,7 @@ void subghz_gps_answer_draw(
     const SubGhzGpsReport* report,
     const SubGhzGpsSource* source) {
     const SubGhzGpsAnswer* answer = &answers[report->state];
+    const char* title = answer->title;
     const char* line1 = answer->line1;
     const char* line2 = answer->line2;
     char text1[32];
@@ -126,15 +127,17 @@ void subghz_gps_answer_draw(
         (report->state == SubGhzGpsStateUnreadable) &&
         (source->protocol == SubGhzGpsProtocolUbox)) {
         line2 = "another baud or NMEA";
+    } else if(
+        (report->state == SubGhzGpsStateSearching) &&
+        (source->protocol == SubGhzGpsProtocolUbox) && (report->satellites < 0)) {
+        title = "No NAV-PVT yet";
+        line1 = "Turn it on in the module";
     }
 
     if(answer->waiting) {
-        canvas_set_font(canvas, FontPrimary);
-        canvas_draw_str(canvas, 2, 26, answer->title);
+        ink_verdict_text(canvas, 2, 124, title, NULL, line1);
         ink_busy(canvas, 2, 30, 124, furi_get_tick() / 100);
-        canvas_set_font(canvas, FontSecondary);
-        canvas_draw_str(canvas, 2, 47, line1);
     } else {
-        ink_verdict(canvas, answer->glyph, answer->title, line1, line2);
+        ink_verdict(canvas, answer->glyph, title, line1, line2);
     }
 }

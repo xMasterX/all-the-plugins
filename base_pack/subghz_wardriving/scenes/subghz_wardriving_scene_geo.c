@@ -3,8 +3,7 @@
 // The scene state tells whether the signal is from a file, and not from the list
 static void subghz_scene_geo_update(SubGhz* subghz, SubGhzPanelModel* model) {
     if(scene_manager_get_scene_state(subghz->scene_manager, SubGhzSceneGeo)) {
-        model->heard.latitude = subghz_wardriving_txrx_get_latitude(subghz->txrx);
-        model->heard.longitude = subghz_wardriving_txrx_get_longitude(subghz->txrx);
+        model->heard = subghz->file_point;
     } else {
         uint16_t idx;
         // It moves when the signal is heard again
@@ -40,10 +39,6 @@ bool subghz_scene_geo_on_event(void* context, SceneManagerEvent event) {
         subghz_scene_geo_update(subghz, subghz_panel_lock(subghz->panel));
         subghz_panel_unlock(subghz->panel);
         furi_mutex_release(subghz->history_mutex);
-
-        if(!scene_manager_get_scene_state(subghz->scene_manager, SubGhzSceneGeo)) {
-            subghz_rx_tick(subghz);
-        }
     }
     return false;
 }

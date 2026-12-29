@@ -13,6 +13,10 @@
 bool subghz_custom_event_callback(void* context, uint32_t event) {
     furi_assert(context);
     SubGhz* subghz = context;
+    if(event == SubGhzCustomEventAutosave) {
+        subghz_autosave(subghz);
+        return true;
+    }
     return scene_manager_handle_custom_event(subghz->scene_manager, event);
 }
 
@@ -26,6 +30,7 @@ void subghz_tick_event_callback(void* context) {
     furi_assert(context);
     SubGhz* subghz = context;
     scene_manager_handle_tick_event(subghz->scene_manager);
+    subghz_rx_tick(subghz);
 }
 
 SubGhz* subghz_alloc() {
@@ -155,8 +160,6 @@ SubGhz* subghz_alloc() {
     load_ticks = furi_get_tick() - load_ticks;
     FURI_LOG_I(TAG, "Loaded: %ld ms.", load_ticks);
 #endif
-    //Init Error_str
-    subghz->error_str = furi_string_alloc();
     subghz_gps_reload(subghz);
 
     return subghz;
@@ -211,9 +214,6 @@ void subghz_free(SubGhz* subghz) {
     subghz_wardriving_txrx_free(subghz->txrx);
 
     subghz_ignore_list_free(subghz->ignore_list);
-
-    //Error string
-    furi_string_free(subghz->error_str);
 
     // Notifications
     furi_record_close(RECORD_NOTIFICATION);

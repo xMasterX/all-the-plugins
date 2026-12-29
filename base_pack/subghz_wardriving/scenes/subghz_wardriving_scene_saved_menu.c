@@ -18,8 +18,7 @@ void subghz_scene_saved_menu_on_enter(void* context) {
     model->rows = model->count = COUNT_OF(rows);
     model->list.selected =
         scene_manager_get_scene_state(subghz->scene_manager, SubGhzSceneSavedMenu);
-    model->heard.latitude = subghz_wardriving_txrx_get_latitude(subghz->txrx);
-    model->heard.longitude = subghz_wardriving_txrx_get_longitude(subghz->txrx);
+    model->heard = subghz->file_point;
     subghz_panel_set_gps(subghz, model);
     subghz_panel_unlock(subghz->panel);
     furi_string_free(name);

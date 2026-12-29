@@ -33,7 +33,6 @@ bool subghz_scene_save_success_on_event(void* context, SceneManagerEvent event) 
             // Read keeps its list, the other signals there may not be saved yet
             if(!scene_manager_search_and_switch_to_previous_scene(
                    subghz->scene_manager, SubGhzSceneReceiver)) {
-                subghz_rx_key_state_set(subghz, SubGhzRxKeyStateIDLE);
                 scene_manager_search_and_switch_to_previous_scene(
                     subghz->scene_manager, SubGhzSceneSaved);
             }

@@ -7,8 +7,6 @@ typedef enum {
     WorkerEvtRxDone = (1 << 1),
 } WorkerEvtFlags;
 
-#define WORKER_ALL_RX_EVENTS (WorkerEvtStop | WorkerEvtRxDone)
-
 // A message that can be read proves the baud rate, whatever it is about
 static void subghz_gps_uart_message(SubGhzGpsFacts* facts) {
     facts->message_seen = true;
@@ -91,12 +89,14 @@ static void subghz_gps_uart_on_irq_cb(
     }
 }
 
-static void subghz_gps_uart_parse_ubox(SubGhzGPS* subghz_gps, const uint8_t* data, size_t len) {
+static void subghz_gps_uart_ubox_byte(SubGhzGPS* subghz_gps, uint8_t byte) {
     UboxPvt pvt;
-    for(size_t i = 0; i < len; i++) {
-        if(!ubox_rx_byte(&subghz_gps->ubox, data[i], &pvt)) continue;
-        furi_mutex_acquire(subghz_gps->mutex, FuriWaitForever);
-        subghz_gps_uart_message(&subghz_gps->facts);
+    const UboxRxResult result = ubox_rx_byte(&subghz_gps->ubox, byte, &pvt);
+    if(result == UboxRxResultNone) return;
+
+    furi_mutex_acquire(subghz_gps->mutex, FuriWaitForever);
+    subghz_gps_uart_message(&subghz_gps->facts);
+    if(result == UboxRxResultPvt) {
         subghz_gps->facts.satellites = pvt.sats;
         if(pvt.valid) {
             subghz_gps_uart_point(
@@ -104,71 +104,42 @@ static void subghz_gps_uart_parse_ubox(SubGhzGPS* subghz_gps, const uint8_t* dat
                 (SubGhzGeoPoint){pvt.lat * 1e-7f, pvt.lon * 1e-7f},
                 (SubGhzGpsTime){pvt.time_valid ? pvt.hour : -1, pvt.min, pvt.sec});
         }
-        furi_mutex_release(subghz_gps->mutex);
+    }
+    furi_mutex_release(subghz_gps->mutex);
+}
+
+static void subghz_gps_uart_nmea_byte(SubGhzGPS* subghz_gps, char byte) {
+    // Whatever was there before a sentence is garbage
+    if(byte == '$') subghz_gps->line_length = 0;
+    if(byte == '\n') {
+        subghz_gps->line[subghz_gps->line_length] = '\0';
+        subghz_gps->line_length = 0;
+        subghz_gps_uart_parse_nmea(subghz_gps, subghz_gps->line);
+    } else if(subghz_gps->line_length < sizeof(subghz_gps->line) - 1) {
+        subghz_gps->line[subghz_gps->line_length++] = byte;
     }
 }
 
 static int32_t subghz_gps_uart_worker(void* context) {
     SubGhzGPS* subghz_gps = (SubGhzGPS*)context;
 
-    size_t rx_offset = 0;
-
     while(1) {
-        uint32_t events =
-            furi_thread_flags_wait(WORKER_ALL_RX_EVENTS, FuriFlagWaitAny, FuriWaitForever);
+        uint32_t events = furi_thread_flags_wait(
+            WorkerEvtStop | WorkerEvtRxDone, FuriFlagWaitAny, FuriWaitForever);
         furi_check((events & FuriFlagError) == 0);
+        if(events & WorkerEvtStop) break;
 
-        if(events & WorkerEvtStop) {
-            break;
-        }
-
-        if(events & WorkerEvtRxDone) {
-            size_t len = 0;
-            do {
-                // One byte is kept free for the '\0' below
-                len = furi_stream_buffer_receive(
-                    subghz_gps->rx_stream,
-                    subghz_gps->rx_buf + rx_offset,
-                    RX_BUF_SIZE - 1 - rx_offset,
-                    0);
-
-                if(len == 0) continue;
-
+        uint8_t data[32];
+        size_t length;
+        while((length = furi_stream_buffer_receive(subghz_gps->rx_stream, data, sizeof(data), 0)) >
+              0) {
+            for(size_t i = 0; i < length; i++) {
                 if(subghz_gps->protocol == SubGhzGpsProtocolUbox) {
-                    subghz_gps_uart_parse_ubox(subghz_gps, subghz_gps->rx_buf + rx_offset, len);
-                    rx_offset = 0;
-                    continue;
+                    subghz_gps_uart_ubox_byte(subghz_gps, data[i]);
+                } else {
+                    subghz_gps_uart_nmea_byte(subghz_gps, data[i]);
                 }
-
-                rx_offset += len;
-                subghz_gps->rx_buf[rx_offset] = '\0';
-
-                char* current_line = (char*)subghz_gps->rx_buf;
-                while(true) {
-                    while(*current_line == '\0' &&
-                          current_line < (char*)subghz_gps->rx_buf + rx_offset) {
-                        current_line++;
-                    }
-
-                    char* next_line = strchr(current_line, '\n');
-                    if(next_line) {
-                        *next_line = '\0';
-                        subghz_gps_uart_parse_nmea(subghz_gps, current_line);
-                        current_line = next_line + 1;
-                    } else {
-                        if(current_line > (char*)subghz_gps->rx_buf) {
-                            rx_offset = 0;
-                            while(*current_line) {
-                                subghz_gps->rx_buf[rx_offset++] = *(current_line++);
-                            }
-                        }
-                        // No sentence is this long: a buffer full of garbage would leave
-                        // no room to receive, for good
-                        if(rx_offset >= RX_BUF_SIZE - 1) rx_offset = 0;
-                        break;
-                    }
-                }
-            } while(len > 0);
+            }
         }
     }
 
@@ -199,7 +170,7 @@ static void subghz_gps_init(
     subghz_gps->pins = pins;
     ubox_rx_init(&subghz_gps->ubox);
 
-    subghz_gps->rx_stream = furi_stream_buffer_alloc(RX_BUF_SIZE, 1);
+    subghz_gps->rx_stream = furi_stream_buffer_alloc(SUBGHZ_GPS_STREAM_SIZE, 1);
 
     subghz_gps->thread =
         furi_thread_alloc_ex("SubGhzGPSWorker", 1024, subghz_gps_uart_worker, subghz_gps);

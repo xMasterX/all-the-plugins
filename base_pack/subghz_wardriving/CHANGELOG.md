@@ -3,26 +3,36 @@
 New screens, made with [Ink](https://github.com/DarkFlippers/flipper-ink). The scanning screen keeps its look and its meter.
 
 - The app says what GPS is doing and what is wrong with it: on the start menu, in the list, in `Geo` and on a new `GPS` screen (Right in the start menu, or `Config` > `GPS`). Its settings moved there from `Radio Settings` and work at once. If the data of a module cannot be read, `Next baud` tries the next speed.
-- The list shows the serial number of each remote, as the Sub-GHz app does, and how far away you heard it.
-- `Geo` shows the distance and the direction to where you heard a signal, and points there.
+- The list shows the serial number of each remote, or its code if it has none, and how far you are from where you heard it.
+- `Geo` shows how far it is to where you heard a signal, with an arrow. North is up: the arrow does not turn with the Flipper.
 - Hold Right to delete a signal from the list: it is deleted when the bar is full.
 - When you leave `Read`, OK saves all signals, and holding Right leaves without saving. If everything is saved already, the app does not ask.
 - Up and Down go through the signals while one is open.
-- The list shows when a signal was ignored or could not be autosaved.
+- The list shows when a signal was ignored or could not be autosaved, and why the repeater did not send.
+- The app says when it cannot save its settings, and why it cannot open a file. Files with a receive-only frequency open now.
 
-Fixed:
+Fixed in the list and in saving:
 
 - Saving a signal closed `Read` and lost the rest of the list.
 - While a signal was open, a new one could take its place, so `Send`, `Save` and `Geo` used the wrong signal.
+- `Remove Duplicates` could take two different remotes of one protocol for the same one and delete a signal. A repeat without a position also erased the known one.
+- Autosave called a signal saved before it was written, so a full or missing SD card went unnoticed. A failed save could also leave half a file.
+- If the new counter could not be saved after `Emulate`, the saved file was deleted.
+- Holding Back in `Read` left it without asking about unsaved signals.
+
+Fixed in sending and receiving:
+
 - Holding OK in the list sent only a few repeats, and with hopping possibly on the wrong frequency.
 - The app went on sending after you left the screen with OK still held.
-- Autosave called a signal saved before it was written, so a full or missing SD card went unnoticed. A failed save could also leave half a file.
-- A repeat without a position erased the known one ("Remove Duplicates" on).
-- Holding Back in `Read` left it without asking about unsaved signals.
-- The repeater could not be turned on in `Config` once there were signals in the list.
-- A wrong GPS baud rate stopped GPS until the app was restarted, and could crash it.
+- Signals heard while `Config` was open were stored with the wrong frequency and modulation after you changed them there.
+- The repeater could not be turned on in `Config` once there were signals in the list. `Normal` sent for as long as `Short`, and `Short` for as long as `Long`.
+
+Fixed in GPS:
+
+- A wrong baud rate stopped GPS until the app was restarted, and could crash it.
+- With the clock of the Flipper a few seconds off, good positions were dropped, so signals could be stored without one.
+- `Geo` said "0.00m" without a position, and named wrong directions far from the equator.
 - The LED turned green as soon as there were satellites, without a position. Green now means that signals get one.
-- `Geo` said "0.00m" without a position, named wrong directions far from the equator, and dropped good positions if the clock of the Flipper was a few seconds off.
 
 ## 0.2
 

@@ -16,7 +16,6 @@ typedef enum {
     SubGhzSaveStateNone, // only in the list
     SubGhzSaveStateQueued,
     SubGhzSaveStateSaved,
-    SubGhzSaveStateFailed,
 } SubGhzSaveState;
 
 typedef enum {
@@ -72,12 +71,8 @@ uint16_t subghz_wardriving_history_get_repeats(SubGhzHistory* instance, uint16_t
 SubGhzRadioPreset*
     subghz_wardriving_history_get_radio_preset(SubGhzHistory* instance, uint16_t idx);
 
-/** Get history index write 
- * 
- * @param instance  - SubGhzHistory instance
- * @return idx      - current record index  
- */
-uint16_t subghz_wardriving_history_get_item(SubGhzHistory* instance);
+/** How many signals are in the list */
+uint16_t subghz_wardriving_history_get_count(SubGhzHistory* instance);
 
 /** Get type protocol to history[idx]
  * 
@@ -116,13 +111,6 @@ const char* subghz_wardriving_history_get_row_text(SubGhzHistory* instance, uint
  * @param instance - SubGhzHistory instance
  */
 SubGhzHistoryRoom subghz_wardriving_history_get_room(SubGhzHistory* instance);
-
-/** Return last index
- *
- * @param instance - SubGhzHistory instance
- * @return
- */
-uint16_t subghz_wardriving_history_get_last_index(SubGhzHistory* instance);
 
 /** Is this only the next frame of the signal that came last? Ask once per frame, before the calls
  * below

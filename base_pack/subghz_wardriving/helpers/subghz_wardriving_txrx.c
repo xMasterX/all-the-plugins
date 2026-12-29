@@ -241,20 +241,13 @@ void subghz_wardriving_txrx_set_preset(
     SubGhzWarDrivingTxRx* instance,
     const char* preset_name,
     uint32_t frequency,
-    float latitude,
-    float longitude,
     uint8_t* preset_data,
     size_t preset_data_size) {
     furi_assert(instance);
     furi_string_set(instance->preset->name, preset_name);
 
-    instance->latitude = latitude;
-    instance->longitude = longitude;
-
     SubGhzRadioPreset* preset = instance->preset;
     preset->frequency = frequency;
-    // preset->latitude = latitude;
-    // preset->longitude = longitude;
     preset->data = preset_data;
     preset->data_size = preset_data_size;
 }
@@ -345,16 +338,6 @@ const char*
 SubGhzRadioPreset subghz_wardriving_txrx_get_preset(SubGhzWarDrivingTxRx* instance) {
     furi_assert(instance);
     return *instance->preset;
-}
-
-float subghz_wardriving_txrx_get_latitude(SubGhzWarDrivingTxRx* instance) {
-    furi_assert(instance);
-    return instance->latitude;
-}
-
-float subghz_wardriving_txrx_get_longitude(SubGhzWarDrivingTxRx* instance) {
-    furi_assert(instance);
-    return instance->longitude;
 }
 
 static void subghz_wardriving_txrx_begin(SubGhzWarDrivingTxRx* instance, uint8_t* preset_data) {
@@ -924,7 +907,7 @@ void subghz_wardriving_txrx_set_default_preset(SubGhzWarDrivingTxRx* instance, u
         frequency =
             subghz_setting_get_default_frequency(subghz_wardriving_txrx_get_setting(instance));
     }
-    subghz_wardriving_txrx_set_preset(instance, default_modulation, frequency, NAN, NAN, NULL, 0);
+    subghz_wardriving_txrx_set_preset(instance, default_modulation, frequency, NULL, 0);
 }
 
 const char* subghz_wardriving_txrx_set_preset_internal(
@@ -948,7 +931,7 @@ const char* subghz_wardriving_txrx_set_preset_internal(
 
     //Set the Updated Preset.
     subghz_wardriving_txrx_set_preset(
-        instance, preset_name, frequency, NAN, NAN, preset_data, preset_data_size);
+        instance, preset_name, frequency, preset_data, preset_data_size);
 
     return preset_name;
 }

@@ -88,8 +88,6 @@ bool subghz_wardriving_txrx_is_database_loaded(SubGhzWarDrivingTxRx* instance);
  * @param instance Pointer to a SubGhzTxRx
  * @param preset_name Name of preset
  * @param frequency Frequency in Hz
- * @param latitude Latitude in float
- * @param longitude Longitude in float
  * @param preset_data Data of preset
  * @param preset_data_size Size of preset data
  */
@@ -97,8 +95,6 @@ void subghz_wardriving_txrx_set_preset(
     SubGhzWarDrivingTxRx* instance,
     const char* preset_name,
     uint32_t frequency,
-    float latitude,
-    float longitude,
     uint8_t* preset_data,
     size_t preset_data_size);
 
@@ -131,22 +127,6 @@ const char*
  * @return SubGhzRadioPreset Preset
  */
 SubGhzRadioPreset subghz_wardriving_txrx_get_preset(SubGhzWarDrivingTxRx* instance);
-
-/**
- * Get latitude value
- *
- * @param instance Pointer to a SubGhzTxRx
- * @return latitude
-*/
-float subghz_wardriving_txrx_get_latitude(SubGhzWarDrivingTxRx* instance);
-
-/**
- * Get longitude value
- *
- * @param instance Pointer to a SubGhzTxRx
- * @return longitude
-*/
-float subghz_wardriving_txrx_get_longitude(SubGhzWarDrivingTxRx* instance);
 
 /**
  * Start TX CC1101

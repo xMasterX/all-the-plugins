@@ -53,9 +53,6 @@ static void subghz_gps_rpc_poll(void* context) {
 
 SubGhzGPS* subghz_gps_rpc_start(void) {
     SubGhzGPS* subghz_gps = malloc(sizeof(SubGhzGPS));
-    memset(subghz_gps, 0, sizeof(SubGhzGPS));
-
-    subghz_gps->plugin_app = NULL;
     subghz_gps->protocol = SubGhzGpsProtocolRpc;
     subghz_gps->mutex = furi_mutex_alloc(FuriMutexTypeNormal);
     subghz_gps_facts_reset(&subghz_gps->facts, furi_get_tick());

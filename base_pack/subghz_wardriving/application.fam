@@ -9,7 +9,7 @@ App(
     fap_icon="icon.png",
     fap_icon_assets="ex_icons",
     fap_exclude_libs=["gcc"],
-    sources=["*.c", "!helpers/subghz_wardriving_gps.c", "!helpers/minmea.c", "!helpers/ubox.c"],
+    sources=["*.c", "!subghz_wardriving_gps.c", "!minmea.c", "!ubox.c"],
     fap_version="0.3",
     fap_category="Sub-GHz",
 )

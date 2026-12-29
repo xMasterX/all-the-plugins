@@ -44,25 +44,10 @@ typedef enum {
 
 /** SubGhzRxKeyState state */
 typedef enum {
-    SubGhzRxKeyStateIDLE,
-    SubGhzRxKeyStateNoSave,
-    SubGhzRxKeyStateNeedSave,
-    SubGhzRxKeyStateBack,
+    SubGhzRxKeyStateIDLE, // the next Read starts anew
     SubGhzRxKeyStateStart,
-    SubGhzRxKeyStateAddKey,
-    SubGhzRxKeyStateExit,
-    SubGhzRxKeyStateTX,
+    SubGhzRxKeyStateTX, // the repeater sends
 } SubGhzRxKeyState;
-
-/** SubGhzLoadKeyState state */
-typedef enum {
-    SubGhzLoadKeyStateUnknown,
-    SubGhzLoadKeyStateOK,
-    SubGhzLoadKeyStateParseErr,
-    SubGhzLoadKeyStateOnlyRx,
-    SubGhzLoadKeyStateUnsuportedFreq,
-    SubGhzLoadKeyStateProtocolDescriptionErr,
-} SubGhzLoadKeyState;
 
 /** SubGhzLock */
 typedef enum {
@@ -77,13 +62,6 @@ typedef enum {
     SubGhzViewIdTextInput,
     SubGhzViewIdVariableItemList,
 } SubGhzViewId;
-
-/** SubGhz load type file */
-typedef enum {
-    SubGhzLoadTypeFileNoLoad,
-    SubGhzLoadTypeFileKey,
-    SubGhzLoadTypeFileRaw,
-} SubGhzLoadTypeFile;
 
 /** SubGhz Repeater */
 typedef enum {
