@@ -95,7 +95,7 @@ void subghz_wardriving_last_settings_load(SubGhzLastSettings* instance, size_t p
     instance->frequency = SUBGHZ_LAST_SETTING_DEFAULT_FREQUENCY;
     instance->preset_index = SUBGHZ_LAST_SETTING_DEFAULT_PRESET;
 
-    // See bin_raw_value in scenes/subghz_wardriving_scene_receiver_config.c
+    // See bin_raw_value in settings/subghz_wardriving_settings_config.c
     instance->filter = SubGhzProtocolFlag_Decodable;
     instance->rssi = SUBGHZ_RAW_THRESHOLD_MIN;
     instance->hopping_threshold = -90.0f;

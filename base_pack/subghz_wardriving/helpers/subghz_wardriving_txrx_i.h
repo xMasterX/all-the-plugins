@@ -17,8 +17,7 @@ struct SubGhzWarDrivingTxRx {
     uint8_t hopper_timeout;
     uint8_t hopper_idx_frequency;
     bool is_database_loaded;
-    // The Bin RAW decoder got RSSI, so it may have taken its 10K. Only a release of the pipeline
-    // gives them back
+    // The Bin RAW decoder got RSSI, so it may hold 10K
     bool bin_raw_fed;
     SubGhzHopperState hopper_state;
 

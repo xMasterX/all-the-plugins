@@ -97,7 +97,7 @@ bool subghz_scene_need_saving_on_event(void* context, SceneManagerEvent event) {
             subghz_scene_need_saving_go_on(subghz);
             return true;
         }
-        // Behind "Clear list?" new ones still come in
+        // Behind "Clear list?" new ones can still come in
         furi_mutex_acquire(subghz->history_mutex, FuriWaitForever);
         subghz_scene_need_saving_count(subghz, subghz_panel_lock(subghz->panel));
         subghz_panel_unlock(subghz->panel);

@@ -17,7 +17,10 @@ enum SubGhzSettingIndex {
     SubGhzSettingIndexSound,
     SubGhzSettingIndexResetToDefault,
     SubGhzSettingIndexLock,
+    SubGhzSettingIndexRssiThreshold,
+    SubGhzSettingIndexCount,
 };
+_Static_assert(SubGhzSettingIndexCount <= 16, "Take the memory for more rows in subghz_alloc()");
 
 #define RAW_THRESHOLD_RSSI_COUNT 11
 static const char* const raw_threshold_rssi_text[RAW_THRESHOLD_RSSI_COUNT] = {
@@ -108,7 +111,7 @@ static void subghz_settings_config_show_frequency(SubGhz* subghz, VariableItem* 
 }
 
 // RX goes on behind this screen: restart it, or the next signal is stored with settings that the
-// radio does not use yet. With the list nearly full it waits for Read
+// radio does not use yet. If it was stopped for lack of memory, it stays off
 static void subghz_settings_config_rx_restart(SubGhz* subghz) {
     if(subghz->state_notifications != SubGhzNotificationStateIDLE) subghz_rx_restart(subghz);
 }
@@ -120,6 +123,8 @@ static void subghz_settings_config_set_frequency(VariableItem* item) {
 
     if(!subghz->last_settings->enable_hopping) {
         subghz->last_settings->frequency = subghz_setting_get_frequency(setting, index);
+        // This row starts from it, and RX, which sets it too, may be off
+        subghz_setting_set_default_frequency(setting, subghz->last_settings->frequency);
         subghz_settings_config_show_frequency(subghz, item);
         subghz_settings_config_rx_restart(subghz);
     } else {
@@ -164,7 +169,6 @@ static void subghz_settings_config_set_bin_raw(VariableItem* item) {
 
     variable_item_set_current_value_text(item, combobox_text[index]);
     subghz->last_settings->filter = bin_raw_value[index];
-    subghz_filter_apply(subghz);
 }
 
 // The repeater needs it on
@@ -203,7 +207,6 @@ static void subghz_settings_config_set_repeater(VariableItem* item) {
 
     variable_item_set_current_value_text(item, repeater_text[index]);
     subghz->last_settings->repeater_state = index;
-    subghz_filter_apply(subghz);
     subghz_settings_config_show_bin_raw(
         subghz, variable_item_list_get(subghz->variable_item_list, SubGhzSettingIndexBinRAW));
 }
@@ -266,7 +269,7 @@ static void subghz_settings_config_enter_callback(void* context, uint32_t index)
     default:
         return;
     }
-    subghz_settings_config_leave(subghz, 0, SubGhzCustomEventSceneSettingBack);
+    view_dispatcher_send_custom_event(subghz->view_dispatcher, SubGhzCustomEventSceneSettingBack);
 }
 
 void subghz_settings_config(SubGhz* subghz) {

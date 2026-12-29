@@ -11,7 +11,7 @@ New screens, made with [Ink](https://github.com/DarkFlippers/flipper-ink). The s
 - The list shows when a signal was ignored or could not be autosaved, and why the repeater did not send.
 - The app says when it cannot save its settings, why it cannot open a file and why it did not send. Files with a receive-only frequency open now.
 - If the external radio module comes loose, the app says so and goes on with the internal radio.
-- `Config`, `Radio Settings` and the settings of `GPS` only take memory while they are open, so more signals fit in the list. If the list is nearly full, `Read` does not receive while one of them is open.
+- `Config`, `Radio Settings` and the settings of `GPS` are only loaded while they are open, which saves memory. If the list is nearly full, `Read` does not receive meanwhile.
 
 Fixed in the list and in saving:
 
@@ -31,7 +31,7 @@ Fixed in sending and receiving:
 - The app went on sending after you left the screen with OK still held.
 - Signals heard while `Config` was open were stored with the wrong frequency and modulation after you changed them there.
 - With the repeater on, many signals in a short time could hang the app, and with hopping it could repeat on the wrong frequency.
-- `Bin RAW` kept 10 KB of memory after you switched it off, until you left `Read`.
+- After you switched `Bin RAW` off, it kept 10 KB of memory until you left `Read`. Now it only does while the list has `BinRAW` signals.
 - The repeater could not be turned on in `Config` once there were signals in the list. `Normal` was as short as `Short` should be, and `Short` as long as `Long`.
 
 Fixed in GPS:

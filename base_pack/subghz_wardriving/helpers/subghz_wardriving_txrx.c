@@ -110,9 +110,25 @@ static void subghz_wardriving_txrx_module_power(bool on) {
     furi_record_close(RECORD_POWER);
 }
 
+static void subghz_wardriving_txrx_receiver_alloc(SubGhzWarDrivingTxRx* instance) {
+    instance->receiver = subghz_receiver_alloc_init(instance->environment);
+    subghz_receiver_set_filter(instance->receiver, instance->filter);
+    subghz_receiver_set_rx_callback(
+        instance->receiver, instance->rx_callback, instance->rx_callback_context);
+    subghz_wardriving_worker_set_context(instance->worker, instance->receiver);
+}
+
+static void subghz_wardriving_txrx_receiver_free(SubGhzWarDrivingTxRx* instance) {
+    subghz_receiver_free(instance->receiver);
+    instance->receiver = NULL;
+    // Pointed into a decoder slot that is now gone.
+    instance->decoder_result = NULL;
+    instance->bin_raw_fed = false;
+}
+
 /**
- * The RX pipeline is the app's heap hog: the worker holds a 16K sample stream
- * plus its own thread stack (~19K), the receiver instantiates every protocol
+ * The RX pipeline is the app's heap hog: the worker holds an 8K sample stream
+ * plus its own thread stack (~10K), the receiver instantiates every protocol
  * decoder in the registry (~17K) and the environment carries the keeloq
  * keystore (~4K). None of it is needed while the user sits in a menu or in the
  * file browser, so it is allocated on demand and released again by
@@ -121,10 +137,6 @@ static void subghz_wardriving_txrx_module_power(bool on) {
 static void subghz_wardriving_txrx_rx_pipeline_alloc(SubGhzWarDrivingTxRx* instance) {
     furi_assert(instance);
     if(instance->receiver) return;
-
-    // The worker first: it needs 16K in one piece, and with a list next to it only the place that
-    // it had before is sure to be that big
-    instance->worker = subghz_wardriving_worker_alloc();
 
     instance->environment = subghz_environment_alloc();
     subghz_environment_load_keystore(instance->environment, SUBGHZ_KEYSTORE_DIR_NAME);
@@ -136,16 +148,13 @@ static void subghz_wardriving_txrx_rx_pipeline_alloc(SubGhzWarDrivingTxRx* insta
     subghz_environment_set_protocol_registry(
         instance->environment, (void*)&subghz_protocol_registry);
 
-    instance->receiver = subghz_receiver_alloc_init(instance->environment);
-    subghz_receiver_set_filter(instance->receiver, instance->filter);
-    subghz_receiver_set_rx_callback(
-        instance->receiver, instance->rx_callback, instance->rx_callback_context);
-
+    instance->worker = subghz_wardriving_worker_alloc();
     subghz_wardriving_worker_set_overrun_callback(
         instance->worker, (SubGhzWarDrivingWorkerOverrunCallback)subghz_receiver_reset);
     subghz_wardriving_worker_set_pair_callback(
         instance->worker, (SubGhzWarDrivingWorkerPairCallback)subghz_receiver_decode);
-    subghz_wardriving_worker_set_context(instance->worker, instance->receiver);
+
+    subghz_wardriving_txrx_receiver_alloc(instance);
 }
 
 void subghz_wardriving_txrx_rx_pipeline_release(SubGhzWarDrivingTxRx* instance) {
@@ -157,13 +166,17 @@ void subghz_wardriving_txrx_rx_pipeline_release(SubGhzWarDrivingTxRx* instance) 
 
     subghz_wardriving_worker_free(instance->worker);
     instance->worker = NULL;
-    subghz_receiver_free(instance->receiver);
-    instance->receiver = NULL;
+    subghz_wardriving_txrx_receiver_free(instance);
     subghz_environment_free(instance->environment);
     instance->environment = NULL;
-    // Pointed into a decoder slot that is now gone.
-    instance->decoder_result = NULL;
-    instance->bin_raw_fed = false;
+}
+
+void subghz_wardriving_txrx_receiver_renew(SubGhzWarDrivingTxRx* instance) {
+    furi_assert(instance);
+    furi_assert(instance->receiver);
+    subghz_wardriving_txrx_stop(instance);
+    subghz_wardriving_txrx_receiver_free(instance);
+    subghz_wardriving_txrx_receiver_alloc(instance);
 }
 
 SubGhzWarDrivingTxRx* subghz_wardriving_txrx_alloc(void) {

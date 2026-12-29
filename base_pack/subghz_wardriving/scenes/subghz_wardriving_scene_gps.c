@@ -15,6 +15,12 @@ void subghz_scene_gps_on_enter(void* context) {
     SubGhz* subghz = context;
     subghz_panel_set_gps(subghz, subghz_panel_open(subghz->panel, subghz_screen_gps));
     subghz_panel_unlock(subghz->panel);
+
+    // The settings may have stopped RX for their memory, and they are closed now
+    if((subghz->state_notifications == SubGhzNotificationStateIDLE) &&
+       scene_manager_has_previous_scene(subghz->scene_manager, SubGhzSceneReceiver)) {
+        subghz_rx_restart(subghz);
+    }
     view_dispatcher_switch_to_view(subghz->view_dispatcher, SubGhzViewIdPanel);
 }
 

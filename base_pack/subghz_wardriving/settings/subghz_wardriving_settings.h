@@ -17,7 +17,7 @@ typedef enum {
     SubGhzSettingsCount,
 } SubGhzSettings;
 
-/** Add the rows of a screen to variable_item_list. The entry point of the plugin is an array of
+/** Add the rows of a screen, at most 16, to variable_item_list. The entry point of the plugin is an array of
  * these, index == SubGhzSettings */
 typedef void (*SubGhzSettingsFill)(SubGhz* subghz);
 

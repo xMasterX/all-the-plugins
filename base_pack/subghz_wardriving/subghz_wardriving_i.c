@@ -289,14 +289,6 @@ bool subghz_bin_raw_is_on(SubGhz* subghz) {
            (subghz->last_settings->filter & SubGhzProtocolFlag_BinRAW);
 }
 
-void subghz_filter_apply(SubGhz* subghz) {
-    furi_assert(subghz);
-    subghz_wardriving_txrx_receiver_set_filter(
-        subghz->txrx,
-        subghz_bin_raw_is_on(subghz) ? (SubGhzProtocolFlag_Decodable | SubGhzProtocolFlag_BinRAW) :
-                                       SubGhzProtocolFlag_Decodable);
-}
-
 void subghz_settings_save(SubGhz* subghz) {
     furi_assert(subghz);
     if(!subghz_wardriving_last_settings_save(subghz->last_settings)) {

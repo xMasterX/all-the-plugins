@@ -26,7 +26,6 @@
 #include "subghz_wardriving_last_settings.h"
 
 #include <gui/modules/variable_item_list.h>
-#include <flipper_application/api_hashtable/api_hashtable.h>
 #include <flipper_application/plugins/composite_resolver.h>
 #include <lib/toolbox/path.h>
 
@@ -151,8 +150,9 @@ bool subghz_list_is_full(SubGhz* subghz);
  * signal level, so nothing else would tell. Called on every tick */
 void subghz_radio_tick(SubGhz* subghz);
 
-/** The LED and the next frequency. Receiving goes on behind the screens that are opened from Read.
- * Called on every tick, does nothing while the radio is off or sends */
+/** The LED and the next frequency. Receiving goes on behind the screens that are opened from Read,
+ * unless the settings need the memory. Called on every tick, does nothing while the radio is off or
+ * sends */
 void subghz_rx_tick(SubGhz* subghz);
 
 SubGhzGpsReport subghz_gps_get_report(SubGhz* subghz);
@@ -162,9 +162,6 @@ void subghz_gps_reload(SubGhz* subghz);
 
 /** Set by the user, or needed by the repeater: it repeats what no decoder knows as well */
 bool subghz_bin_raw_is_on(SubGhz* subghz);
-
-/** Decode what is set. Call it after a change of Bin RAW or of the repeater */
-void subghz_filter_apply(SubGhz* subghz);
 
 /** Write the settings, and say so if that fails */
 void subghz_settings_save(SubGhz* subghz);

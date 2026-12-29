@@ -118,7 +118,11 @@ static void subghz_scene_receiver_store(SubGhz* subghz, SubGhzProtocolDecoderBas
     bool stored = subghz->last_settings->remove_duplicates && !repeater &&
                   subghz_wardriving_history_merge(history, decoder_base, &preset, here);
     if(!stored) {
-        if(ring) lost = subghz_scene_receiver_delete_old_signals(subghz, type);
+        // Not to make up for the memory that an open settings screen takes: in Read they still fit
+        if(ring &&
+           !(subghz->settings_plugin && subghz_wardriving_history_needs_heap(history, type))) {
+            lost = subghz_scene_receiver_delete_old_signals(subghz, type);
+        }
         stored = subghz_wardriving_history_add_to_history(history, decoder_base, &preset, here);
         if(!stored) lost = true;
     }
@@ -184,6 +188,17 @@ static void subghz_scene_add_to_history_callback(
     subghz_receiver_reset(receiver);
 }
 
+// Opening such a signal needs a part of the 10K that its decoder holds, and could not get that back
+// from a full heap. Called with history_mutex held
+static bool subghz_scene_receiver_has_bin_raw(SubGhzHistory* history) {
+    for(uint16_t i = 0; i < subghz_wardriving_history_get_count(history); i++) {
+        if(subghz_wardriving_history_get_type_protocol(history, i) == SubGhzProtocolTypeBinRAW) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void subghz_scene_receiver_on_enter(void* context) {
     SubGhz* subghz = context;
     const bool start = subghz->rx_key_state == SubGhzRxKeyStateIDLE;
@@ -195,7 +210,11 @@ void subghz_scene_receiver_on_enter(void* context) {
         subghz->rx_key_state = SubGhzRxKeyStateStart;
     }
 
-    subghz_filter_apply(subghz);
+    const bool bin_raw = subghz_bin_raw_is_on(subghz);
+    subghz_wardriving_txrx_receiver_set_filter(
+        subghz->txrx,
+        bin_raw ? (SubGhzProtocolFlag_Decodable | SubGhzProtocolFlag_BinRAW) :
+                  SubGhzProtocolFlag_Decodable);
 
     // RX can still be running here, when this scene is returned to from a signal or from Config
     furi_mutex_acquire(subghz->history_mutex, FuriWaitForever);
@@ -208,6 +227,8 @@ void subghz_scene_receiver_on_enter(void* context) {
         subghz_view_receiver_set_selected(subghz->subghz_receiver, subghz->open_id);
         subghz->open_id = 0;
     }
+    const bool bin_raw_idle = subghz->txrx->bin_raw_fed && !bin_raw &&
+                              !subghz_scene_receiver_has_bin_raw(subghz->history);
     furi_mutex_release(subghz->history_mutex);
 
     subghz_view_receiver_set_callback(
@@ -232,10 +253,7 @@ void subghz_scene_receiver_on_enter(void* context) {
     if(!subghz->timer)
         subghz->timer = furi_timer_alloc(repeater_stop_callback, FuriTimerTypeOnce, subghz);
 
-    if(subghz->txrx->bin_raw_fed && !subghz_bin_raw_is_on(subghz)) {
-        subghz_radio_stop(subghz);
-        subghz_wardriving_txrx_rx_pipeline_release(subghz->txrx);
-    }
+    if(bin_raw_idle) subghz_wardriving_txrx_receiver_renew(subghz->txrx);
     subghz_rx_restart(subghz);
 
     furi_mutex_acquire(subghz->history_mutex, FuriWaitForever);
@@ -421,7 +439,7 @@ bool subghz_scene_receiver_on_event(void* context, SceneManagerEvent event) {
 
 void subghz_scene_receiver_on_exit(void* context) {
     SubGhz* subghz = context;
-    // Not every scene ends a repeat or a send, so neither may outlive this one. RX goes on behind
+    // Not every scene ends a repeat or a send, so neither may outlive this one. RX may go on behind
     // the next
     subghz_scene_receiver_repeater_stop(subghz);
     subghz_signal_stop(subghz);

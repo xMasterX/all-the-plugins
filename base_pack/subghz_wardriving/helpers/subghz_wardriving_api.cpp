@@ -10,7 +10,6 @@ extern "C" {
 // The build does not notice if a function that the plugin calls is missing here
 static constexpr auto subghz_wardriving_api_table = sort(create_array_t<sym_entry>(
     API_METHOD(subghz_bin_raw_is_on, bool, (SubGhz*)),
-    API_METHOD(subghz_filter_apply, void, (SubGhz*)),
     API_METHOD(subghz_format_frequency, void, (uint32_t, char*, size_t)),
     API_METHOD(subghz_rx_restart, void, (SubGhz*)),
     API_METHOD(subghz_wardriving_history_get_unsaved, uint16_t, (SubGhzHistory*)),

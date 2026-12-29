@@ -1,15 +1,12 @@
 #include "../settings/subghz_wardriving_settings.h"
 #include "../helpers/subghz_wardriving_api.h"
-#include "../helpers/subghz_wardriving_txrx_i.h"
 
 #include <loader/firmware_api/firmware_api.h>
 
-#define TAG "SubGhzWarDrivingSettings"
-
 #define PLUGIN_PATH APP_ASSETS_PATH("plugins/" SUBGHZ_SETTINGS_PLUGIN_APP_ID ".fal")
 
-// The plugin and the rows. An allocation that does not fit reboots the Flipper
-#define PLUGIN_BLOCK (6 * 1024)
+// The plugin and the rows, 7K at the peak. An allocation that does not fit reboots the Flipper
+#define PLUGIN_BLOCK (7 * 1024)
 #define PLUGIN_HEAP  (10 * 1024)
 
 static bool subghz_settings_has_room(void) {
@@ -33,30 +30,29 @@ static const SubGhzSettingsFill* subghz_settings_load(SubGhz* subghz) {
         SUBGHZ_SETTINGS_PLUGIN_VERSION,
         composite_api_resolver_get(subghz->settings_api));
 
-    const PluginManagerError error =
-        plugin_manager_load_single(subghz->settings_plugin, PLUGIN_PATH);
-    if(error == PluginManagerErrorNone) return plugin_manager_get_ep(subghz->settings_plugin, 0);
-
-    FURI_LOG_E(TAG, "Cannot load the plugin: %d", error);
+    if(plugin_manager_load_single(subghz->settings_plugin, PLUGIN_PATH) ==
+       PluginManagerErrorNone) {
+        return plugin_manager_get_ep(subghz->settings_plugin, 0);
+    }
     subghz_settings_unload(subghz);
     return NULL;
 }
 
 static void subghz_settings_on_enter(SubGhz* subghz, SubGhzSettings screen) {
-    // A signal that comes in now would take the memory that was just checked
-    bool receives = subghz->txrx->txrx_state == SubGhzTxRxStateRx;
-    if(receives) subghz_radio_stop(subghz);
+    // A signal that comes in now would take the memory that is checked next
+    bool receives = subghz->state_notifications != SubGhzNotificationStateIDLE;
+    subghz_radio_stop(subghz);
 
-    if(!subghz_settings_has_room()) {
-        // The list is nearly full. Borrow what is held for the next send, and let RX wait for Read:
-        // a new signal could sit in that memory for good
+    bool room = subghz_settings_has_room();
+    if(!room) {
+        // The list is nearly full. Borrow what is held for the next send, and leave RX off: a new
+        // signal could sit in that memory for good
         subghz_wardriving_txrx_tx_block_drop();
         receives = false;
+        room = subghz_settings_has_room();
     }
-    const bool room = subghz_settings_has_room();
     const SubGhzSettingsFill* fill = room ? subghz_settings_load(subghz) : NULL;
     if(!fill) {
-        subghz_wardriving_txrx_tx_block_take_back();
         dialog_message_show_storage_error(
             subghz->dialogs,
             room ? "Cannot open\nsettings" : "Cannot open\nsettings:\nmemory full");
@@ -65,19 +61,12 @@ static void subghz_settings_on_enter(SubGhz* subghz, SubGhzSettings screen) {
         return;
     }
     fill[screen](subghz);
-
-    // Nor may this screen make a new signal cost more of the old ones than in Read
-    if(subghz->last_settings->delete_old_signals &&
-       subghz_wardriving_history_needs_heap(
-           subghz->history,
-           subghz_bin_raw_is_on(subghz) ? SubGhzProtocolTypeBinRAW : SubGhzProtocolTypeStatic)) {
-        receives = false;
-    }
     if(receives) subghz_rx_restart(subghz);
     view_dispatcher_switch_to_view(subghz->view_dispatcher, SubGhzViewIdVariableItemList);
 }
 
-static bool subghz_settings_on_event(SubGhz* subghz, SceneManagerEvent event) {
+static bool subghz_settings_on_event(void* context, SceneManagerEvent event) {
+    SubGhz* subghz = context;
     if(event.type != SceneManagerEventTypeCustom) return false;
 
     switch(event.event) {
@@ -100,7 +89,8 @@ static void subghz_settings_no_enter_callback(void* context, uint32_t index) {
     UNUSED(index);
 }
 
-static void subghz_settings_on_exit(SubGhz* subghz) {
+static void subghz_settings_on_exit(void* context) {
+    SubGhz* subghz = context;
     if(!subghz->settings_plugin) return;
     // The list keeps this one after a reset, and it is in the plugin
     variable_item_list_set_enter_callback(
@@ -108,42 +98,30 @@ static void subghz_settings_on_exit(SubGhz* subghz) {
     variable_item_list_set_selected_item(subghz->variable_item_list, 0);
     variable_item_list_reset(subghz->variable_item_list);
     subghz_settings_unload(subghz);
-    subghz_wardriving_txrx_tx_block_take_back();
+    // Not next to the radio thread, which changes the block for each new signal
+    if(subghz->state_notifications == SubGhzNotificationStateIDLE) {
+        subghz_wardriving_txrx_tx_block_take_back();
+    }
     subghz_settings_save(subghz);
 }
 
-void subghz_scene_receiver_config_on_enter(void* context) {
-    subghz_settings_on_enter(context, SubGhzSettingsConfig);
-}
+// Only on_enter differs, so the scene table takes the shared handlers directly
+#define SUBGHZ_SETTINGS_SCENE(name, screen)                                     \
+    void subghz_scene_##name##_on_enter(void* context) {                        \
+        subghz_settings_on_enter(context, screen);                              \
+    }                                                                           \
+    bool subghz_scene_##name##_on_event(void* context, SceneManagerEvent event) \
+        __attribute__((alias("subghz_settings_on_event")));
 
-bool subghz_scene_receiver_config_on_event(void* context, SceneManagerEvent event) {
-    return subghz_settings_on_event(context, event);
-}
+SUBGHZ_SETTINGS_SCENE(receiver_config, SubGhzSettingsConfig)
+void subghz_scene_receiver_config_on_exit(void* context)
+    __attribute__((alias("subghz_settings_on_exit")));
 
-void subghz_scene_receiver_config_on_exit(void* context) {
-    subghz_settings_on_exit(context);
-}
+SUBGHZ_SETTINGS_SCENE(radio_settings, SubGhzSettingsRadio)
+void subghz_scene_radio_settings_on_exit(void* context)
+    __attribute__((alias("subghz_settings_on_exit")));
 
-void subghz_scene_radio_settings_on_enter(void* context) {
-    subghz_settings_on_enter(context, SubGhzSettingsRadio);
-}
-
-bool subghz_scene_radio_settings_on_event(void* context, SceneManagerEvent event) {
-    return subghz_settings_on_event(context, event);
-}
-
-void subghz_scene_radio_settings_on_exit(void* context) {
-    subghz_settings_on_exit(context);
-}
-
-void subghz_scene_gps_settings_on_enter(void* context) {
-    subghz_settings_on_enter(context, SubGhzSettingsGps);
-}
-
-bool subghz_scene_gps_settings_on_event(void* context, SceneManagerEvent event) {
-    return subghz_settings_on_event(context, event);
-}
-
+SUBGHZ_SETTINGS_SCENE(gps_settings, SubGhzSettingsGps)
 void subghz_scene_gps_settings_on_exit(void* context) {
     subghz_settings_on_exit(context);
     // Not before the plugin is gone: a source needs memory as well

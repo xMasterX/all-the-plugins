@@ -65,7 +65,7 @@ SubGhzWarDrivingTxRx* subghz_wardriving_txrx_alloc(void);
 void subghz_wardriving_txrx_free(SubGhzWarDrivingTxRx* instance);
 
 /**
- * Release the RX pipeline (worker, receiver and environment, ~40K) until it is
+ * Release the RX pipeline (worker, receiver and environment, ~31K) until it is
  * needed again. A no-op while TX/RX is running, and safe to call at any time:
  * the pipeline is transparently rebuilt by the first call that needs it.
  *
@@ -75,6 +75,9 @@ void subghz_wardriving_txrx_free(SubGhzWarDrivingTxRx* instance);
  * @param instance Pointer to a SubGhzTxRx
  */
 void subghz_wardriving_txrx_rx_pipeline_release(SubGhzWarDrivingTxRx* instance);
+
+/** Stop RX and make the decoders anew. The one of Bin RAW gives its 10K back only with this */
+void subghz_wardriving_txrx_receiver_renew(SubGhzWarDrivingTxRx* instance);
 
 /**
  * Check if the database is loaded
