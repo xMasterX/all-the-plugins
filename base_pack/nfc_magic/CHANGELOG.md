@@ -1,5 +1,34 @@
 # Changelog
 
+## 2.6
+
+### Changed
+
+- **New look.** The menus, scan, questions, progress and results are drawn with the
+  [Ink](https://github.com/DarkFlippers/flipper-ink) UI kit. The keyboard, the byte editor, the file
+  list and the long info pages stay as they were.
+- **A result stays until you leave it.** It names the card, the file and the UID, and **Finish** goes to
+  the start menu. After a failure OK is **Retry**, and Back goes to the card's menu.
+- **What can't be undone has to be held.** Hold Right to wipe a card, to reset a Gen 4 card, to set its
+  password, to use a password on an Ultralight, or to try gen1 on an NfcV card. A wipe of a
+  Gen 1, Gen 2 or Gen 4 card used to start without a question. A plain write still takes one press.
+- **All warnings before a write are on one screen**, with the number of blocks that keep their old data.
+  Hold OK to write anyway.
+- **Write, Wipe and Dump count the blocks** on every type of card.
+- **A partial write or wipe says how many blocks are left and why.** Details lists them by sector: no
+  key, locked, refused by the card, or not in the file.
+
+### Fixed
+
+- **A card removed during a Gen 2, MIFARE Classic or USCUID-UL write or wipe is reported.** The app used
+  to wait for it forever. After about 2 seconds it now shows how far it got. (#252)
+- **Back really leaves a running Gen 2 or MIFARE Classic write or wipe.** It used to land on the
+  warnings, which could start the write again from block 0. (#253)
+- **Blocks that a file lacks are left alone.** The NFC app also saves a MIFARE Classic card whose keys it
+  did not all find. Gen 1 and Gen 4 wrote those blocks as zeros, keys and access bits included, which
+  leaves a sector that no reader can open. The app now counts them before and after the write, and
+  refuses a file without a single block.
+
 ## 2.5
 
 ### Added
