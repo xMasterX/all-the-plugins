@@ -38,6 +38,7 @@ bool nfc_magic_scene_iso15693_get_info_on_event(void* context, SceneManagerEvent
             // Keep the read result in the app so the info scene still has it after the
             // poller is freed in on_exit.
             iso15693_3_copy(app->iso15693_data, iso15693_poller_get_data(app->iso15693_poller));
+            iso15693_poller_get_result(app->iso15693_poller, &app->iso15693_result);
             scene_manager_next_scene(app->scene_manager, NfcMagicSceneIso15693Info);
             consumed = true;
         } else if(event.event == NfcMagicCustomEventIso15693CardDetectFailed) {

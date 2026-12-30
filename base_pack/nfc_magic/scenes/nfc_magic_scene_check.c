@@ -22,11 +22,19 @@ bool nfc_magic_scene_check_on_event(void* context, SceneManagerEvent event) {
     bool consumed = false;
 
     if(event.type == SceneManagerEventTypeCustom) {
-        if(event.event == NfcMagicCustomEventWorkerSuccess) {
-            scene_manager_next_scene(instance->scene_manager, NfcMagicSceneMagicInfo);
-            consumed = true;
-        } else if(event.event == NfcMagicCustomEventWorkerFail) {
-            scene_manager_next_scene(instance->scene_manager, NfcMagicSceneNotMagic);
+        const bool is_magic = (event.event == NfcMagicCustomEventWorkerSuccess);
+        if(is_magic || event.event == NfcMagicCustomEventWorkerFail) {
+            // With the wrong password a Gen 4 card answers like an ordinary one, so after a password was
+            // typed any other name for the card would be misleading, on the next screen's title too.
+            if(!(is_magic && instance->protocol == NfcMagicProtocolGen4) &&
+               scene_manager_has_previous_scene(instance->scene_manager, NfcMagicSceneKeyInput)) {
+                instance->protocol = NfcMagicProtocolGen4;
+                nfc_magic_app_show_fail(instance, NfcMagicFailReasonGen4);
+            } else {
+                scene_manager_next_scene(
+                    instance->scene_manager,
+                    is_magic ? NfcMagicSceneMagicInfo : NfcMagicSceneNotMagic);
+            }
             consumed = true;
         }
     }

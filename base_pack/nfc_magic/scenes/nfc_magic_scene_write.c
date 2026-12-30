@@ -48,17 +48,12 @@ void nfc_magic_scene_write_on_enter(void* context) {
     const bool is_total_known = !instance->write_uid_mode &&
                                 instance->protocol != NfcMagicProtocolUscuidUl &&
                                 instance->protocol != NfcMagicProtocolUscuidUlNotDetected;
-    instance->write_progress_current = 0;
     instance->write_progress_total = is_total_known ? nfc_magic_app_get_source_size(instance) : 0;
     if(nfc_magic_app_is_source_in_pages(instance) && is_total_known) {
         // Of the gaps in a dump, a MIFARE Classic's are passed over and counted, while an Ultralight
         // write ends where they begin
         instance->write_progress_total -= nfc_magic_app_get_source_gaps(instance);
     }
-    instance->write_failed_count = 0;
-    memset(instance->write_failed_bitmap, 0, sizeof(instance->write_failed_bitmap));
-    instance->card_lost = false;
-    instance->gen2_card_changed = false;
 
     nfc_magic_app_show_card_search(instance, true);
     nfc_magic_app_start_job(instance, NfcMagicJobWrite);

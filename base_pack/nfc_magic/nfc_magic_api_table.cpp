@@ -58,8 +58,6 @@ static constexpr auto nfc_magic_api_table = sort(create_array_t<sym_entry>(
     API_METHOD(gen4_free, void, (Gen4*)),
     API_METHOD(gen4_get_config_size_or_max, size_t, (const Gen4*)),
     API_METHOD(gen4_get_configuration_name, const char*, (const Gen4Config*)),
-    API_METHOD(gen4_get_direct_write_mode_name, const char*, (Gen4DirectWriteBlock0Mode)),
-    API_METHOD(gen4_get_shadow_mode_name, const char*, (Gen4ShadowMode)),
     API_METHOD(gen4_get_uid_len_num, const char*, (Gen4UIDLength)),
     API_METHOD(gen4_password_is_set, bool, (const Gen4Password*)),
     API_METHOD(gen4_password_reset, void, (Gen4Password*)),

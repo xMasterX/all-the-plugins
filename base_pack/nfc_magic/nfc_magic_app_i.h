@@ -56,8 +56,6 @@ extern "C" {
 
 #define NFC_MAGIC_APP_NAME_SIZE             22
 #define NFC_MAGIC_APP_TEXT_STORE_SIZE       128
-#define NFC_MAGIC_APP_FOLDER                ANY_PATH("nfc")
-#define NFC_MAGIC_APP_EXTENSION             ".nfc"
 #define NFC_MAGIC_APP_FILENAME_PREFIX       "NFC"
 #define NFC_MAGIC_APP_BYTE_INPUT_STORE_SIZE (4)
 
@@ -67,9 +65,7 @@ enum NfcMagicAppCustomEvent {
     // value would read as another event (a dict attack CardLost as a write's WorkerPartial).
     NfcMagicAppCustomEventReserved = 200,
 
-    NfcMagicAppCustomEventWorkerExit,
     NfcMagicAppCustomEventByteInputDone,
-    NfcMagicAppCustomEventTextInputDone,
     NfcMagicAppCustomEventCardDetected,
     NfcMagicAppCustomEventCardLost,
     NfcMagicAppCustomEventDictAttackDataUpdate,
@@ -160,16 +156,17 @@ typedef enum {
         // switches crash on it.
     NfcMagicIso15693WriteFailReasonNotMagic, // the card kept its UID, so nothing was written
     NfcMagicIso15693WriteFailReasonGen3, // see Iso15693PollerResult: refused before anything was written
-    NfcMagicIso15693WriteFailReasonCardLost, // no card in the field / card removed mid-write
+    NfcMagicIso15693WriteFailReasonCardLost, // the card was removed before the end. When none was found
+        // at all it is NfcMagicFailReasonNoNfcV
     NfcMagicIso15693WriteFailReasonPartial, // clone: UID written but some data blocks failed, the
-        // file held data at a gen1 card's registers, or the AFI/DSFID did not take. wipe: some blocks
-        // would not clear
+        // file held data at a gen1 card's registers, or the AFI or DSFID did not take. wipe: some
+        // blocks would not clear
     // clone OK and nothing lost, but the card carries something the plain Success screen cannot hold.
-    // Any of the survey's three findings -- readable blocks above the source still holding data from
+    // Any of three findings -- readable blocks above the source still holding data from
     // before the clone, a card answering reads past the count it now reports, or a block count or IC
     // reference it goes on reporting that is not the source's -- or a gen1 clone whose file reached
     // 56/57/62/63 with nothing there, where the card has registers in place of the file's blocks.
-    // None is a failure and none is Partial. Why the survey's are kept apart is at
+    // None is a failure and none is Partial. Why the first two are kept apart is at
     // iso15693_poller_survey_above_source.
     NfcMagicIso15693WriteFailReasonCloneComplete,
     NfcMagicIso15693WriteFailReasonOverCapacity, // clone OK, but the file is larger than the card
@@ -181,8 +178,8 @@ typedef enum {
     NfcMagicIso15693WriteFailReasonUidUnexpected, // the UID moved, but to neither the
         // original nor the target. The card IS magic -- an inert tag cannot change its UID -- so it
         // must not share the NotMagic screen. The UID it answers with is in the result.
-    NfcMagicIso15693WriteFailReasonGen1Leftover, // NotMagic, and what the gen1 try wrote to 56/57/62/63,
-        // which were blank, could not be taken back
+    NfcMagicIso15693WriteFailReasonGen1Leftover, // NotMagic, and what the gen1 try wrote to 56/57/62/63
+        // could not be taken back
     NfcMagicIso15693WriteFailReasonUidUnverifiable, // Write UID: the requested UID is the card's own,
         // so nothing was written -- a read-back against a UID the card already has proves nothing
     NfcMagicIso15693WriteFailReasonWipeUidChanged, // wipe: the UID read back afterwards is not the one
@@ -268,7 +265,8 @@ struct NfcMagicApp {
 
     Gen2Poller* gen2_poller;
     bool gen2_poller_is_wipe_mode;
-    bool gen2_card_changed; // the last failed run wrote something: search the keys again on a retry
+    bool gen2_card_changed; // the last failed run wrote something, or may have: search the keys again on
+        // a retry
 
     Gen4Poller* gen4_poller;
     UscuidUlPoller* uscuid_ul_poller;
@@ -276,14 +274,15 @@ struct NfcMagicApp {
     // iso15693_poller_alloc -> nfc_poller_alloc(Iso15693_3) calls nfc_config() on the shared Nfc,
     // and holding that config would make the scanner's first nfc_config() furi_check-fail.
     Iso15693Poller* iso15693_poller;
-    Iso15693_3Data*
-        iso15693_data; // what Info has read, from its search for the card until it is left
-    uint8_t
-        iso15693_target_uid[ISO15693_3_UID_SIZE]; // MSB-first UID to write to a magic ISO15693 card
+    // What Info has read, from its search for the card until it is left
+    Iso15693_3Data* iso15693_data;
+    // MSB-first UID to write to a magic ISO15693 card
+    uint8_t iso15693_target_uid[ISO15693_3_UID_SIZE];
     NfcMagicIso15693Mode iso15693_mode; // which ISO15693 operation its write scene is running
     // Outcome of the last ISO15693 clone, wipe or Write UID, refreshed on every poller event, so
     // mid-run it carries the live progress figures, see blocks_total. See Iso15693PollerResult in
-    // iso15693_poller.h for the per-field meaning and its mode dependence.
+    // iso15693_poller.h for the per-field meaning and its mode dependence. After Info it is that read's
+    // result: failed_bitmap marks the blocks that could not be read.
     Iso15693PollerResult iso15693_result;
 
     Gen4* gen4_data;

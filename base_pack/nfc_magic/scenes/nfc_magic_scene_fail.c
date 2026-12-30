@@ -1,7 +1,7 @@
 #include "../nfc_magic_app_i.h"
 
-// Every operation that ended without its result, but for a clone, wipe or UID write of an NfcV card,
-// which has a scene of its own. The scene state is a NfcMagicFailReason.
+// Every operation that ended without its result. A clone, wipe or UID write of an NfcV card has a scene of
+// its own, and comes here only when no card was found. The scene state is a NfcMagicFailReason.
 
 typedef struct {
     const char* title;
@@ -186,8 +186,9 @@ void nfc_magic_scene_fail_on_enter(void* context) {
     magic_model_set_message(model, InkGlyphCross, text->head, text->line1, text->line2);
     if(instance->gen2_card_changed &&
        (reason == NfcMagicFailReasonWriteCardLost || reason == NfcMagicFailReasonWipeCardLost)) {
-        // No block took its data, but a locked sector had its access bits reset for that
-        strlcpy(model->message.line1, "Access bits changed.", MAGIC_TEXT_SIZE);
+        // No block counts as written, but a locked sector had its access bits reset for that, or the answer
+        // to a write got lost
+        strlcpy(model->message.line1, "It may have changed.", MAGIC_TEXT_SIZE);
     }
     model->left = "Back";
     if(!text->no_retry) model->ok = "Retry";

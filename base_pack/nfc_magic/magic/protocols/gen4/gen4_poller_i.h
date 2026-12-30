@@ -46,7 +46,6 @@ struct Gen4Poller {
 
     Gen4Password password;
 
-    Gen4Password new_password;
     Gen4Config config;
     // Config length this card accepts, 0 until probed. Describes the card, not
     // the contents of config above.

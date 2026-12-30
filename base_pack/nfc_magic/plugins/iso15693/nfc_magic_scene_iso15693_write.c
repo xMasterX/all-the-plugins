@@ -42,6 +42,18 @@ static void
     view_dispatcher_send_custom_event(instance->view_dispatcher, custom_event);
 }
 
+// A retry can end with a Back to the menu or to the questions, and those show the UID of the card.
+static void nfc_magic_scene_iso15693_write_update_card_uid(NfcMagicApp* instance) {
+    const Iso15693PollerResult* result = &instance->iso15693_result;
+    if(result->uid_set || result->uid_unexpected || result->uid_changed ||
+       result->uid_unverifiable) {
+        memcpy(instance->card_uid, result->uid_readback, ISO15693_3_UID_SIZE);
+        instance->card_uid_len = ISO15693_3_UID_SIZE;
+    } else if(result->uid_sent) {
+        instance->card_uid_len = 0; // the card left before it could be asked
+    }
+}
+
 // Every ISO15693 outcome but a plain Success ends on the same result screen, told which one it is
 // through its scene state.
 static void nfc_magic_scene_iso15693_write_show_result(
@@ -70,19 +82,13 @@ static void nfc_magic_scene_iso15693_write_show_progress(NfcMagicApp* instance) 
 static void nfc_magic_scene_iso15693_write_show_success(NfcMagicApp* instance) {
     const Iso15693PollerResult* result = &instance->iso15693_result;
     const bool is_write_uid = (instance->iso15693_mode == NfcMagicIso15693ModeWriteUid);
-    // Three ISO15693 successes carry information the plain success screen has nowhere to
-    // put: a clone whose file was larger than the card (empty over-capacity, no data lost),
-    // a clone that ends with a note -- the survey's three findings, or a gen1 card whose
-    // four register addresses the file reached with nothing there, all listed at
-    // NfcMagicIso15693WriteFailReasonCloneComplete -- and any wipe, whose sweep length is
-    // measured, so a run that stopped short of the card's claim and one that covered it
-    // would otherwise look the same. All three go to the result screen. The notes' test
-    // below has five terms for four findings, because the card's reported block count and
-    // IC reference are recorded separately. It has no mode term: a wipe never sets these
-    // fields.
+    // Three ISO15693 successes carry information the plain success screen has nowhere to put: a clone whose
+    // file was larger than the card (empty over-capacity, no data lost), a clone that ends with a note, all
+    // listed at NfcMagicIso15693WriteFailReasonCloneComplete, and any wipe, whose sweep length is measured, so
+    // a run that stopped short of the card's claim and one that covered it would otherwise look the same.
     const bool clone_notes = result->residue_found || result->holds_more ||
                              result->memory_differs || result->ic_ref_differs ||
-                             (result->used_gen1 && result->gen1_blocks_skipped);
+                             result->gen1_blocks_skipped;
     if(instance->iso15693_mode == NfcMagicIso15693ModeWipe) {
         nfc_magic_scene_iso15693_write_show_result(
             instance, NfcMagicIso15693WriteFailReasonWipeComplete);
@@ -100,17 +106,10 @@ static void nfc_magic_scene_iso15693_write_show_success(NfcMagicApp* instance) {
 
 static void nfc_magic_scene_iso15693_write_show_partial(NfcMagicApp* instance) {
     const Iso15693PollerResult* result = &instance->iso15693_result;
-    // A wipe whose blocks cleared but whose UID moved gets its own screen, ahead of the
-    // ordinary partial: the block counts are beside the point next to the card's identity
-    // changing under an operation that never sends a UID command.
-    // Order is a priority: a moved UID outranks a cut sweep, which outranks ordinary
-    // block failures. All three are Partial to the poller; they differ in what the user
-    // most needs told.
-    // The order is also what decides Retry, which is worth saying here because the
-    // predicate that grants it cannot: a wipe that was BOTH cut and moved the UID takes the
-    // UID branch, and WipeUidChanged is deliberately not retryable -- a re-run is another pass over
-    // the very blocks that moved it. The truncation note still
-    // reaches Details there, so the cut is stated; only the button is withheld.
+    // Order is a priority: a moved UID outranks a cut sweep, which outranks ordinary block failures. All
+    // three are Partial to the poller; they differ in what the user most needs told, and in Retry, which a
+    // wipe that moved the UID doesn't get even when it was cut: another one is another pass over the very
+    // blocks that moved it.
     NfcMagicIso15693WriteFailReason reason;
     if(result->uid_changed) {
         reason = NfcMagicIso15693WriteFailReasonWipeUidChanged;
@@ -142,7 +141,7 @@ static void nfc_magic_scene_iso15693_write_show_fail(NfcMagicApp* instance) {
     } else if(result->gen1_leftover) {
         reason = NfcMagicIso15693WriteFailReasonGen1Leftover;
     } else if(instance->iso15693_mode == NfcMagicIso15693ModeWriteUid) {
-        // A Write-UID has no source blocks, so blocks_total is 0 for an unrelated reason
+        // A Write UID has no source blocks, so blocks_total is 0 for an unrelated reason
         // and must not fall through to the empty-source test below.
         reason = NfcMagicIso15693WriteFailReasonNotMagic;
     } else if(instance->iso15693_mode == NfcMagicIso15693ModeWipe) {
@@ -197,11 +196,18 @@ bool nfc_magic_scene_iso15693_write_on_event(void* context, SceneManagerEvent ev
 
     if(event.type == SceneManagerEventTypeCustom) {
         consumed = true;
+        if(event.event != NfcMagicCustomEventCardDetected) {
+            nfc_magic_scene_iso15693_write_update_card_uid(instance);
+        }
         if(event.event == NfcMagicCustomEventCardDetected) {
             nfc_magic_scene_iso15693_write_show_progress(instance);
         } else if(event.event == NfcMagicCustomEventCardLost) {
-            nfc_magic_scene_iso15693_write_show_result(
-                instance, NfcMagicIso15693WriteFailReasonCardLost);
+            if(instance->iso15693_result.not_found) {
+                nfc_magic_app_show_fail(instance, NfcMagicFailReasonNoNfcV);
+            } else {
+                nfc_magic_scene_iso15693_write_show_result(
+                    instance, NfcMagicIso15693WriteFailReasonCardLost);
+            }
         } else if(event.event == NfcMagicCustomEventWorkerSuccess) {
             nfc_magic_scene_iso15693_write_show_success(instance);
         } else if(event.event == NfcMagicCustomEventWorkerPartial) {
@@ -223,20 +229,16 @@ bool nfc_magic_scene_iso15693_write_on_event(void* context, SceneManagerEvent ev
         // the sweep to completion, and only then does the view change. So the write happens either
         // way; leaving would only discard the report.
         //
-        // Worse for a clone, which has a NfcCommandReset between the UID write and the data pass. Back
-        // landing in that gap leaves the card carrying a new UID and reprogrammed geometry with none of
-        // the source's data -- the "Only the UID" state the nothing_cloned screen exists to warn about,
-        // reached silently, and at the very start of the write, which is exactly when someone who has
-        // changed their mind presses Back.
+        // Worse for a clone, which power-cycles the card between the UID and the data. A Back in that gap
+        // would leave the card with a new UID and none of the file, and would not say so.
         //
         // Swallowing Back is only safe where the write is guaranteed to report an outcome. Here it is:
         // once a card is found every callback reaches the write step, whose passes are time-limited and
         // whose verify states give up after ISO15693_POLLER_VERIFY_POLLS.
         //
-        // The card-search phase is untouched: nothing has been written there, and the poller checks for a
-        // stop before its first frame, so Back still leaves. (A Back in the few ms between that check
-        // and the screen changing is too late, and the write runs.) Any terminal outcome releases the
-        // button.
+        // The search for the card is untouched: nothing has been written then, and the poller looks for a
+        // stop once more just before its first write, so Back still leaves. Any terminal outcome
+        // releases the button.
         consumed = nfc_magic_app_is_working(instance);
     }
 

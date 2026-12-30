@@ -26,7 +26,7 @@ void nfc_magic_text_uid_end(char* out, size_t size, const uint8_t* uid, size_t u
 // "blocks", or "block" for one of them, or the same of the pages of an Ultralight.
 const char* nfc_magic_text_unit(bool is_pages, uint16_t count);
 
-// The mode as the menus name it.
+// The mode as the menus and Info name it.
 const char* nfc_magic_text_shadow_mode(Gen4ShadowMode mode);
 
 const char* nfc_magic_text_direct_write(Gen4DirectWriteBlock0Mode mode);

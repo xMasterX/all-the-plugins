@@ -8,8 +8,8 @@
   [Ink](https://github.com/DarkFlippers/flipper-ink) UI kit. The keyboard, the byte editor, the file
   list and the long info pages stay as they were.
 - **A result stays until you leave it.** After a full write it names the card, the file and the UID, and
-  **Finish** goes to the start menu. After a failure Back goes to the card's menu, and OK is **Retry**
-  where another try can help.
+  **Finish** goes to the start menu. After a failure Back goes to the card's menu, or to the start menu
+  where the screen says **Finish**. OK is **Retry** where another try can help.
 - **What can't be undone has to be held.** Hold Right to wipe a card, to reset a Gen 4 card, to set its
   password, or to use a password on an Ultralight. A wipe of a Gen 1, Gen 2 or Gen 4 card could start
   without a question. A plain write still takes one press.
@@ -19,12 +19,12 @@
 - **A partial write or wipe says how many blocks are left and why.** Details lists them, by sector on a
   MIFARE Classic: no key, locked, refused by the card, not in the file, or not on the card.
 - **The Gen 4 menu shows the shadow mode, the direct write mode and whether a password is set.**
-- **The scan names an NfcV card where it can**: Gen 2, Gen 3, or likely an ordinary one, with its UID and its
-  number of blocks. For the rest it says that only a write can tell. It never changes the card.
+- **The scan names an NfcV card where it can**: Gen 2, Gen 3, or likely an ordinary one, with its UID and
+  its number of blocks. For the rest it says that only a write can tell. It never changes the card.
 - **Write and Write UID find out by themselves how an NfcV card takes a new UID.** There is no question
-  about Gen 1 and block numbers any more. The Gen 1 writes only go out where blocks 56, 57, 62 and 63 hold
-  no data, and a card that isn't magic gets them back blank. So a card that keeps data there is no
-  longer tried as Gen 1.
+  about Gen 1 and block numbers any more. The Gen 1 writes only go out where blocks 56, 57, 62 and 63
+  hold no data, and a card that isn't magic gets them back blank, or the screen says that it did not. So a
+  card that keeps data there is no longer tried as Gen 1.
 - **Write UID changes nothing but the UID.** It used to set a Gen 2 NfcV card to 64 blocks and IC
   reference 8B as well.
 
@@ -60,8 +60,15 @@
   recognises it and says that support is in development; Info still reads it. This was tested on a simulated
   card only. (#255)
 - **A wipe leaves the UID of a Gen 1 NfcV card alone.** (#255)
-- **An NfcV wipe or write that loses the card in its last blocks says so.** It could end with "Wiped" or
-  "Written".
+- **An NfcV wipe or write that loses the card in its last blocks says so.** It could be reported as a
+  success.
+- **The Info of an NfcV card shows `--` for a block it could not read.** Such a block used to show zeros.
+- **A short dropout after an NfcV write no longer hides the note about older data** in the blocks above the
+  file.
+- **A wrong password for a Gen 4 card is reported.** The app used to take the card for another type, or for
+  one that isn't magic.
+- **A Gen 4 card whose answer to a password change got lost** isn't reported as failed when it did take the
+  new password.
 
 ## 2.5
 

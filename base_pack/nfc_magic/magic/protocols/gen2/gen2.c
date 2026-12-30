@@ -16,104 +16,15 @@ const char* gen2_type_get_detail(Gen2Type type) {
     }
 }
 
-static bool gen2_is_allowed_access_sector_trailer(
+// Whether the access bits let a key of key_type do this to a sector trailer. The firmware only reads the
+// data, but doesn't take it as const.
+static bool gen2_is_allowed_trailer_access(
     const MfClassicData* data,
-    uint8_t block_num,
+    uint8_t trailer_num,
     MfClassicKeyType key_type,
     MfClassicAction action) {
-    uint8_t sector_num = mf_classic_get_sector_by_block(block_num);
-    MfClassicSectorTrailer* sec_tr = mf_classic_get_sector_trailer_by_sector(data, sector_num);
-    uint8_t* access_bits_arr = sec_tr->access_bits.data;
-    uint8_t AC = ((access_bits_arr[1] >> 5) & 0x04) | ((access_bits_arr[2] >> 2) & 0x02) |
-                 ((access_bits_arr[2] >> 7) & 0x01);
-    FURI_LOG_T("NFC", "AC: %02X", AC);
-
-    switch(action) {
-    case MfClassicActionKeyAWrite:
-    case MfClassicActionKeyBWrite: {
-        return (
-            (key_type == MfClassicKeyTypeA && (AC == 0x00 || AC == 0x01)) ||
-            (key_type == MfClassicKeyTypeB &&
-             (AC == 0x00 || AC == 0x04 || AC == 0x03 || AC == 0x01)));
-    }
-    case MfClassicActionACWrite: {
-        return (
-            (key_type == MfClassicKeyTypeA && (AC == 0x01)) ||
-            (key_type == MfClassicKeyTypeB && (AC == 0x01 || AC == 0x03 || AC == 0x05)));
-    }
-    default:
-        return false;
-    }
-}
-
-static bool gen2_is_allowed_access_data_block(
-    MfClassicSectorTrailer* sec_tr,
-    uint8_t block_num,
-    MfClassicKeyType key_type,
-    MfClassicAction action) {
-    // Same as mf_classic_is_allowed_access_data_block but with sector 0 allowed, and only for a write
-    furi_assert(sec_tr);
-
-    uint8_t* access_bits_arr = sec_tr->access_bits.data;
-
-    uint8_t sector_block = 0;
-    if(block_num <= 128) {
-        sector_block = block_num & 0x03;
-    } else {
-        sector_block = (block_num & 0x0f) / 5;
-    }
-
-    uint8_t AC;
-    switch(sector_block) {
-    case 0x00: {
-        AC = ((access_bits_arr[1] >> 2) & 0x04) | ((access_bits_arr[2] << 1) & 0x02) |
-             ((access_bits_arr[2] >> 4) & 0x01);
-        break;
-    }
-    case 0x01: {
-        AC = ((access_bits_arr[1] >> 3) & 0x04) | ((access_bits_arr[2] >> 0) & 0x02) |
-             ((access_bits_arr[2] >> 5) & 0x01);
-        break;
-    }
-    case 0x02: {
-        AC = ((access_bits_arr[1] >> 4) & 0x04) | ((access_bits_arr[2] >> 1) & 0x02) |
-             ((access_bits_arr[2] >> 6) & 0x01);
-        break;
-    }
-    default:
-        return false;
-    }
-
-    switch(action) {
-    case MfClassicActionDataWrite: {
-        return (
-            (key_type == MfClassicKeyTypeA && (AC == 0x00)) ||
-            (key_type == MfClassicKeyTypeB &&
-             (AC == 0x00 || AC == 0x04 || AC == 0x06 || AC == 0x03)));
-    }
-    default:
-        return false;
-    }
-}
-
-static bool gen2_is_allowed_access(
-    const MfClassicData* data,
-    uint8_t block_num,
-    MfClassicKeyType key_type,
-    MfClassicAction action) {
-    // Same as mf_classic_is_allowed_access but with sector 0 allowed, and only for writes
-    furi_assert(data);
-
-    bool access_allowed = false;
-    if(mf_classic_is_sector_trailer(block_num)) {
-        access_allowed = gen2_is_allowed_access_sector_trailer(data, block_num, key_type, action);
-    } else {
-        uint8_t sector_num = mf_classic_get_sector_by_block(block_num);
-        MfClassicSectorTrailer* sec_tr = mf_classic_get_sector_trailer_by_sector(data, sector_num);
-        access_allowed = gen2_is_allowed_access_data_block(sec_tr, block_num, key_type, action);
-    }
-
-    return access_allowed;
+    furi_assert(mf_classic_is_sector_trailer(trailer_num));
+    return mf_classic_is_allowed_access((MfClassicData*)data, trailer_num, key_type, action);
 }
 
 // Whether a key of key_type was found for block_num's sector and its access bits let that key
@@ -127,12 +38,20 @@ static bool gen2_key_may_write(
     if(!mf_classic_is_key_found(target_data, sector_num, key_type)) return false;
 
     if(mf_classic_is_sector_trailer(block_num)) {
-        return gen2_is_allowed_access(
+        return gen2_is_allowed_trailer_access(
                    target_data, block_num, key_type, MfClassicActionKeyAWrite) &&
-               gen2_is_allowed_access(target_data, block_num, key_type, MfClassicActionACWrite) &&
-               gen2_is_allowed_access(target_data, block_num, key_type, MfClassicActionKeyBWrite);
+               gen2_is_allowed_trailer_access(
+                   target_data, block_num, key_type, MfClassicActionACWrite) &&
+               gen2_is_allowed_trailer_access(
+                   target_data, block_num, key_type, MfClassicActionKeyBWrite);
     }
-    return gen2_is_allowed_access(target_data, block_num, key_type, MfClassicActionDataWrite);
+    // To the firmware block 0 can never be written. So it is asked about block 4 with the access bits of
+    // sector 0: both are the first of their sector.
+    return mf_classic_is_allowed_access_data_block(
+        mf_classic_get_sector_trailer_by_sector(target_data, sector_num),
+        (block_num == 0) ? 4 : block_num,
+        key_type,
+        MfClassicActionDataWrite);
 }
 
 bool gen2_find_write_key(
@@ -181,10 +100,10 @@ bool gen2_find_reset_key(
     }
 
     MfClassicKeyType reset_key_type;
-    if(gen2_is_allowed_access(
+    if(gen2_is_allowed_trailer_access(
            target_data, trailer_num, MfClassicKeyTypeA, MfClassicActionACWrite)) {
         reset_key_type = MfClassicKeyTypeA;
-    } else if(gen2_is_allowed_access(
+    } else if(gen2_is_allowed_trailer_access(
                   target_data, trailer_num, MfClassicKeyTypeB, MfClassicActionACWrite)) {
         reset_key_type = MfClassicKeyTypeB;
     } else {

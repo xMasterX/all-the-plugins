@@ -168,8 +168,6 @@ static Gen2PollerError gen2_poller_auth_common(
     Iso14443_3aError error = Iso14443_3aErrorNone;
 
     do {
-        iso14443_3a_copy(instance->data->iso14443_3a_data, nfc_poller_get_data(instance->poller));
-
         MfClassicNt nt = {};
         if(is_nested) {
             ret = gen2_poller_get_nt_nested(instance, block_num, key_type, &nt);
@@ -181,7 +179,7 @@ static Gen2PollerError gen2_poller_auth_common(
             data->nt = nt;
         }
 
-        uint32_t cuid = iso14443_3a_get_cuid(instance->data->iso14443_3a_data);
+        uint32_t cuid = iso14443_3a_get_cuid(nfc_poller_get_data(instance->poller));
         uint64_t key_num = bit_lib_bytes_to_num_be(key->data, sizeof(MfClassicKey));
         MfClassicNr nr = {};
         furi_hal_random_fill_buf(nr.data, sizeof(MfClassicNr));

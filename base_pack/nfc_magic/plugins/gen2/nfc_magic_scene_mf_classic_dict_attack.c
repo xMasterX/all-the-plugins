@@ -503,18 +503,7 @@ void nfc_magic_scene_mf_classic_dict_attack_on_exit(void* context) {
 
     nfc_dict_attack_free_keys(instance);
 
-    instance->nfc_dict_context.cache_key_index = 0;
-    instance->nfc_dict_context.current_sector = 0;
-    instance->nfc_dict_context.sectors_total = 0;
-    instance->nfc_dict_context.sectors_read = 0;
-    instance->nfc_dict_context.keys_found = 0;
-    instance->nfc_dict_context.dict_keys_total = 0;
-    instance->nfc_dict_context.dict_keys_current = 0;
-    instance->nfc_dict_context.is_key_attack = false;
-    instance->nfc_dict_context.key_attack_current_sector = 0;
-    instance->nfc_dict_context.is_card_lost = false;
-    instance->nfc_dict_context.ticks_to_card = 0;
-    instance->nfc_dict_context.is_phase_running = false;
+    memset(&instance->nfc_dict_context, 0, sizeof(instance->nfc_dict_context));
 
     nfc_magic_app_blink_stop(instance);
     notification_message(instance->notifications, &sequence_display_backlight_enforce_auto);

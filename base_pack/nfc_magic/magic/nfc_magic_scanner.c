@@ -78,10 +78,8 @@ NfcMagicScanner* nfc_magic_scanner_alloc(Nfc* nfc, Storage* storage) {
     instance->nfc = nfc;
     instance->storage = storage;
     instance->gen4_data = gen4_alloc();
-    // Nothing else initialises the scan state before the first session: start doesn't reset, and
-    // reset otherwise runs only once the worker exits. The probe memo below in particular has to
-    // begin zeroed -- a chance match against malloc'd bytes would skip the lookup and hand
-    // gen2_poller_detect_type a garbage key count to iterate.
+    // Nothing else sets up the scan state before the first session: start doesn't reset, and reset
+    // otherwise runs only once the worker exits.
     nfc_magic_scanner_reset(instance);
 
     return instance;

@@ -13,8 +13,6 @@ extern "C" {
 #define GEN2_CMD_READ_ATS (0xE0)
 #define GEN2_FSDI_256     (0x8U)
 
-#define GEN2_POLLER_BLOCK_SIZE (16)
-
 #define GEN2_POLLER_MAX_BUFFER_SIZE (64U)
 #define GEN2_POLLER_MAX_FWT         (150000U)
 
@@ -42,20 +40,14 @@ typedef enum {
     Gen2AuthStatePassed,
 } Gen2AuthState;
 
-typedef enum {
-    Gen2CardStateDetected,
-    Gen2CardStateLost,
-} Gen2CardState;
-
 typedef struct {
-    MfClassicData* mfc_data_source;
-    MfClassicData* mfc_data_target;
+    const MfClassicData* mfc_data_source; // the caller's, which has to outlive the run
+    MfClassicData* mfc_data_target; // a copy; a reset of a sector's access bits is noted in it
     uint16_t current_block;
-    bool need_halt_before_write;
     uint16_t failed_block_count; // wipe/clone: blocks that couldn't be written
     uint8_t failed_block_bitmap[GEN2_POLLER_BLOCK_BITMAP_SIZE]; // bit N = block N not written
     bool card_lost; // the card was removed before every block was visited
-    bool card_changed; // at least one write landed, so the keys and access bits read before may be old
+    bool card_changed; // a write landed, or may have, so the keys and access bits read before may be old
 } Gen2PollerWriteContext;
 
 typedef union {
@@ -63,14 +55,12 @@ typedef union {
 } Gen2PollerModeContext;
 
 struct Gen2Poller {
-    Nfc* nfc;
     Gen2PollerState state;
 
     NfcPoller* poller;
     Iso14443_3aPoller* iso3_poller;
 
     Gen2AuthState auth_state;
-    Gen2CardState card_state;
 
     Gen2PollerModeContext mode_ctx;
     Gen2PollerMode mode;
@@ -84,7 +74,6 @@ struct Gen2Poller {
     BitBuffer* tx_encrypted_buffer;
     BitBuffer* rx_plain_buffer;
     BitBuffer* rx_encrypted_buffer;
-    MfClassicData* data;
 
     Gen2PollerEvent gen2_event;
     Gen2PollerEventData gen2_event_data;
@@ -92,28 +81,6 @@ struct Gen2Poller {
     Gen2PollerCallback callback;
     void* context;
 };
-
-typedef struct {
-    uint8_t block;
-    MfClassicKeyType key_type;
-    MfClassicNt nt;
-} Gen2CollectNtContext;
-
-typedef struct {
-    uint8_t block_num;
-    MfClassicKey key;
-    MfClassicKeyType key_type;
-    MfClassicBlock block;
-} Gen2ReadBlockContext;
-
-typedef struct {
-    uint8_t block_num;
-    MfClassicKey key;
-    MfClassicKeyType key_type;
-    MfClassicBlock block;
-} Gen2WriteBlockContext;
-
-Gen2PollerError gen2_poller_write(Gen2Poller* instance);
 
 Gen2PollerError gen2_poller_auth(
     Gen2Poller* instance,

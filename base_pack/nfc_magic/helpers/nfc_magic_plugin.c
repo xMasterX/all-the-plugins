@@ -12,16 +12,16 @@
 
 #define NFC_MAGIC_PLUGIN_PATH_SIZE (64)
 
-// What has to be free next to a plugin, in one piece. Its work takes up to about 21 KB: a Gen 2 write has
-// the dump, the card's keys and three more of that size in its poller. An allocation that fails is a
-// crash, so this is asked before there is any.
+// What has to be free next to a plugin, in one piece. The most that its work takes is a Gen 2 write: the
+// dump, the card's keys and one more of that size in its poller, about 4 KB each, and the stack of the NFC
+// worker. An allocation that fails is a crash, so this is asked before there is any, with room to spare.
 #define NFC_MAGIC_PLUGIN_WORK_MEMORY (24 * 1024)
 
 struct NfcMagicPluginLoader {
     Storage* storage;
     CompositeApiResolver* resolver;
-    NfcMagicPluginId
-        id; // NfcMagicPluginIdNone when nothing is loaded, and the next two are NULL then
+    // NfcMagicPluginIdNone when nothing is loaded, and the next two are NULL then
+    NfcMagicPluginId id;
     FlipperApplication* application;
     const NfcMagicPlugin* plugin;
 };

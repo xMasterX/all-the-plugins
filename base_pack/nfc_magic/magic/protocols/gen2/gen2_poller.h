@@ -60,8 +60,8 @@ typedef struct {
 
 typedef struct {
     bool card_lost;
-    // Something was written, if only a sector's access bits, so what the key search read may no
-    // longer be what is on the card: search again before a retry.
+    // Something was written, or may have been when an answer got lost, if only a sector's access bits. So
+    // what the key search read may no longer be what is on the card: search again before a retry.
     bool card_changed;
 } Gen2PollerEventDataFail;
 

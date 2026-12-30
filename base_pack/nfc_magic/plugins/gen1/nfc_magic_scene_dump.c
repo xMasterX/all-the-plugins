@@ -4,7 +4,6 @@ void nfc_magic_scene_dump_on_enter(void* context) {
     NfcMagicApp* instance = context;
 
     instance->dump_data = mf_classic_alloc();
-    instance->write_progress_current = 0;
     instance->write_progress_total = mf_classic_get_total_block_num(MfClassicType1k);
 
     nfc_magic_app_show_card_search(instance, true);

@@ -286,7 +286,7 @@ bool nfc_magic_load_file(NfcMagicApp* instance, FuriString* path, bool show_dial
     }
 
     if((!result) && (show_dialog)) {
-        dialog_message_show_storage_error(instance->dialogs, "Cannot load\nkey file");
+        dialog_message_show_storage_error(instance->dialogs, "Cannot load\nthe file");
     }
 
     furi_string_free(load_path);
@@ -533,6 +533,12 @@ bool nfc_magic_app_load_plugin(NfcMagicApp* instance, NfcMagicPluginId id) {
 
 void nfc_magic_app_start_job(NfcMagicApp* instance, NfcMagicJob job) {
     furi_assert(instance);
+
+    instance->write_progress_current = 0;
+    instance->write_failed_count = 0;
+    memset(instance->write_failed_bitmap, 0, sizeof(instance->write_failed_bitmap));
+    instance->card_lost = false;
+    instance->gen2_card_changed = false;
 
     nfc_magic_app_blink_start(instance);
     instance->job = job;

@@ -5,12 +5,6 @@
 void nfc_magic_scene_wipe_on_enter(void* context) {
     NfcMagicApp* instance = context;
 
-    instance->write_progress_current = 0;
-    instance->write_failed_count = 0;
-    memset(instance->write_failed_bitmap, 0, sizeof(instance->write_failed_bitmap));
-    instance->card_lost = false;
-    instance->gen2_card_changed = false;
-
     if(nfc_magic_app_has_keys(instance)) {
         const MfClassicData* target =
             nfc_device_get_data(instance->target_dev, NfcProtocolMfClassic);

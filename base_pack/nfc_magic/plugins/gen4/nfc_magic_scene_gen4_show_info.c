@@ -50,11 +50,11 @@ void nfc_magic_scene_gen4_show_info_on_enter(void* context) {
         gen4->config.data_parsed.password.bytes[3]);
 
     // Shadow mode
-    furi_string_cat_printf(output, "Shadow Mode: %s\n", gen4_get_shadow_mode_name(s_mode));
+    furi_string_cat_printf(output, "Shadow Mode: %s\n", nfc_magic_text_shadow_mode(s_mode));
 
     // Direct write to block 0 mode
     furi_string_cat_printf(
-        output, "Direct Write Mode: %s\n", gen4_get_direct_write_mode_name(dw_mode));
+        output, "Direct Write Mode: %s\n", nfc_magic_text_direct_write(dw_mode));
 
     /////////////////////////////////////////////////////////////////////////////////////////////////////
     furi_string_cat_printf(output, ":::::::::::::[Configured As]::::::::::::::\n");

@@ -63,7 +63,7 @@ typedef enum {
     Gen4DirectWriteBlock0ModeEnabled = 0x00,
     // common card behavour
     Gen4DirectWriteBlock0ModeDisabled = 0x01,
-    // default mode. same behavour as Gen4DirectWriteBlock0ModeActivate
+    // default mode. same behavour as Gen4DirectWriteBlock0ModeEnabled
     Gen4DirectWriteBlock0ModeDefault = 0x02,
 } Gen4DirectWriteBlock0Mode;
 
@@ -118,12 +118,6 @@ void gen4_copy(Gen4* dest, const Gen4* source);
 bool gen4_password_is_set(const Gen4Password* instance);
 
 void gen4_password_reset(Gen4Password* instance);
-
-void gen4_password_copy(Gen4Password* dest, const Gen4Password* source);
-
-const char* gen4_get_shadow_mode_name(Gen4ShadowMode mode);
-
-const char* gen4_get_direct_write_mode_name(Gen4DirectWriteBlock0Mode mode);
 
 const char* gen4_get_uid_len_num(Gen4UIDLength code);
 

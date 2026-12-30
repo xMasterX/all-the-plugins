@@ -46,8 +46,8 @@ typedef enum {
         // written for (refuses every write, answers every read). Which of those it was is in
         // Iso15693PollerResult, and its flags are not interchangeable: pass_truncated in particular
         // is a qualifier no block figure can show.
-    Iso15693PollerEventFail, // the operation didn't take, and one of these says why: gen3, uid_unexpected or
-        // uid_unverifiable in the result, a clone source without data blocks, a clone whose UID took but
+    Iso15693PollerEventFail, // the operation didn't take, and one of these says why: gen3, uid_unexpected
+        // or uid_unverifiable in the result, a clone source without data blocks, a clone whose UID took but
         // none of its data blocks did, or a wipe that cleared nothing. With none of them the card kept its
         // UID: it isn't magic, or not of a kind that this app knows.
     Iso15693PollerEventCardLost, // no card in the field, or removed before the operation finished.
@@ -57,9 +57,9 @@ typedef enum {
     Iso15693PollerEventCardDetected, // first activation of any write mode -- clone, wipe AND Write
         // UID. Flips the write screen off the request for a card onto "Writing" -- or
         // "Wiping", which is the same screen picking its verb. Not sent in Info mode.
-    Iso15693PollerEventWriteProgress, // some blocks done; read the result for the running counts.
-        // Emitted a bounded number of times per pass, NOT per block -- see
-        // ISO15693_POLLER_PROGRESS_STEPS in the .c for why that bound is a correctness constraint.
+    Iso15693PollerEventWriteProgress, // before each block, on a wipe only up to the count the card claims,
+        // and once more at the end of a clone that wasn't cut; read the result for the running counts.
+        // The callback must not wait for the GUI thread, which waits for it on a Back.
 } Iso15693PollerEvent;
 
 typedef void (*Iso15693PollerCallback)(Iso15693PollerEvent event, void* context);
@@ -69,7 +69,8 @@ Iso15693Poller* iso15693_poller_alloc(Nfc* nfc);
 void iso15693_poller_free(Iso15693Poller* instance);
 
 // Detect + read (Info mode). Emits Success once a card is read, or CardLost after a bounded number
-// of activation attempts with no card in the field.
+// of activation attempts with no card in the field. The card is in iso15693_poller_get_data then, and
+// failed_bitmap in the result marks the blocks that could not be read.
 void iso15693_poller_start(
     Iso15693Poller* instance,
     Iso15693PollerCallback callback,
@@ -104,12 +105,11 @@ typedef struct {
     // count for a gen2 clone, that count minus whichever of the 4 gen1 registers fall BELOW it for
     // a gen1 clone (on a source smaller than 57 blocks that is none of them), or, for a
     // wipe, the advertised count WHILE the sweep runs (the progress screen needs a denominator
-    // before the sweep's true length is known) and then highest_present + 1. That last one is a
-    // RANGE SIZE, not a tally: it spans up to the highest block the card proved it holds, and
-    // interior absences fall inside the span rather than reducing it -- they are carried by
-    // failed_count instead. Terminal events therefore always report the measured figure; only
-    // WriteProgress can see the advertised one. A count, never an index (a different axis, and
-    // also true). See ISO15693_POLLER_WIPE_MAX_BLOCKS in the .c.
+    // before the sweep's true length is known) and then the highest block the card proved it holds,
+    // plus one. That last one is a RANGE SIZE, not a tally: interior absences fall inside the span
+    // rather than reducing it -- they are carried by failed_count instead. Terminal events therefore
+    // always report the measured figure; only WriteProgress can see the advertised one. A count, never
+    // an index (a different axis, and also true). See ISO15693_POLLER_WIPE_MAX_BLOCKS in the .c. What a wipe left alone is not in it.
     uint16_t blocks_total;
     // Wipe only: the block count the card ADVERTISED, so a report can put the measured figure beside
     // the claim. The gen2 CFG frame programs this number, which is why the two differing is
@@ -133,19 +133,24 @@ typedef struct {
     // Observed: a retried wipe stopped at the same block. So Retry may be offered but never promised.
     bool pass_truncated;
     // Where the clock cut the run: the first block index NOT attempted. Only meaningful when the flag
-    // above is set, and NOT derivable from blocks_total -- after a wipe that is highest_present + 1 and
+    // above is set, and NOT derivable from blocks_total -- after a wipe that is the top block + 1 and
     // sits at or below the cut -- structurally, so no card can put blocks_total above it. What two
     // cards DO differ in is which side of the ADVERTISED COUNT the cut lands on, and only one of them
     // opens a gap between the cut and the total:
     //   past the claim -- the gap is bounded by ISO15693_POLLER_WIPE_ABSENT_RUN - 1, so
-    //     cut_block - blocks_total <= 7, because above the claim a tripped run is either re-probed
-    //     back under the threshold or ends the sweep.
+    //     cut_block - blocks_total <= 7 (and left_alone more), because above the claim a tripped run is
+    //     either re-probed back under the threshold or ends the sweep.
     //   below the claim -- THAT BOUND DOES NOT HOLD. The trip falls through without clearing
     //     absent_run, which is the advertised-count floor doing its job, so the run grows unchecked.
     //     Claiming 200, holding 10, clock at block 150: the tail-drop clears 10..149, blocks_total
     //     stuck at 10, cut_block 150 -- a gap of 140.
     // Either way, any string naming where the run stopped has to read this, not blocks_total.
     uint16_t cut_block;
+    // Wipe only: how many of 56/57/62/63 were left alone below the top of the card, because they can't be
+    // read. On a gen1 card they are its UID.
+    uint8_t left_alone;
+    // Wipe only: at least one block was cleared. On CardLost that is all there is to know.
+    bool any_cleared;
     // Wipe only: the UID was read back after the sweep. When false, uid_changed being false is the absence
     // of an observation rather than a clean result, and a caller reporting success should say so.
     bool uid_verified;
@@ -162,7 +167,8 @@ typedef struct {
     // Bit N set = block N failed, at its TRUE block index, covering both buckets above. A set bit can
     // therefore sit ABOVE blocks_total -- scan the whole bitmap, not [0, blocks_total).
     uint8_t failed_bitmap[ISO15693_POLLER_BLOCK_BITMAP_SIZE];
-    // The card is gen1: it took its UID that way.
+    // 56/57/62/63 are not memory: the card took its UID as gen1, or it had the file's UID before, doesn't
+    // know the gen2 commands, and 56 can't be read (a gen1 card, or a small one).
     bool used_gen1;
     // ...and the source reached one or more of 56/57/62/63, which on gen1 are registers, so those
     // blocks of the file were not written. Narrower than used_gen1: on a source below block 56 those
@@ -213,11 +219,11 @@ typedef struct {
     // The source reported an AFI / DSFID, but after the write GET SYSTEM INFO did not read that field
     // back with the source's value, so the copy does not carry it. Verified by read-back, not inferred
     // from the write's return. -> Partial.
-    bool identity_failed;
+    bool afi_failed;
+    bool dsfid_failed;
     // Running position of the block pass, for the live progress screen. Meaningful from the first
     // WriteProgress event. Converges on blocks_total for a clone that RUNS TO THE END; a cut clone
-    // deliberately stops short and the last frame does not jump to 100%, which the .c argues at the
-    // point it declines to. For a wipe the two need not end up equal either, for the reason
+    // deliberately stops short. For a wipe the two need not end up equal either, for the reason
     // blocks_total gives.
     uint16_t blocks_done;
     // Fail: the card's UID is now neither the original nor the target. That PROVES the
@@ -227,27 +233,34 @@ typedef struct {
     uint8_t uid_readback[ISO15693_3_UID_SIZE];
     // Fail: a gen3 card, and nothing was written. Not supported: a write to the wrong block destroys it.
     bool gen3;
-    // Fail or CardLost: the card isn't gen1, and 56/57/62/63, which were blank, may still hold what the try
-    // wrote there.
+    // CardLost, in every mode: no card was found at all, so nothing was sent.
+    bool not_found;
+    // The card said OK to a gen2 command, which no other card does. With the Fail of a card that kept its UID
+    // it means that this one doesn't let it be changed.
+    bool gen2_answered;
+    // Fail or CardLost: 56/57/62/63 may still hold what the gen1 try wrote there. They were blank, or could
+    // not be read.
     bool gen1_leftover;
-    // This run sent a UID write, gen2 or gen1, so on CardLost the card may already answer to the target.
+    // A UID write went out, gen2 or gen1, and the card has not answered with its old UID since. So on
+    // CardLost it may already answer to the target.
     bool uid_sent;
+    // The card answered with the target UID after that, so uid_readback is that one. A clone goes on to the
+    // data then.
+    bool uid_set;
     // Fail, Write UID only: the requested UID is the one the card already has, so nothing was written.
     // A read-back against a UID the card already carries is passed by any tag, magic or not, so a
-    // Success there would be unearned -- the run stops instead of claiming one.
+    // Success there would be unearned -- the run stops instead of claiming one. uid_readback is that UID.
     bool uid_unverifiable;
     // Partial, wipe only: the UID read back is not the one the card presented before the
     // wipe, so the wipe moved the card's identity. uid_readback holds the UID it now answers
-    // to. Not expected of any card known, see iso15693_poller_step_verify_wipe in the .c. Only ever set from
-    // a positive observation of a different UID -- an inventory that fails
-    // outright is logged and ignored, since it cannot be told from the card being lifted the
-    // moment the wipe finished.
+    // to. Not expected of any card known, see iso15693_poller_step_verify_wipe in the .c. Only ever set
+    // from a positive observation of a different UID -- an inventory that fails outright is logged and
+    // ignored, since it cannot be told from the card being lifted the moment the wipe finished.
     bool uid_changed;
 } Iso15693PollerResult;
 
-// Fill `result` with the state of the last write-mode run. Callable on any event: the running counts are
-// live from the first WriteProgress, and the outcome is final at the terminal event. The poller resets
-// every field at the start of each run.
+// Fill `result` with the state of the last run. Callable on any event: the running counts are live from the
+// first WriteProgress, and the outcome is final at the terminal event. Every field starts a run at zero.
 void iso15693_poller_get_result(Iso15693Poller* instance, Iso15693PollerResult* result);
 
 // Wipe: write zeros to every data block the card PHYSICALLY holds. (proxmark's `hf 15 wipe` does not:

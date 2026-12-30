@@ -105,12 +105,12 @@ void nfc_magic_scene_file_select_on_enter(void* context) {
         } else if(nfc_magic_app_has_keys(instance)) {
             scene_manager_next_scene(instance->scene_manager, NfcMagicSceneMfClassicDictAttack);
         } else if(instance->protocol == NfcMagicProtocolIso15693) {
-            // ISO15693 clone goes straight to the write. The UID comes first and data blocks follow only once
-            // it reads back as the target, so a card that keeps its UID keeps its data (see the poller).
-            // Gen2 reaches the write unprompted too when it can take the whole file, see
-            // the key search. The others show the question below regardless of the card. The wipe
-            // prompts because destruction is its only product, whereas a clone leaves the card holding
-            // the image the user picked.
+            // ISO15693 clone goes straight to the write. The UID comes first and data blocks follow only
+            // once it reads back as the target, so a card that keeps its UID keeps its data (see the
+            // poller). Gen2 reaches the write unprompted too when it can take the whole file, see the key
+            // search. The others show the question below regardless of the card. The wipe prompts because
+            // destruction is its only product, whereas a clone leaves the card holding the image the user
+            // picked.
             scene_manager_next_scene(instance->scene_manager, NfcMagicSceneIso15693Write);
         } else {
             scene_manager_next_scene(instance->scene_manager, NfcMagicSceneWriteConfirm);

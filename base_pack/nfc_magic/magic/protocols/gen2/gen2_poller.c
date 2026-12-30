@@ -71,31 +71,22 @@ static MfClassicBlock gen2_poller_default_sector_trailer_block = {
 static Gen2Poller* gen2_poller_alloc_internal(Nfc* nfc, bool with_write_ctx) {
     Gen2Poller* instance = malloc(sizeof(Gen2Poller));
     instance->poller = nfc_poller_alloc(nfc, NfcProtocolIso14443_3a);
-    instance->data = mf_classic_alloc();
     instance->crypto = crypto1_alloc();
     instance->tx_plain_buffer = bit_buffer_alloc(GEN2_POLLER_MAX_BUFFER_SIZE);
     instance->tx_encrypted_buffer = bit_buffer_alloc(GEN2_POLLER_MAX_BUFFER_SIZE);
     instance->rx_plain_buffer = bit_buffer_alloc(GEN2_POLLER_MAX_BUFFER_SIZE);
     instance->rx_encrypted_buffer = bit_buffer_alloc(GEN2_POLLER_MAX_BUFFER_SIZE);
-    instance->card_state = Gen2CardStateLost;
-    // malloc'd above, so the dispatch state isn't zeroed for us: start the machine at Idle.
     instance->state = Gen2PollerStateIdle;
     instance->activation_errors = 0;
 
     instance->gen2_event.data = &instance->gen2_event_data;
 
-    // The two ~4 KB write/wipe data buffers are only used by the write path. Detection
-    // sessions skip them and leave the pointers NULL (gen2_poller_free's free(NULL) is
-    // a no-op), since gen2_poller_alloc runs up to 5 times per detection.
-    if(with_write_ctx) {
-        instance->mode_ctx.write_ctx.mfc_data_source = malloc(sizeof(MfClassicData));
-        instance->mode_ctx.write_ctx.mfc_data_target = malloc(sizeof(MfClassicData));
-    } else {
-        instance->mode_ctx.write_ctx.mfc_data_source = NULL;
-        instance->mode_ctx.write_ctx.mfc_data_target = NULL;
-    }
-
-    instance->mode_ctx.write_ctx.need_halt_before_write = true;
+    // The write path works on a ~4 KB copy of the card's data. Detection sessions skip it and leave the
+    // pointer NULL (gen2_poller_free's free(NULL) is a no-op), since each of them allocates a poller of its
+    // own: one for every key it tries, then one for every nonce sample.
+    instance->mode_ctx.write_ctx.mfc_data_source = NULL;
+    instance->mode_ctx.write_ctx.mfc_data_target = with_write_ctx ? malloc(sizeof(MfClassicData)) :
+                                                                    NULL;
 
     return instance;
 }
@@ -106,7 +97,6 @@ Gen2Poller* gen2_poller_alloc(Nfc* nfc) {
 
 void gen2_poller_free(Gen2Poller* instance) {
     furi_assert(instance);
-    furi_assert(instance->data);
     furi_assert(instance->crypto);
     furi_assert(instance->tx_plain_buffer);
     furi_assert(instance->rx_plain_buffer);
@@ -114,14 +104,12 @@ void gen2_poller_free(Gen2Poller* instance) {
     furi_assert(instance->rx_encrypted_buffer);
 
     nfc_poller_free(instance->poller);
-    mf_classic_free(instance->data);
     crypto1_free(instance->crypto);
     bit_buffer_free(instance->tx_plain_buffer);
     bit_buffer_free(instance->rx_plain_buffer);
     bit_buffer_free(instance->tx_encrypted_buffer);
     bit_buffer_free(instance->rx_encrypted_buffer);
 
-    free(instance->mode_ctx.write_ctx.mfc_data_source);
     free(instance->mode_ctx.write_ctx.mfc_data_target);
 
     free(instance);
@@ -443,10 +431,8 @@ NfcCommand gen2_poller_write_source_data_request_handler(Gen2Poller* instance) {
 
     instance->gen2_event.type = Gen2PollerEventTypeRequestDataToWrite;
     command = instance->callback(instance->gen2_event, instance->context);
-    memcpy(
-        instance->mode_ctx.write_ctx.mfc_data_source,
-        instance->gen2_event_data.data_to_write.mfc_data,
-        sizeof(MfClassicData));
+    instance->mode_ctx.write_ctx.mfc_data_source =
+        instance->gen2_event_data.data_to_write.mfc_data;
     instance->state = Gen2PollerStateWriteTargetDataRequest;
 
     return command;
@@ -492,22 +478,23 @@ static Gen2PollerError gen2_poller_write_block_handler(
             break;
         }
 
-        // Reauth if necessary
-        if(write_ctx->need_halt_before_write) {
-            const MfClassicSectorTrailer* sec_tr = mf_classic_get_sector_trailer_by_sector(
-                target, mf_classic_get_sector_by_block(block_num));
-            MfClassicKey auth_key = (key_type == MfClassicKeyTypeA) ? sec_tr->key_a :
-                                                                      sec_tr->key_b;
-            FURI_LOG_D(TAG, "Auth before writing block %d", block_num);
-            error = gen2_poller_auth(instance, block_num, &auth_key, key_type, NULL);
-            if(error != Gen2PollerErrorNone) {
-                FURI_LOG_D(TAG, "Failed to auth to block %d for writing", block_num);
-                break;
-            }
+        // Each block has a session of its own, which the halt below ends
+        const MfClassicSectorTrailer* sec_tr = mf_classic_get_sector_trailer_by_sector(
+            target, mf_classic_get_sector_by_block(block_num));
+        MfClassicKey auth_key = (key_type == MfClassicKeyTypeA) ? sec_tr->key_a : sec_tr->key_b;
+        FURI_LOG_D(TAG, "Auth before writing block %d", block_num);
+        error = gen2_poller_auth(instance, block_num, &auth_key, key_type, NULL);
+        if(error != Gen2PollerErrorNone) {
+            FURI_LOG_D(TAG, "Failed to auth to block %d for writing", block_num);
+            break;
         }
 
         // Write the block
         error = gen2_poller_write_block(instance, block_num, block);
+        // Without an answer it can have taken the block all the same
+        if(error == Gen2PollerErrorNone || error == Gen2PollerErrorTimeout) {
+            write_ctx->card_changed = true;
+        }
         if(error != Gen2PollerErrorNone) {
             FURI_LOG_D(TAG, "Failed to write block %d", block_num);
             break;
@@ -523,7 +510,6 @@ static Gen2PollerError gen2_poller_write_block_handler(
             error = Gen2PollerErrorProtocol;
             break;
         }
-        write_ctx->card_changed = true;
     } while(false);
     FURI_LOG_D(TAG, "Block %d finished, halting", block_num);
     gen2_poller_halt(instance);
@@ -703,7 +689,7 @@ NfcCommand gen2_poller_write_handler(Gen2Poller* instance) {
 
         // Source has data for this block but the dict attack found no key for its sector -> we
         // can't auth, so it can't be written. Count it as a failure rather than skipping silently,
-        // so a clone that wrote nothing reports Fail (was masked as Success).
+        // so a clone that wrote nothing reports Fail.
         if(!mf_classic_is_block_read(
                write_ctx->mfc_data_target,
                mf_classic_get_sector_trailer_num_by_block(block_num))) {
@@ -884,7 +870,7 @@ static const Gen2PollerStateHandler gen2_poller_state_handlers[Gen2PollerStateNu
 };
 
 // Every block ends with a halt, so the next one needs the card to activate again. Without this a
-// card removed mid-run left the state machine waiting for a Ready that never came.
+// card removed mid-run would leave the state machine waiting for a Ready that never comes.
 static NfcCommand gen2_poller_activation_error(Gen2Poller* instance) {
     switch(instance->state) {
     case Gen2PollerStateWipe:

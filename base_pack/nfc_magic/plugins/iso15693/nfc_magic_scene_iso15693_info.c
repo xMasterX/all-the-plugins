@@ -51,8 +51,8 @@ void nfc_magic_scene_iso15693_info_on_enter(void* context) {
         furi_string_cat_printf(temp_str, "IC ref: %02X\n", sys_info->ic_ref);
     }
 
-    // Memory contents, read during activation. "*" after a row marks a locked block. Only shown when the
-    // card reported its geometry.
+    // Memory contents. "*" after a row marks a locked block, "--" is what could not be read. Only shown when
+    // the card reported its geometry.
     if((sys_info->flags & ISO15693_3_SYSINFO_FLAG_MEMORY) &&
        iso15693_3_get_block_count(iso_data) > 0) {
         const uint16_t block_count = iso15693_3_get_block_count(iso_data);
@@ -62,8 +62,14 @@ void nfc_magic_scene_iso15693_info_on_enter(void* context) {
         for(uint16_t block = 0; block < shown; ++block) {
             const uint8_t* block_data = iso15693_3_get_block_data(iso_data, block);
             furi_string_cat_printf(temp_str, "%02u:", block);
+            const bool is_unread =
+                (instance->iso15693_result.failed_bitmap[block / 8] & (1u << (block % 8))) != 0;
             for(uint8_t i = 0; i < block_size; ++i) {
-                furi_string_cat_printf(temp_str, " %02X", block_data[i]);
+                if(is_unread) {
+                    furi_string_cat_str(temp_str, " --");
+                } else {
+                    furi_string_cat_printf(temp_str, " %02X", block_data[i]);
+                }
             }
             if(iso15693_3_is_block_locked(iso_data, block)) {
                 furi_string_cat_str(temp_str, " *");
