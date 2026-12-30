@@ -51,7 +51,7 @@ static void
         [Iso15693CardTypeUnknown] = {"NfcV card", "Only a write can tell"},
         [Iso15693CardTypeOrdinary] = {"NfcV card", "Likely an ordinary one"},
         [Iso15693CardTypeGen2] = {"NfcV Gen 2", ""},
-        [Iso15693CardTypeGen3] = {"NfcV Gen 3", "The app only reads it"},
+        [Iso15693CardTypeGen3] = {"NfcV Gen 3", "Not supported yet"},
     };
     const Iso15693CardInfo* card = &instance->iso15693_card;
     if(card->block_count) {

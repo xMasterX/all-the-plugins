@@ -384,7 +384,7 @@ void nfc_magic_scene_iso15693_write_fail_on_enter(void* context) {
     case NfcMagicIso15693WriteFailReasonGen3:
         if(is_wipe) model->title = "Not wiped";
         magic_model_set_message(
-            model, InkGlyphCross, "Gen 3 card", "The app can't write it.", "Nothing was changed");
+            model, InkGlyphCross, "Gen 3 card", "Not supported yet.", "Nothing was changed");
         break;
     case NfcMagicIso15693WriteFailReasonUnset:
         furi_crash("iso15693 write-fail: no reason");

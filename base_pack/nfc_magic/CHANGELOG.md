@@ -56,8 +56,9 @@
 - **A Gen 4 wipe that stops partway can be tried again on a card with a password.** The wipe resets the
   password first, and the app went on using the old one. The card's menu now shows the settings that a
   stopped wipe or write left.
-- **A Gen 3 NfcV card is refused before anything is written.** A wipe could destroy one. This was tested on a
-  simulated card only. (#255)
+- **A Gen 3 NfcV card can't be written or wiped by mistake.** A wipe could destroy one. The app now
+  recognises it and says that support is in development; Info still reads it. This was tested on a simulated
+  card only. (#255)
 - **A wipe leaves the UID of a Gen 1 NfcV card alone.** (#255)
 - **An NfcV wipe or write that loses the card in its last blocks says so.** It could end with "Wiped" or
   "Written".

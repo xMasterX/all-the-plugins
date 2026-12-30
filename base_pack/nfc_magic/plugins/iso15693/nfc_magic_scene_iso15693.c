@@ -7,8 +7,23 @@ enum ItemIndex {
     ItemIndexInfo, // read + show the card in front of you
 };
 
+// Nothing writes a gen3 card yet, so this takes the place of its menu. Info only reads.
+static void nfc_magic_scene_iso15693_show_gen3(NfcMagicApp* app) {
+    MagicModel* model = nfc_magic_app_open_screen(app, MagicScreenMessage, "NfcV Gen 3", NULL);
+    magic_model_set_message(
+        model, InkGlyphLock, "In development", "This app can't write", "Gen 3 cards yet");
+    model->left = "Back";
+    model->right = "Info";
+    nfc_magic_app_show_screen(app);
+}
+
 void nfc_magic_scene_iso15693_on_enter(void* context) {
     NfcMagicApp* app = context;
+
+    if(app->iso15693_card.type == Iso15693CardTypeGen3) {
+        nfc_magic_scene_iso15693_show_gen3(app);
+        return;
+    }
 
     MagicModel* model = nfc_magic_app_open_card_menu(app);
     magic_model_add_item(model, ItemIndexWrite, "Write", NULL);
@@ -41,8 +56,9 @@ bool nfc_magic_scene_iso15693_on_event(void* context, SceneManagerEvent event) {
         } else if(event.event == ItemIndexWipe) {
             app->iso15693_mode = NfcMagicIso15693ModeWipe;
             scene_manager_next_scene(app->scene_manager, NfcMagicSceneWipeConfirm);
-        } else if(event.event == ItemIndexInfo) {
+        } else if(event.event == ItemIndexInfo || event.event == MagicViewEventRight) {
             scene_manager_next_scene(app->scene_manager, NfcMagicSceneIso15693GetInfo);
+            consumed = true;
         }
     } else if(event.type == SceneManagerEventTypeBack) {
         nfc_magic_app_switch_to_start(app);
