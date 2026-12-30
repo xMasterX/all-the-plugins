@@ -448,6 +448,7 @@ The Flipper and its community wouldn't be as rich as it is without your contribu
 | Agent Bridge | ![Tools Badge] | [by nikheal25](https://github.com/nikheal25/flipper-agent-bridge) | Monitor AI coding agent sessions (Claude Code, Cursor, pi) and approve/deny permissions over Bluetooth (requires host companion) | ![None Badge] |
 | App Grid | ![Tools Badge] | [by Kookiejarz](https://github.com/Kookiejarz/flipper-app-grid) | SD app launcher with folder grouping, pinned/recent apps and multiple icon grid/list layouts | ![None Badge] |
 | LLM | ![Tools Badge] | [by goabonga](https://github.com/goabonga/flipper-llm) | On-device tiny language models (llama2.c `.tlm`) answering Flipper questions offline, with custom model loading from `apps_data/llm` | ![None Badge] |
+| Flip Clock | ![Tools Badge] | [by samsavinov](https://github.com/samsavinov/FlipClock) | 24-hour split-flap clock with calendar, backlight modes and system alarm (EN/RU) | ![None Badge] |
 | USB HID Autofire | ![USB Badge] | [by pbek](https://github.com/pbek/usb_hid_autofire) |  | [![UFW Badge]](https://lab.flipper.net/apps/usb_hid_autofire) |
 | USB Consumer Control | ![USB Badge] | [by WithSecureLabs](https://github.com/WithSecureLabs/usb-consumer-control/tree/main) |  | ![None Badge] |
 | HID File Transfer | ![USB Badge] | [by Kavakuo](https://github.com/Kavakuo/HID-File-Transfer) | Get client app in [original repo](https://github.com/Kavakuo/HID-File-Transfer) | ![None Badge] |

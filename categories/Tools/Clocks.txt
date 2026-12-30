@@ -3,3 +3,4 @@ analog_clock
 segment_clock
 dcf77
 dcf77_clock_spoof
+flip_clock
