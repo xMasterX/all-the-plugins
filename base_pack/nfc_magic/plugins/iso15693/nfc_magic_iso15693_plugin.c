@@ -11,7 +11,6 @@ static const NfcMagicPluginScene nfc_magic_iso15693_scenes[] = {
     NFC_MAGIC_PLUGIN_SCENE(iso15693_write, Iso15693Write),
     NFC_MAGIC_PLUGIN_SCENE(iso15693_write_fail, Iso15693WriteFail),
     NFC_MAGIC_PLUGIN_SCENE(iso15693_partial_details, Iso15693PartialDetails),
-    NFC_MAGIC_PLUGIN_SCENE(iso15693_gen1_optin, Iso15693Gen1Optin),
 };
 
 static const NfcMagicPlugin nfc_magic_iso15693_plugin = {

@@ -3,19 +3,9 @@
 enum ItemIndex {
     ItemIndexWrite, // clone a saved .nfc onto the card (like the other magic types)
     ItemIndexWriteUid, // enter a UID by hand
-    ItemIndexWipe, // zero every data block, 56/57/62/63 included
+    ItemIndexWipe, // zero every data block
     ItemIndexInfo, // read + show the card in front of you
 };
-
-// Start the UID editor from the card's own UID if "Info" has read it since the scan, otherwise from a
-// valid E0-prefixed template.
-static void nfc_magic_scene_iso15693_seed_target_uid(NfcMagicApp* app) {
-    memcpy(app->iso15693_target_uid, app->iso15693_data->uid, ISO15693_3_UID_SIZE);
-    if(app->iso15693_target_uid[0] != 0xE0) {
-        memset(app->iso15693_target_uid, 0, ISO15693_3_UID_SIZE);
-        app->iso15693_target_uid[0] = 0xE0;
-    }
-}
 
 void nfc_magic_scene_iso15693_on_enter(void* context) {
     NfcMagicApp* app = context;
@@ -45,10 +35,10 @@ bool nfc_magic_scene_iso15693_on_event(void* context, SceneManagerEvent event) {
             scene_manager_next_scene(app->scene_manager, NfcMagicSceneFileSelect);
         } else if(event.event == ItemIndexWriteUid) {
             app->iso15693_mode = NfcMagicIso15693ModeWriteUid;
-            nfc_magic_scene_iso15693_seed_target_uid(app);
+            // The editor starts from the card's own
+            memcpy(app->iso15693_target_uid, app->card_uid, ISO15693_3_UID_SIZE);
             scene_manager_next_scene(app->scene_manager, NfcMagicSceneIso15693WriteInput);
         } else if(event.event == ItemIndexWipe) {
-            // Zero every data block, 56/57/62/63 included (no source file).
             app->iso15693_mode = NfcMagicIso15693ModeWipe;
             scene_manager_next_scene(app->scene_manager, NfcMagicSceneWipeConfirm);
         } else if(event.event == ItemIndexInfo) {

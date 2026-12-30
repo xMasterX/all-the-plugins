@@ -16,26 +16,16 @@ void nfc_magic_scene_iso15693_partial_details_on_enter(void* context) {
     NfcMagicApp* instance = context;
     Widget* widget = instance->widget;
 
-    // Reached from the write-fail summary (still on the stack), whose reason says whether the card was
-    // lost. The block list's label is decided from the capacity facts below, not from that reason.
-    const uint32_t reason =
-        scene_manager_get_scene_state(instance->scene_manager, NfcMagicSceneIso15693WriteFail);
-    const bool card_lost = (reason == NfcMagicIso15693WriteFailReasonCardLost);
     const bool wipe_mode = (instance->iso15693_mode == NfcMagicIso15693ModeWipe);
     // Bound the list at the cut, for the reason pass_truncated gives: on a clone the bitmap holds two
     // different things at two different addresses, and only the group below the cut is a fact about the
     // card. Listing them together would name the back-filled group as refusals. A cut wipe records
     // nothing above its cut, so the bound is inert there -- applied in both modes anyway, because a
     // rule that holds in one and is inert in the other beats a mode test.
-    //
-    // Nothing at all on a card-lost run, wipe or clone: a lifted card makes blocks that never answered
-    // look like refusals, and the poller documents those counters as the caller's to discard on that
-    // exit.
     // Zero suppresses the list and has_block_list together, since both go through list_upto.
-    const uint16_t list_upto = card_lost ? 0 :
-                               instance->iso15693_result.pass_truncated ?
-                                           instance->iso15693_result.cut_block :
-                                           (uint16_t)ISO15693_POLLER_MAX_BLOCKS;
+    const uint16_t list_upto = instance->iso15693_result.pass_truncated ?
+                                   instance->iso15693_result.cut_block :
+                                   (uint16_t)ISO15693_POLLER_MAX_BLOCKS;
     // A partial can reach this screen with NO failed blocks -- when its only problem is the gen1 data
     // loss, a rejected AFI/DSFID, or a cut that happened before anything was refused -- so the list,
     // and the label that opens it, appear only when there is something to list.
@@ -82,15 +72,11 @@ void nfc_magic_scene_iso15693_partial_details_on_enter(void* context) {
         message, instance->iso15693_result.failed_bitmap, list_upto);
     // Separate the caveats from whatever precedes them, but don't open with a blank line when there is
     // no block list above (the notes-only case).
-    if(instance->iso15693_result.pass_truncated && !card_lost) {
+    if(instance->iso15693_result.pass_truncated) {
         // The blocks above the cut are the ones the list above deliberately excludes, which is exactly
         // why they need saying here. This is also the only route to that fact on the UID-changed
         // screen, whose reason code pre-empts the partial one, and the only place either summary's
         // count can be qualified.
-        //
-        // Not on a card-lost run, which gets no list either. A lifted card makes every block after it
-        // time out, so on a long enough file the clock cuts the pass before the card is found gone,
-        // and this note would put the lift down to the time budget and the card's speed.
         nfc_magic_scene_iso15693_partial_details_begin_note(message);
         // The cut index, never blocks_total: this is a claim about which blocks were TRIED, and
         // blocks_total is a COUNT, one past the highest block that answered. It leaves out the
@@ -139,46 +125,11 @@ void nfc_magic_scene_iso15693_partial_details_on_enter(void* context) {
             "\nRetrying may get further, but the limit is a time budget rather than a position: if it "
             "stops at the same block, the card is too slow to finish in one pass rather than refusing.");
     }
-    if(card_lost && instance->iso15693_result.uid_changed) {
-        // The UID-changed screen names the UID itself; a lost card gets the card-removed screen, which
-        // has no room for it.
-        nfc_magic_scene_iso15693_partial_details_begin_note(message);
-        furi_string_cat_str(message, "The wipe changed the card's UID. It last answered as:\n");
-        char uid[NFC_MAGIC_TEXT_UID_SIZE];
-        nfc_magic_text_uid(
-            uid, sizeof(uid), instance->iso15693_result.uid_readback, ISO15693_3_UID_SIZE);
-        furi_string_cat_str(message, uid);
-    }
-    if(wipe_mode && instance->iso15693_result.uid_recheck &&
-       !instance->iso15693_result.uid_verified) {
-        // Six wipe reason codes are reachable and this route covers the ones that need it: WipeComplete
-        // states it inline. NothingWiped is the one wipe reason with no route here, and there
-        // uid_verified is false BY CONSTRUCTION -- see the wiped == 0 short-circuit in write_step,
-        // which owns why that is a hazard and why it is left alone.
-        //
-        // The wording is chosen by route. A CardLost wipe never entered the verify state, so "did not
-        // answer after the field reset" would name a reset that never happened; the other reasons got
-        // there and were met with silence. A wipe that never wrote to 56/57 gets no note, since nothing
-        // else can move a UID. VerifyWipe does not downgrade to CardLost on that silence,
-        // it logs and falls through, which is why the second wording belongs to them.
+    if(wipe_mode && !instance->iso15693_result.uid_verified) {
+        // WipeComplete says it on its own screen, and has no Details
         nfc_magic_scene_iso15693_partial_details_begin_note(message);
         furi_string_cat_str(
-            message,
-            card_lost ? "UID not re-checked: the card stopped answering before the identity check "
-                        "could finish, so whether the wipe changed the card's UID is unknown." :
-                        "UID not re-checked: the card did not answer after the field reset, so "
-                        "whether the wipe changed the card's UID is unknown.");
-    }
-    if(!wipe_mode && card_lost && instance->iso15693_result.uid_recheck) {
-        // The clone's counterpart. On a lost clone, uid_recheck means the UID was never read back -- see
-        // that field in iso15693_poller.h. uid_recheck alone is not enough: it stays set on the Success,
-        // Partial and Fail that an answer produces.
-        nfc_magic_scene_iso15693_partial_details_begin_note(message);
-        furi_string_cat_str(
-            message,
-            "UID not re-checked: the clone sent writes to blocks 56/57, which on a gen1 card are its "
-            "UID, and the card stopped answering before the UID was read back, so whether it still "
-            "answers to the file's UID is unknown.");
+            message, "UID not checked again: the card did not answer after the wipe.");
     }
     if(instance->iso15693_result.used_gen1 && instance->iso15693_result.gen1_blocks_skipped) {
         // Only where the file reached those blocks; see gen1_blocks_skipped.
@@ -186,9 +137,9 @@ void nfc_magic_scene_iso15693_partial_details_on_enter(void* context) {
         furi_string_cat_str(
             message,
             instance->iso15693_result.gen1_data_lost ?
-                "gen1: 56/57/62/63 are the UID / backdoor registers, so what the file has in those "
-                "blocks is not on the card." :
-                "gen1: 56/57/62/63 are the UID / backdoor registers, not file data.");
+                "Gen 1: blocks 56, 57, 62 and 63 make up the card's UID, so what the file has in "
+                "them is not on the card." :
+                "Gen 1: blocks 56, 57, 62 and 63 make up the card's UID, not file data.");
     }
     if(instance->iso15693_result.residue_found) {
         nfc_magic_scene_iso15693_partial_details_begin_note(message);
@@ -219,12 +170,6 @@ void nfc_magic_scene_iso15693_partial_details_on_enter(void* context) {
     }
     if(instance->iso15693_result.memory_differs || instance->iso15693_result.ic_ref_differs) {
         // Both sides, and only the halves that moved.
-        //
-        // "This card", not "this gen1 card": the note fires whenever the two disagree, and gen1 is the
-        // usual cause but not the only one -- a card that is not magic at all, whose UID already
-        // matched the file's, reaches here too, with no configuration write ever taking. The gen1
-        // sentence below is a general fact about why such a card cannot be made to match, which is
-        // true wherever it is read.
         const Iso15693PollerResult* r = &instance->iso15693_result;
         const bool both = r->memory_differs && r->ic_ref_differs;
         nfc_magic_scene_iso15693_partial_details_begin_note(message);
@@ -238,15 +183,13 @@ void nfc_magic_scene_iso15693_partial_details_on_enter(void* context) {
         if(r->ic_ref_differs) furi_string_cat_printf(message, "IC ref %02X", r->card_ic_ref);
         furi_string_cat_str(
             message,
-            ". gen1 cards have no configuration register, so a gen1 clone copies the UID and the "
-            "data but not how the card describes itself. Some readers may detect this. For a closer "
-            "copy use a gen1 card that already matches, or a gen2 card, which can be told what to "
-            "report.");
+            ". Some readers may detect this. Only a Gen 2 card can be told what to report, and the "
+            "app leaves that alone on one with 8 blocks. For a closer copy use another Gen 2 card, "
+            "or one that already matches.");
     }
-    if(instance->iso15693_result.identity_failed && !card_lost) {
+    if(instance->iso15693_result.identity_failed) {
         // The card rejected the standard WRITE AFI / WRITE DSFID, so those identity fields may not
-        // match the source. Not on a card-lost run: a card lifted before the read-back fails it too,
-        // and "rejected" would be false.
+        // match the source.
         nfc_magic_scene_iso15693_partial_details_begin_note(message);
         furi_string_cat_str(message, "AFI/DSFID: card rejected the write.");
     }

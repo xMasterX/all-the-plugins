@@ -29,6 +29,8 @@ static uint16_t nfc_magic_iso15693_blocks_ok(uint16_t total, uint16_t bad) {
 static bool
     nfc_magic_scene_iso15693_write_fail_is_retryable(NfcMagicApp* instance, uint32_t reason) {
     return reason == NfcMagicIso15693WriteFailReasonCardLost ||
+           // Half a UID, most likely: the same write once more completes it
+           reason == NfcMagicIso15693WriteFailReasonUidUnexpected ||
            reason == NfcMagicIso15693WriteFailReasonWipeStopped ||
            // A wipe that never learned the card's geometry sent nothing, and another try may learn it.
            (reason == NfcMagicIso15693WriteFailReasonNothingWiped &&
@@ -68,16 +70,14 @@ static bool
     case NfcMagicIso15693WriteFailReasonWipeUidChanged:
         return result->failed_count > 0 || result->pass_truncated;
     case NfcMagicIso15693WriteFailReasonCardLost:
-        // Only what a lost run still knows about the UID, once it had written to 56/57: a wipe that saw
-        // it move, or a read-back that never came. uid_verified is a wipe's flag, always false on a
-        // clone.
-        return result->uid_changed || (result->uid_recheck && !result->uid_verified);
+        // Its counts are worth nothing: a card that left makes every later block look refused
     case NfcMagicIso15693WriteFailReasonNotMagic:
+    case NfcMagicIso15693WriteFailReasonGen3:
     case NfcMagicIso15693WriteFailReasonNothingWiped:
     case NfcMagicIso15693WriteFailReasonEmptySource:
     case NfcMagicIso15693WriteFailReasonNothingCloned:
     case NfcMagicIso15693WriteFailReasonUidUnexpected:
-    case NfcMagicIso15693WriteFailReasonGen1Failed:
+    case NfcMagicIso15693WriteFailReasonGen1Leftover:
     case NfcMagicIso15693WriteFailReasonUidUnverifiable:
     case NfcMagicIso15693WriteFailReasonWipeComplete:
         return false;
@@ -94,6 +94,8 @@ static bool
 // one that was scanned any more, so that ends with Finish and leads to the start.
 static bool
     nfc_magic_scene_iso15693_write_fail_is_finished(NfcMagicApp* instance, uint32_t reason) {
+    // Before the general rule: it can be tried again, but not from the menu, which has the UID of the scan
+    if(reason == NfcMagicIso15693WriteFailReasonUidUnexpected) return true;
     if(nfc_magic_scene_iso15693_write_fail_is_retryable(instance, reason)) return false;
     switch((NfcMagicIso15693WriteFailReason)reason) {
     case NfcMagicIso15693WriteFailReasonOverCapacity:
@@ -102,7 +104,6 @@ static bool
     case NfcMagicIso15693WriteFailReasonPartial:
     case NfcMagicIso15693WriteFailReasonNothingCloned:
     case NfcMagicIso15693WriteFailReasonWipeUidChanged:
-    case NfcMagicIso15693WriteFailReasonUidUnexpected:
         return true;
     default:
         return false;
@@ -187,7 +188,7 @@ static void nfc_magic_scene_iso15693_write_fail_set_clone_complete(
         // A gen1 clone whose file reached those four with nothing there: no loss, but a reader gets
         // no block where the file had one
         strlcpy(line1, "56, 57, 62, 63 hold the", MAGIC_TEXT_SIZE);
-        strlcpy(line2, "UID on gen1, not data", MAGIC_TEXT_SIZE);
+        strlcpy(line2, "UID of Gen 1, not data", MAGIC_TEXT_SIZE);
     }
 }
 
@@ -240,8 +241,7 @@ static void nfc_magic_scene_iso15693_write_fail_set_partial(
     }
 }
 
-// Not one block acknowledged a zero. A gen1 card can still have moved its UID without a word, and no one
-// checks that here, see the wiped == 0 exit in iso15693_poller_write_step.
+// Not one block acknowledged a zero.
 static void nfc_magic_scene_iso15693_write_fail_set_nothing_wiped(
     const Iso15693PollerResult* result,
     MagicModel* model) {
@@ -257,19 +257,18 @@ static void nfc_magic_scene_iso15693_write_fail_set_nothing_wiped(
     }
 }
 
-// A lost card gets no other report, so what the run had already sent is named here. An opt-in gen1 run
-// writes four blocks of any tag, and the UID of a gen1 one. Any other UID write, or a wipe that saw the
-// UID move, leaves a card that may answer to a new UID -- and Retry cannot say so: a Write UID that did
-// land is then refused as the card's own.
+// A lost card gets no other report, so what the run had already sent is named here. After a UID write the
+// card may answer to a new UID, and Retry cannot say so: a Write UID that did land is then refused as the
+// card's own.
 static void nfc_magic_scene_iso15693_write_fail_set_card_lost(
     const Iso15693PollerResult* result,
     bool is_wipe,
     MagicModel* model) {
     model->title = is_wipe ? "Not wiped" : "Not written";
-    if(result->gen1_attempted && !result->used_gen1) {
+    if(result->gen1_leftover) {
         magic_model_set_message(
             model, InkGlyphCross, "Card removed", "56, 57, 62, 63 and the", "UID may have changed");
-    } else if(result->uid_sent || result->uid_changed) {
+    } else if(result->uid_sent) {
         magic_model_set_message(
             model, InkGlyphCross, "Card removed", "Its UID may have", "changed already");
     } else {
@@ -327,8 +326,8 @@ void nfc_magic_scene_iso15693_write_fail_on_enter(void* context) {
         magic_model_set_message(model, InkGlyphCross, "Only the UID", "No block took data", NULL);
         break;
     case NfcMagicIso15693WriteFailReasonWipeUidChanged:
-        // In practice a gen1 card, whose 56/57 are its UID (#255). Without the UID it answers to now
-        // the card is as good as lost. Blocks can be left uncleared too, so the counts come first.
+        // Without the UID it answers to now the card is as good as lost. Blocks can be left uncleared
+        // too, so the counts come first.
         model->title = (result->failed_count || result->pass_truncated) ? "Partly wiped" : "Wiped";
         magic_model_set_message(model, InkGlyphUnknown, "The UID changed", NULL, NULL);
         snprintf(
@@ -340,8 +339,7 @@ void nfc_magic_scene_iso15693_write_fail_on_enter(void* context) {
         nfc_magic_scene_iso15693_write_fail_set_uid(model, result->uid_readback);
         break;
     case NfcMagicIso15693WriteFailReasonUidUnexpected:
-        // It did respond to a magic command, so it is magic, see uid_unexpected. A clone can find this
-        // out after its data was written, so the title can't say that nothing was.
+        // It did respond to a magic command, so it is magic, see uid_unexpected
         model->title = "Wrong UID";
         magic_model_set_message(
             model,
@@ -352,10 +350,13 @@ void nfc_magic_scene_iso15693_write_fail_on_enter(void* context) {
             NULL);
         nfc_magic_scene_iso15693_write_fail_set_uid(model, result->uid_readback);
         break;
-    case NfcMagicIso15693WriteFailReasonGen1Failed:
-        // Most likely an ordinary tag that took the four writes, see gen1_attempted
+    case NfcMagicIso15693WriteFailReasonGen1Leftover:
         magic_model_set_message(
-            model, InkGlyphCross, "Not a gen1 card", "56, 57, 62, 63 may be", "overwritten");
+            model,
+            InkGlyphCross,
+            "Its UID can't change",
+            "Blocks 56, 57, 62, 63",
+            "may not be blank now");
         break;
     case NfcMagicIso15693WriteFailReasonUidUnverifiable:
         // Any tag passes a read-back of the UID it already has, see uid_unverifiable
@@ -374,7 +375,16 @@ void nfc_magic_scene_iso15693_write_fail_on_enter(void* context) {
         break;
     case NfcMagicIso15693WriteFailReasonNotMagic:
         magic_model_set_message(
-            model, InkGlyphCross, "Not a magic card", "It keeps its own UID", NULL);
+            model,
+            InkGlyphCross,
+            "Its UID can't change",
+            "Most likely not magic.",
+            "Nothing was changed");
+        break;
+    case NfcMagicIso15693WriteFailReasonGen3:
+        if(is_wipe) model->title = "Not wiped";
+        magic_model_set_message(
+            model, InkGlyphCross, "Gen 3 card", "The app can't write it.", "Nothing was changed");
         break;
     case NfcMagicIso15693WriteFailReasonUnset:
         furi_crash("iso15693 write-fail: no reason");

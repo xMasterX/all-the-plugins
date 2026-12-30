@@ -35,6 +35,7 @@ struct NfcMagicScanner {
     uint8_t uid[ISO14443_3A_MAX_UID_SIZE];
     uint8_t uid_len;
     UscuidUlData uscuid_ul_data;
+    Iso15693CardInfo iso15693_card;
 
     // Sector-0 keys the key cache holds for the card named by mfc_probe_uid, handed to the Gen2
     // CUID write probe. Kept across detect passes so the cache is read once per card, not once
@@ -52,8 +53,7 @@ struct NfcMagicScanner {
 
 static const NfcProtocol nfc_magic_scanner_not_magic_protocols[] = {
     NfcProtocolIso14443_3b,
-    // NfcProtocolIso15693_3 is intentionally absent. ISO15693 (NfcV) tags are handled as
-    // magic ISO15693 candidates in nfc_magic_scanner_detect_pass().
+    // NfcProtocolIso15693_3 is absent: nfc_magic_scanner_detect_pass() names every one of those.
     NfcProtocolFelica,
 };
 
@@ -64,6 +64,7 @@ static void nfc_magic_scanner_reset(NfcMagicScanner* instance) {
     memset(instance->uid, 0, sizeof(instance->uid));
     instance->uid_len = 0;
     memset(&instance->uscuid_ul_data, 0, sizeof(UscuidUlData));
+    memset(&instance->iso15693_card, 0, sizeof(Iso15693CardInfo));
     instance->mfc_probe_key_count = 0;
     memset(instance->mfc_probe_uid, 0, sizeof(instance->mfc_probe_uid));
     instance->mfc_probe_uid_len = 0;
@@ -216,12 +217,14 @@ static bool nfc_magic_scanner_detect_pass(NfcMagicScanner* instance, NfcMagicPro
         return true;
     }
 
-    // ISO15693 (NfcV) is a different RF technology from ISO14443-3A, so it gets its own activation
-    // probe and does not depend on the identity read above. There is no reliable non-destructive
-    // backdoor probe for a magic ISO15693 tag, so any that activates is treated as a *candidate* --
-    // magic-ness is proven at write time via a UID read-back. This mirrors how a generic MIFARE
-    // Classic is reported as an unconfirmed candidate.
-    if(nfc_magic_scanner_detect_protocol(instance->nfc, NfcProtocolIso15693_3)) {
+    // ISO15693 (NfcV) is a different RF technology from ISO14443-3A, so it has a session of its own and
+    // does not depend on the identity read above. Not every magic one can be told without a write, so an
+    // ordinary card is reported too, like a MIFARE Classic.
+    uint8_t iso15693_uid[ISO15693_3_UID_SIZE];
+    if(iso15693_identify_scan(instance->nfc, iso15693_uid, &instance->iso15693_card)) {
+        _Static_assert(sizeof(instance->uid) >= ISO15693_3_UID_SIZE, "uid must hold an NfcV UID");
+        memcpy(instance->uid, iso15693_uid, ISO15693_3_UID_SIZE);
+        instance->uid_len = ISO15693_3_UID_SIZE;
         *protocol = NfcMagicProtocolIso15693;
         return true;
     }
@@ -305,6 +308,7 @@ static int32_t nfc_magic_scanner_worker(void* context) {
                 .data.gen2_type = instance->gen2_type,
                 .data.gen1_uid_len = instance->gen1_uid_len,
                 .data.uscuid_ul = instance->uscuid_ul_data,
+                .data.iso15693 = instance->iso15693_card,
                 .data.uid_len = instance->uid_len,
             };
             memcpy(event.data.uid, instance->uid, sizeof(event.data.uid));
@@ -313,7 +317,7 @@ static int32_t nfc_magic_scanner_worker(void* context) {
         }
 
         // Remaining non-ISO14443-3A cards (ISO14443-3B / FeliCa) are simply not magic.
-        // (ISO15693 is handled separately as a magic candidate, above.)
+        // (ISO15693 is handled separately, above.)
         if(nfc_magic_scanner_detect_not_magic(instance->nfc)) {
             NfcMagicScannerEvent event = {
                 .type = NfcMagicScannerEventTypeDetectedNotMagic,

@@ -100,4 +100,5 @@ bool nfc_magic_scene_iso15693_info_on_event(void* context, SceneManagerEvent eve
 void nfc_magic_scene_iso15693_info_on_exit(void* context) {
     NfcMagicApp* instance = context;
     widget_reset(instance->widget);
+    iso15693_3_reset(instance->iso15693_data);
 }

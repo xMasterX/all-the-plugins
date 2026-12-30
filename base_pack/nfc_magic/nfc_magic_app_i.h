@@ -77,7 +77,6 @@ enum NfcMagicAppCustomEvent {
     NfcMagicCustomEventTextInputDone,
     NfcMagicCustomEventIso15693CardDetected,
     NfcMagicCustomEventIso15693CardDetectFailed,
-    NfcMagicCustomEventIso15693NotGen2,
 };
 
 typedef struct {
@@ -159,9 +158,8 @@ typedef enum {
     NfcMagicIso15693WriteFailReasonUnset, // 0, the scene manager's starting state, so a screen
         // entered without a reason cannot pass for NotMagic. Never set on purpose: the reason
         // switches crash on it.
-    NfcMagicIso15693WriteFailReasonNotMagic, // card present, but the backdoor write was not accepted.
-        // Defensive fallback only: a card that really isn't magic leaves the UID unchanged, which is
-        // NotGen2 rather than Fail, and lands on the gen1 opt-in screen instead of here.
+    NfcMagicIso15693WriteFailReasonNotMagic, // the card kept its UID, so nothing was written
+    NfcMagicIso15693WriteFailReasonGen3, // see Iso15693PollerResult: refused before anything was written
     NfcMagicIso15693WriteFailReasonCardLost, // no card in the field / card removed mid-write
     NfcMagicIso15693WriteFailReasonPartial, // clone: UID written but some data blocks failed, the
         // file held data at a gen1 card's registers, or the AFI/DSFID did not take. wipe: some blocks
@@ -180,20 +178,15 @@ typedef enum {
     NfcMagicIso15693WriteFailReasonEmptySource, // clone: the source image has no data blocks to write
     NfcMagicIso15693WriteFailReasonNothingCloned, // clone: the UID took but not one data block did, so
         // the card carries the source's UID and none of its data
-    NfcMagicIso15693WriteFailReasonUidUnexpected, // the gen2 backdoor moved the UID, but to neither the
+    NfcMagicIso15693WriteFailReasonUidUnexpected, // the UID moved, but to neither the
         // original nor the target. The card IS magic -- an inert tag cannot change its UID -- so it
-        // must not share the "Not a magic card" screen. The UID it answers with is in the result.
-        // A clone's re-read after a pass that reached 56/57 lands here the same way.
-        // So does a gen1 sequence that leaves half a UID.
-    NfcMagicIso15693WriteFailReasonGen1Failed, // the opt-in gen1 UID didn't verify. The sequence is
-        // sent before anything is checked, so blocks 56/57/62/63 may have been overwritten -- on what
-        // is most likely an ordinary tag. Naming them is the point of the screen.
+        // must not share the NotMagic screen. The UID it answers with is in the result.
+    NfcMagicIso15693WriteFailReasonGen1Leftover, // NotMagic, and what the gen1 try wrote to 56/57/62/63,
+        // which were blank, could not be taken back
     NfcMagicIso15693WriteFailReasonUidUnverifiable, // Write UID: the requested UID is the card's own,
         // so nothing was written -- a read-back against a UID the card already has proves nothing
     NfcMagicIso15693WriteFailReasonWipeUidChanged, // wipe: the UID read back afterwards is not the one
-        // the card presented before, whether or not every block cleared. On gen1 that is the wipe
-        // zeroing blocks 56/57, which ARE the UID registers (see ISO15693_MAGIC_BLK_UNLOCK in the
-        // poller).
+        // the card presented before, whether or not every block cleared. No card known does that.
     NfcMagicIso15693WriteFailReasonWipeComplete, // wipe: a clean success -- the sweep was not cut and
         // nothing it reached is known to still hold data. NOT "no block refused": a block that refuses
         // every write and then reads back empty is deliberately not counted, because nothing was lost
@@ -226,9 +219,8 @@ typedef enum {
 // Which ISO15693 operation its write scene is running: a clone, a wipe or a Write-UID.
 typedef enum {
     NfcMagicIso15693ModeClone, // write a saved .nfc image onto the card
-    NfcMagicIso15693ModeWipe, // zero every data block on the card, 56/57/62/63 included
-    NfcMagicIso15693ModeWriteUid, // write a hand-entered UID, and no data. On gen2 this also resets the
-        // block count, block size and IC reference the card reports
+    NfcMagicIso15693ModeWipe, // zero every data block on the card
+    NfcMagicIso15693ModeWriteUid, // write a hand-entered UID, and nothing else
 } NfcMagicIso15693Mode;
 
 struct NfcMagicApp {
@@ -255,6 +247,7 @@ struct NfcMagicApp {
     uint8_t card_uid[ISO14443_3A_MAX_UID_SIZE]; // scanned card's UID; names its key cache entry
     uint8_t card_uid_len; // 0 when the card never activated (backdoor-only)
     UscuidUlData uscuid_ul_data;
+    Iso15693CardInfo iso15693_card; // a label: every action looks at the card again
     bool card_lost; // Gen2, Classic & USCUID-UL: the last write or wipe ended with the card removed
     // Of the write, wipe or dump that runs. In blocks, or pages for an Ultralight.
     uint16_t write_progress_current;
@@ -284,12 +277,10 @@ struct NfcMagicApp {
     // and holding that config would make the scanner's first nfc_config() furi_check-fail.
     Iso15693Poller* iso15693_poller;
     Iso15693_3Data*
-        iso15693_data; // last read result, kept so the info scene survives the poller free
+        iso15693_data; // what Info has read, from its search for the card until it is left
     uint8_t
         iso15693_target_uid[ISO15693_3_UID_SIZE]; // MSB-first UID to write to a magic ISO15693 card
     NfcMagicIso15693Mode iso15693_mode; // which ISO15693 operation its write scene is running
-    bool iso15693_force_gen1; // ISO15693 clone / Write-UID: run the opt-in gen1 attempt (set by the
-        // gen1 opt-in scene, consumed by the write scene it goes straight to)
     // Outcome of the last ISO15693 clone, wipe or Write UID, refreshed on every poller event, so
     // mid-run it carries the live progress figures, see blocks_total. See Iso15693PollerResult in
     // iso15693_poller.h for the per-field meaning and its mode dependence.

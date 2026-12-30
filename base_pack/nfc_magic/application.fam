@@ -43,6 +43,7 @@ App(
         "magic/protocols/gen2/gen2_poller_i.c",
         "magic/protocols/gen4/gen4_poller.c",
         "magic/protocols/gen4/gen4_poller_i.c",
+        "magic/protocols/iso15693/iso15693_identify.c",
         "magic/protocols/uscuid_ul/uscuid_ul_poller.c",
         "magic/protocols/uscuid_ul/uscuid_ul_poller_i.c",
     ],

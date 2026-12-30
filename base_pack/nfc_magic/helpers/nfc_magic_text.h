@@ -19,8 +19,8 @@ void nfc_magic_text_uid(char* out, size_t size, const uint8_t* uid, size_t uid_l
 // The same without the spaces of a 7-byte one, for where it shares the line: "045E219A071180".
 void nfc_magic_text_uid_short(char* out, size_t size, const uint8_t* uid, size_t uid_len);
 
-// The same with the start of a 7-byte one left out, for beside a title: "..9A071180". The end is what
-// tells cards apart, the first byte is just the maker.
+// The same with just the last 4 bytes of a longer one, for beside a title: "..9A071180". The end is what
+// tells cards apart, the start is just the maker.
 void nfc_magic_text_uid_end(char* out, size_t size, const uint8_t* uid, size_t uid_len);
 
 // "blocks", or "block" for one of them, or the same of the pages of an Ultralight.

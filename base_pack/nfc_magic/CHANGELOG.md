@@ -11,14 +11,22 @@
   **Finish** goes to the start menu. After a failure Back goes to the card's menu, and OK is **Retry**
   where another try can help.
 - **What can't be undone has to be held.** Hold Right to wipe a card, to reset a Gen 4 card, to set its
-  password, to use a password on an Ultralight, or to try gen1 on an NfcV card. A wipe of a
-  Gen 1, Gen 2 or Gen 4 card could start without a question. A plain write still takes one press.
+  password, or to use a password on an Ultralight. A wipe of a Gen 1, Gen 2 or Gen 4 card could start
+  without a question. A plain write still takes one press.
 - **All warnings before a write are on one screen**, with the number of blocks that keep their old data.
   Hold OK to write anyway.
 - **Write, Wipe and Dump count the blocks** on every type of card.
 - **A partial write or wipe says how many blocks are left and why.** Details lists them, by sector on a
   MIFARE Classic: no key, locked, refused by the card, not in the file, or not on the card.
 - **The Gen 4 menu shows the shadow mode, the direct write mode and whether a password is set.**
+- **The scan names an NfcV card where it can**: Gen 2, Gen 3, or likely an ordinary one, with its UID and its
+  number of blocks. For the rest it says that only a write can tell. It never changes the card.
+- **Write and Write UID find out by themselves how an NfcV card takes a new UID.** There is no question
+  about Gen 1 and block numbers any more. The Gen 1 writes only go out where blocks 56, 57, 62 and 63 hold
+  no data, and a card that isn't magic gets them back blank. So a card that keeps data there is no
+  longer tried as Gen 1.
+- **Write UID changes nothing but the UID.** It used to set a Gen 2 NfcV card to 64 blocks and IC
+  reference 8B as well.
 
 ### Fixed
 
@@ -48,6 +56,11 @@
 - **A Gen 4 wipe that stops partway can be tried again on a card with a password.** The wipe resets the
   password first, and the app went on using the old one. The card's menu now shows the settings that a
   stopped wipe or write left.
+- **A Gen 3 NfcV card is refused before anything is written.** A wipe could destroy one. This was tested on a
+  simulated card only. (#255)
+- **A wipe leaves the UID of a Gen 1 NfcV card alone.** (#255)
+- **An NfcV wipe or write that loses the card in its last blocks says so.** It could end with "Wiped" or
+  "Written".
 
 ## 2.5
 

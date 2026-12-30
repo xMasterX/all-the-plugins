@@ -22,12 +22,12 @@ void nfc_magic_text_uid_short(char* out, size_t size, const uint8_t* uid, size_t
 }
 
 void nfc_magic_text_uid_end(char* out, size_t size, const uint8_t* uid, size_t uid_len) {
-    if(uid_len != 7) {
+    if(uid_len <= 4) {
         nfc_magic_text_uid_short(out, size, uid, uid_len);
         return;
     }
     strlcpy(out, "..", size);
-    nfc_magic_text_hex(out + 2, size - 2, uid + 3, 4, 4);
+    nfc_magic_text_hex(out + 2, size - 2, uid + uid_len - 4, 4, 4);
 }
 
 const char* nfc_magic_text_unit(bool is_pages, uint16_t count) {

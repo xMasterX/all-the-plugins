@@ -554,11 +554,7 @@ MagicModel* nfc_magic_app_open_card_menu(NfcMagicApp* instance) {
 
     instance->write_uid_mode = false;
     char info[NFC_MAGIC_TEXT_UID_SIZE];
-    if(instance->protocol == NfcMagicProtocolIso15693) {
-        strlcpy(info, "ISO15693", sizeof(info)); // the scan doesn't read its UID
-    } else {
-        nfc_magic_text_uid_end(info, sizeof(info), instance->card_uid, instance->card_uid_len);
-    }
+    nfc_magic_text_uid_end(info, sizeof(info), instance->card_uid, instance->card_uid_len);
     return nfc_magic_app_open_screen(
         instance, MagicScreenList, nfc_magic_app_get_card_name(instance), info);
 }

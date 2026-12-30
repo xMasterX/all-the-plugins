@@ -10,7 +10,7 @@ static void
     NfcMagicApp* instance = context;
 
     // Before every event, terminal or not: the result screens read this copy, a lost card's included,
-    // since it may already have had its UID or its gen1 registers written.
+    // since it may already have had its UID written.
     iso15693_poller_get_result(instance->iso15693_poller, &instance->iso15693_result);
 
     // No default, so -Wswitch makes an event added without a mapping a build error.
@@ -34,10 +34,6 @@ static void
         break;
     case Iso15693PollerEventCardLost:
         custom_event = NfcMagicCustomEventCardLost;
-        break;
-    case Iso15693PollerEventNotGen2:
-        // gen2 left the UID unchanged (not a gen2 magic card). Offer the opt-in gen1 retry.
-        custom_event = NfcMagicCustomEventIso15693NotGen2;
         break;
     case Iso15693PollerEventFail:
         custom_event = NfcMagicCustomEventWorkerFail;
@@ -74,13 +70,6 @@ static void nfc_magic_scene_iso15693_write_show_progress(NfcMagicApp* instance) 
 static void nfc_magic_scene_iso15693_write_show_success(NfcMagicApp* instance) {
     const Iso15693PollerResult* result = &instance->iso15693_result;
     const bool is_write_uid = (instance->iso15693_mode == NfcMagicIso15693ModeWriteUid);
-    if(is_write_uid) {
-        // The poller verified the new UID reads back, so refresh the stored read result too --
-        // otherwise re-entering Write UID without a fresh Info read would seed the byte editor
-        // from the pre-write UID and look as though the write hadn't taken.
-        memcpy(instance->iso15693_data->uid, instance->iso15693_target_uid, ISO15693_3_UID_SIZE);
-    }
-
     // Three ISO15693 successes carry information the plain success screen has nowhere to
     // put: a clone whose file was larger than the card (empty over-capacity, no data lost),
     // a clone that ends with a note -- the survey's three findings, or a gen1 card whose
@@ -119,8 +108,8 @@ static void nfc_magic_scene_iso15693_write_show_partial(NfcMagicApp* instance) {
     // most needs told.
     // The order is also what decides Retry, which is worth saying here because the
     // predicate that grants it cannot: a wipe that was BOTH cut and moved the UID takes the
-    // UID branch, and WipeUidChanged is deliberately not retryable -- on gen1 a re-run is
-    // another pass over 56/57, the very blocks that moved it. The truncation note still
+    // UID branch, and WipeUidChanged is deliberately not retryable -- a re-run is another pass over
+    // the very blocks that moved it. The truncation note still
     // reaches Details there, so the cut is stated; only the button is withheld.
     NfcMagicIso15693WriteFailReason reason;
     if(result->uid_changed) {
@@ -138,32 +127,20 @@ static void nfc_magic_scene_iso15693_write_show_partial(NfcMagicApp* instance) {
 
 static void nfc_magic_scene_iso15693_write_show_fail(NfcMagicApp* instance) {
     const Iso15693PollerResult* result = &instance->iso15693_result;
-    // Pick the reason: a Write UID with nothing to prove, a UID that moved somewhere
-    // unasked-for, a spent gen1 attempt, a wipe that cleared nothing, an empty-source
-    // clone (blocks_total == 0), or a clone whose UID took but whose every data block was
-    // rejected. Order matters throughout -- an empty source would satisfy the all-rejected
-    // test trivially, and the three UID/gen1 outcomes cut across every mode.
-    //
-    // NotMagic is only the defensive fallback. A card that simply isn't magic leaves the
-    // UID unchanged, which is NotGen2 rather than Fail -- it reaches the gen1 opt-in
-    // screen, and declining there returns to the menu. So nothing routed here is known to
-    // be an ordinary tag.
+    // Order matters throughout: an empty source would satisfy the all-rejected test trivially, and the
+    // first ones cut across every mode.
     NfcMagicIso15693WriteFailReason reason;
-    if(result->uid_unverifiable) {
+    if(result->gen3) {
+        reason = NfcMagicIso15693WriteFailReasonGen3;
+    } else if(result->uid_unverifiable) {
         // Write UID asked for the UID the card already has, so nothing was sent.
         reason = NfcMagicIso15693WriteFailReasonUidUnverifiable;
     } else if(result->uid_unexpected) {
         // The UID moved, just not to what was asked for. Ahead of every mode-specific
-        // reason below, because it is the one Fail that proves the card IS magic and
-        // "Not a magic card" would be exactly backwards.
+        // reason below, because it is the one Fail that proves the card IS magic.
         reason = NfcMagicIso15693WriteFailReasonUidUnexpected;
-    } else if(result->gen1_attempted && !result->used_gen1) {
-        // The opt-in gen1 sequence went out and the UID did NOT verify. Blocks 56/57/62/63
-        // are overwritten either way, so this outranks the mode-specific reasons too --
-        // the user needs to know what was spent, not just that it didn't work. The
-        // used_gen1 term matters: a gen1 clone whose UID DID take and then lost every data
-        // block is the "Only the UID" failure below, not a gen1 UID failure.
-        reason = NfcMagicIso15693WriteFailReasonGen1Failed;
+    } else if(result->gen1_leftover) {
+        reason = NfcMagicIso15693WriteFailReasonGen1Leftover;
     } else if(instance->iso15693_mode == NfcMagicIso15693ModeWriteUid) {
         // A Write-UID has no source blocks, so blocks_total is 0 for an unrelated reason
         // and must not fall through to the empty-source test below.
@@ -192,51 +169,25 @@ void nfc_magic_scene_iso15693_write_on_enter(void* context) {
     nfc_magic_app_blink_start(instance);
 
     instance->iso15693_poller = iso15693_poller_alloc(instance->nfc);
-    // CONSUME the grant: it is for THIS run, not for the mode. Retry re-enters this scene
-    // directly, so a grant left standing writes 56/57/62/63 on whatever card is then on the coil
-    // -- and Retry does not re-identify the card. Clear it above the branches, not in them: the
-    // wipe arm never reads it and would otherwise pass it on.
-    const bool force_gen1 = instance->iso15693_force_gen1;
-    instance->iso15693_force_gen1 = false;
-    if(instance->iso15693_mode == NfcMagicIso15693ModeWriteUid) {
-        // Write a hand-entered UID, no source image. gen2 first; the opt-in gen1 retry re-enters
-        // this scene with the grant set, exactly as the clone does.
-        if(force_gen1) {
-            iso15693_poller_start_write_uid_gen1(
-                instance->iso15693_poller,
-                instance->iso15693_target_uid,
-                nfc_magic_scene_iso15693_write_poller_callback,
-                instance);
-        } else {
-            iso15693_poller_start_write_uid(
-                instance->iso15693_poller,
-                instance->iso15693_target_uid,
-                nfc_magic_scene_iso15693_write_poller_callback,
-                instance);
-        }
-    } else if(instance->iso15693_mode == NfcMagicIso15693ModeWipe) {
-        // Zero every data block on the card (no source file).
+    switch(instance->iso15693_mode) {
+    case NfcMagicIso15693ModeWriteUid:
+        iso15693_poller_start_write_uid(
+            instance->iso15693_poller,
+            instance->iso15693_target_uid,
+            nfc_magic_scene_iso15693_write_poller_callback,
+            instance);
+        break;
+    case NfcMagicIso15693ModeWipe:
         iso15693_poller_start_wipe(
             instance->iso15693_poller, nfc_magic_scene_iso15693_write_poller_callback, instance);
-    } else {
-        // Clone the loaded ISO15693 image onto the magic card. The gen2 attempt runs first;
-        // if the user opted into the destructive gen1 retry on the "Not a gen2 card" screen
-        // (iso15693_force_gen1), run that instead.
-        const Iso15693_3Data* source =
-            nfc_device_get_data(instance->source_dev, NfcProtocolIso15693_3);
-        if(force_gen1) {
-            iso15693_poller_start_clone_gen1(
-                instance->iso15693_poller,
-                source,
-                nfc_magic_scene_iso15693_write_poller_callback,
-                instance);
-        } else {
-            iso15693_poller_start_clone(
-                instance->iso15693_poller,
-                source,
-                nfc_magic_scene_iso15693_write_poller_callback,
-                instance);
-        }
+        break;
+    case NfcMagicIso15693ModeClone:
+        iso15693_poller_start_clone(
+            instance->iso15693_poller,
+            nfc_device_get_data(instance->source_dev, NfcProtocolIso15693_3),
+            nfc_magic_scene_iso15693_write_poller_callback,
+            instance);
+        break;
     }
 }
 
@@ -257,9 +208,6 @@ bool nfc_magic_scene_iso15693_write_on_event(void* context, SceneManagerEvent ev
             nfc_magic_scene_iso15693_write_show_partial(instance);
         } else if(event.event == NfcMagicCustomEventWorkerFail) {
             nfc_magic_scene_iso15693_write_show_fail(instance);
-        } else if(event.event == NfcMagicCustomEventIso15693NotGen2) {
-            // gen2 left the UID unchanged -> offer the opt-in gen1 retry on a dedicated screen.
-            scene_manager_next_scene(instance->scene_manager, NfcMagicSceneIso15693Gen1Optin);
         } else {
             consumed = false;
         }

@@ -13,7 +13,10 @@ static void nfc_magic_scene_write_uid_confirm_set_uid(
 
 // One line for what the write brings with it. NULL when that is just the new UID.
 static const char* nfc_magic_scene_write_uid_confirm_get_note(const NfcMagicApp* instance) {
-    if(instance->protocol == NfcMagicProtocolIso15693) return "Works on magic cards only";
+    if(instance->protocol == NfcMagicProtocolIso15693) {
+        const bool is_magic = (instance->iso15693_card.type == Iso15693CardTypeGen2);
+        return is_magic ? NULL : "Works on magic cards only";
+    }
 
     // Some readers take an 88 at the start of a cascade level for a cascade tag
     const bool is_misread =
@@ -35,26 +38,16 @@ void nfc_magic_scene_write_uid_confirm_on_enter(void* context) {
     NfcMagicApp* instance = context;
 
     const bool is_iso15693 = (instance->protocol == NfcMagicProtocolIso15693);
-    // A tag that only answered its backdoor gave no UID, and the scan never reads that of an NfcV
-    // card: only Info does.
-    const bool is_uid_known = is_iso15693 ? (instance->iso15693_data->uid[0] == 0xE0) :
-                                            (instance->card_uid_len == instance->new_uid_len);
+    const uint8_t* new_uid = is_iso15693 ? instance->iso15693_target_uid : instance->new_uid;
+    const uint8_t uid_len = is_iso15693 ? ISO15693_3_UID_SIZE : instance->new_uid_len;
 
     MagicModel* model = nfc_magic_app_open_screen(
         instance, MagicScreenForm, "Write UID?", nfc_magic_app_get_card_name(instance));
-    if(is_iso15693) {
-        nfc_magic_scene_write_uid_confirm_set_uid(
-            model, 0, "Now", instance->iso15693_data->uid, ISO15693_3_UID_SIZE);
-        nfc_magic_scene_write_uid_confirm_set_uid(
-            model, 1, "New", instance->iso15693_target_uid, ISO15693_3_UID_SIZE);
-    } else {
-        nfc_magic_scene_write_uid_confirm_set_uid(
-            model, 0, "Now", instance->card_uid, instance->new_uid_len);
-        nfc_magic_scene_write_uid_confirm_set_uid(
-            model, 1, "New", instance->new_uid, instance->new_uid_len);
-    }
-    if(!is_uid_known) {
-        strlcpy(model->form[0].value, is_iso15693 ? "not read yet" : "unknown", MAGIC_TEXT_SIZE);
+    nfc_magic_scene_write_uid_confirm_set_uid(model, 0, "Now", instance->card_uid, uid_len);
+    nfc_magic_scene_write_uid_confirm_set_uid(model, 1, "New", new_uid, uid_len);
+    // A tag that only answered its backdoor gave no UID
+    if(instance->card_uid_len != uid_len) {
+        strlcpy(model->form[0].value, "unknown", MAGIC_TEXT_SIZE);
     }
 
     const char* note = nfc_magic_scene_write_uid_confirm_get_note(instance);

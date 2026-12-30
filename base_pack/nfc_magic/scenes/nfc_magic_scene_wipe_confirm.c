@@ -62,16 +62,8 @@ void nfc_magic_scene_wipe_confirm_on_enter(void* context) {
             model, InkGlyphUnknown, "Everything", "Data, UID, settings,", "and the password");
         break;
     case NfcMagicProtocolIso15693:
-        // The app can't tell a gen3 card, which a wipe is reported to destroy for good: the wipe
-        // does no detection of its own, so this can only be said of the ones it may meet. #255 is
-        // about a check. 56, 57, 62 and 63 are ordinary data on gen2, and the UID's registers on
-        // gen1: the wipe reads the UID again afterwards and reports it when it moved.
         magic_model_set_message(
-            model,
-            InkGlyphUnknown,
-            "Can kill a gen3 card",
-            "All blocks go to zero,",
-            "56, 57, 62, 63 too");
+            model, InkGlyphUnknown, "All blocks", "The data goes to zero.", "The UID stays");
         break;
     default:
         magic_model_set_message(

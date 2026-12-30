@@ -41,15 +41,41 @@ static bool nfc_magic_scene_magic_info_get_next(
     }
 }
 
+// Its UID is too long for beside the title, so the size goes there
+static void
+    nfc_magic_scene_magic_info_set_iso15693(const NfcMagicApp* instance, MagicModel* model) {
+    static const struct {
+        const char* name;
+        const char* note;
+    } text[] = {
+        [Iso15693CardTypeUnknown] = {"NfcV card", "Only a write can tell"},
+        [Iso15693CardTypeOrdinary] = {"NfcV card", "Likely an ordinary one"},
+        [Iso15693CardTypeGen2] = {"NfcV Gen 2", ""},
+        [Iso15693CardTypeGen3] = {"NfcV Gen 3", "The app only reads it"},
+    };
+    const Iso15693CardInfo* card = &instance->iso15693_card;
+    if(card->block_count) {
+        snprintf(model->info, sizeof(model->info), "%u blocks", card->block_count);
+    } else {
+        strlcpy(model->info, "ISO15693", sizeof(model->info));
+    }
+    strlcpy(model->message.head, text[card->type].name, MAGIC_TEXT_SIZE);
+    nfc_magic_text_uid(
+        model->message.line1, MAGIC_TEXT_SIZE, instance->card_uid, instance->card_uid_len);
+    strlcpy(model->message.line2, text[card->type].note, MAGIC_TEXT_SIZE);
+}
+
 void nfc_magic_scene_magic_info_on_enter(void* context) {
     NfcMagicApp* instance = context;
 
     notification_message(instance->notifications, &sequence_success);
 
-    // These three answer like an ordinary card would
-    const bool confirmed = (instance->protocol != NfcMagicProtocolClassic) &&
-                           (instance->protocol != NfcMagicProtocolUscuidUlNotDetected) &&
-                           (instance->protocol != NfcMagicProtocolIso15693);
+    // The others answer like an ordinary card would
+    const bool confirmed = (instance->protocol == NfcMagicProtocolIso15693) ?
+                               (instance->iso15693_card.type == Iso15693CardTypeGen2 ||
+                                instance->iso15693_card.type == Iso15693CardTypeGen3) :
+                               (instance->protocol != NfcMagicProtocolClassic &&
+                                instance->protocol != NfcMagicProtocolUscuidUlNotDetected);
 
     char uid[NFC_MAGIC_TEXT_UID_SIZE];
     nfc_magic_text_uid_short(uid, sizeof(uid), instance->card_uid, instance->card_uid_len);
@@ -79,9 +105,7 @@ void nfc_magic_scene_magic_info_on_enter(void* context) {
             model, InkGlyphUnknown, "Ultralight", "Its type is unknown:", "only a write can tell");
         break;
     case NfcMagicProtocolIso15693:
-        strlcpy(model->info, "ISO15693", sizeof(model->info));
-        magic_model_set_message(
-            model, InkGlyphUnknown, "NfcV card", "Only a write can tell", NULL);
+        nfc_magic_scene_magic_info_set_iso15693(instance, model);
         break;
     case NfcMagicProtocolGen1:
         if(instance->gen1_uid_len) {

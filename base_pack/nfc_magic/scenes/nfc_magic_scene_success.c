@@ -25,7 +25,12 @@ static void nfc_magic_scene_success_set_write(NfcMagicApp* instance, MagicModel*
 
 static void nfc_magic_scene_success_set_write_uid(NfcMagicApp* instance, MagicModel* model) {
     if(instance->protocol == NfcMagicProtocolIso15693) {
-        magic_model_set_message(model, InkGlyphCheck, "The card is magic", "Its UID is now", NULL);
+        magic_model_set_message(
+            model,
+            InkGlyphCheck,
+            instance->iso15693_result.used_gen1 ? "It is a Gen 1 card" : "It is a Gen 2 card",
+            "Its UID is now",
+            NULL);
         nfc_magic_text_uid(
             model->message.line2,
             MAGIC_TEXT_SIZE,

@@ -13,6 +13,7 @@ static void nfc_magic_scan_callback(NfcMagicScannerEvent event, void* context) {
         instance->gen2_type = event.data.gen2_type;
         instance->gen1_uid_len = event.data.gen1_uid_len;
         instance->uscuid_ul_data = event.data.uscuid_ul;
+        instance->iso15693_card = event.data.iso15693;
         memcpy(instance->card_uid, event.data.uid, sizeof(instance->card_uid));
         instance->card_uid_len = event.data.uid_len;
         if(instance->protocol == NfcMagicProtocolGen4) {
